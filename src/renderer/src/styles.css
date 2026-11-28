@@ -78,7 +78,7 @@ kbd { font: 10px var(--font); padding: 1px 5px; border-radius: 3px; border: 1px 
 .ring text { font-variant-numeric: tabular-nums; font-weight: 600; }
 
 /* main */
-.main { display: grid; grid-template-columns: 300px 1fr 300px; min-height: 0; }
+.main { display: grid; grid-template-columns: 300px minmax(0, 1fr) 300px; min-height: 0; }
 .left, .right { background: var(--panel); min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .left { border-right: 1px solid var(--line); }
 .right { border-left: 1px solid var(--line); }
@@ -86,7 +86,7 @@ kbd { font: 10px var(--font); padding: 1px 5px; border-radius: 3px; border: 1px 
 .viewbar { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .viewbar label { color: var(--text-dim); display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 .viewbar { overflow-x: auto; overflow-y: hidden; }
-.view-area { flex: 1; min-height: 0; position: relative; display: flex; }
+.view-area { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; overflow: hidden; }
 .viewport { position: relative; flex: 1; min-width: 0; }
 .viewport-hud { position: absolute; right: 8px; bottom: 6px; display: flex; gap: 10px; font: 10px var(--mono); color: var(--text-faint); pointer-events: none; }
 .placing-hint { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: rgba(20, 23, 28, 0.92); border: 1px solid var(--accent); padding: 5px 12px; border-radius: 3px; pointer-events: none; }
@@ -181,7 +181,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .warnlist .w.info { border-left-color: var(--accent); }
 
 /* plot / paperwork views */
-.doc-view { flex: 1; overflow: auto; background: #0f1114; padding: 16px; user-select: text; }
+.doc-view { flex: 1; min-width: 0; min-height: 0; overflow: auto; background: #0f1114; padding: 16px; user-select: text; }
 .doc-view .sheet { background: #fff; color: #111; margin: 0 auto 16px; padding: 16px; max-width: 1400px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
 .doc-view .sheet h2 { font-size: 14px; margin: 0 0 8px; }
 .doc-view table.rep { border-collapse: collapse; width: 100%; font-size: 11px; }

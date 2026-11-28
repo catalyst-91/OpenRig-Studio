@@ -25,7 +25,10 @@ function bounds(p: Project, kind: PlotKind) {
   }
   for (const o of p.objects) {
     const pts: { x: number; y: number; z: number }[] = [o.pos]
-    if (o.kind === 'truss') pts.push(...trussEnds(o))
+    if (o.kind === 'truss' && o.piece === 'ring') {
+      const radius = ((o.ringDiameter ?? 4) + findTruss(o.typeId).depth) / 2
+      pts.push({ x: o.pos.x - radius, y: o.pos.y - radius, z: o.pos.z }, { x: o.pos.x + radius, y: o.pos.y + radius, z: o.pos.z })
+    } else if (o.kind === 'truss') pts.push(...trussEnds(o))
     if (o.kind === 'box') pts.push({ x: o.pos.x - o.size.x / 2, y: o.pos.y - o.size.y / 2, z: o.pos.z - o.size.z / 2 }, { x: o.pos.x + o.size.x / 2, y: o.pos.y + o.size.y / 2, z: o.pos.z + o.size.z / 2 })
     if (o.kind === 'hoist' && o.hookHeight) pts.push({ ...o.pos, z: o.hookHeight })
     for (const q of pts) {
@@ -110,6 +113,17 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
   for (const t of p.objects) {
     if (t.kind !== 'truss' || !vis(t)) continue
     const tt = findTruss(t.typeId)
+    if (t.piece === 'ring') {
+      const [x, y] = elevPt(t.pos)
+      const radius = px((t.ringDiameter ?? 4) / 2)
+      const depth = px(tt.depth)
+      if (o.kind === 'front' || o.kind === 'side') out.push(`<rect x="${x - radius - depth / 2}" y="${y - depth / 2}" width="${radius * 2 + depth}" height="${depth}" fill="none" stroke="${ink}"/>`)
+      else for (const r of [radius - depth / 2, radius + depth / 2]) {
+        out.push(`<circle cx="${x}" cy="${y}" r="${Math.max(0, r)}" fill="none" stroke="${ink}"/>`)
+      }
+      if (o.labels) trussLabels.push(`<text x="${x}" y="${y - depth / 2 - 5}" text-anchor="middle" font-size="10" fill="${ink}">${esc(t.name)} · Ø ${mmS(t.ringDiameter ?? 4)} mm</text>`)
+      continue
+    }
     const [e0, e1] = trussEnds(t)
     const r = a.trusses[t.id]
     const col = o.kind === 'rigging' && r ? (r.beam.ok ? (r.util > 1 ? '#c62828' : r.util > 0.85 ? '#d48a00' : ink) : '#c62828') : ink

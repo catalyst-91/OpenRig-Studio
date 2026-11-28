@@ -13,6 +13,10 @@ const tri = (
   braceD: number, kgm: number, M: number, V: number
 ): TrussType => ({ id, maker, model, shape: 'tri', depth, chordSpacing: spacing, chordD, chordT, braceD, weightPerM: kgm, allowMoment: M, allowShear: V, indicative: true })
 
+// Layout catalogue entries without manufacturer load tables.
+const layoutTruss = (t: Omit<TrussType, 'allowMoment' | 'allowShear' | 'layoutOnly'>): TrussType =>
+  ({ ...t, allowMoment: 0, allowShear: 0, layoutOnly: true })
+
 export const TRUSS_TYPES: TrussType[] = [
   box('prolyte-h30v', 'Prolyte', 'H30V (290 mm box)', 0.29, 0.239, 0.051, 0.002, 0.016, 5.4, 9.5, 6.5),
   box('prolyte-h40v', 'Prolyte', 'H40V (389 mm box)', 0.389, 0.339, 0.051, 0.002, 0.016, 6.9, 15.5, 7.5),
@@ -26,7 +30,11 @@ export const TRUSS_TYPES: TrussType[] = [
   box('tomcat-20x20', 'Tomcat', '20.5" x 20.5" Box', 0.52, 0.47, 0.051, 0.0048, 0.025, 13, 40, 15),
   box('tyler-gt', 'Tyler Truss', 'GT (Pre-rig)', 0.76, 0.66, 0.051, 0.0048, 0.025, 29, 80, 25),
   tri('global-f33', 'Global Truss', 'F33 (290 mm triangle)', 0.29, 0.24, 0.05, 0.002, 0.02, 3.8, 5.5, 4.0),
-  tri('prolyte-h30d', 'Prolyte', 'H30D (290 mm triangle)', 0.29, 0.239, 0.051, 0.002, 0.016, 4.1, 6.0, 4.5)
+  tri('prolyte-h30d', 'Prolyte', 'H30D (290 mm triangle)', 0.29, 0.239, 0.051, 0.002, 0.016, 4.1, 6.0, 4.5),
+  layoutTruss({ id: 'prolyte-h30l', maker: 'Prolyte', model: 'H30L ladder', shape: 'ladder', depth: 0.2873, chordSpacing: 0.239, chordD: 0.0483, chordT: 0.003, braceD: 0.016, weightPerM: 3.1 }),
+  layoutTruss({ id: 'milos-m290-quatro', maker: 'Milos', model: 'M290 Quatro', shape: 'box', depth: 0.29, chordSpacing: 0.24, chordD: 0.05, chordT: 0.002, braceD: 0.02, weightPerM: 0 }),
+  layoutTruss({ id: 'milos-m290-trio', maker: 'Milos', model: 'M290 Trio', shape: 'tri', depth: 0.29, chordSpacing: 0.24, chordD: 0.05, chordT: 0.002, braceD: 0.02, weightPerM: 0 }),
+  layoutTruss({ id: 'milos-m290-duo', maker: 'Milos', model: 'M290 Duo', shape: 'ladder', depth: 0.29, chordSpacing: 0.24, chordD: 0.05, chordT: 0.002, braceD: 0.02, weightPerM: 0 })
 ]
 
 export const HOIST_TYPES: HoistType[] = [

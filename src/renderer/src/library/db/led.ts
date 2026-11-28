@@ -106,7 +106,17 @@ export const LED_DB: LedPanel[] = [
   P('roe-cb3', 'ROE Visual', 'Carbon', 'Carbon CB3', 600, 1200, 3.75, 480, 160, 13.5, 'outdoor', 'brompton', 6, 20, ['roe-cb-hang', 'roe-ground']),
   P('roe-cb5', 'ROE Visual', 'Carbon', 'Carbon CB5 MKII', 600, 1200, 5.77, 430, 150, 14.5, 'outdoor', 'brompton', 6, 20, ['roe-cb-hang', 'roe-ground']),
   P('roe-cb8', 'ROE Visual', 'Carbon', 'Carbon CB8', 600, 1200, 8.3, 380, 130, 12.5, 'transparent', 'brompton', 7, 24, ['roe-cb-hang']),
-  P('roe-vanish-v8', 'ROE Visual', 'Vanish', 'Vanish V8T', 600, 1200, 8.33, 320, 110, 9, 'transparent', 'brompton', 8, 24, ['roe-cb-hang']),
+  // ROE Vanish brochures: keep the original ID for saved projects using the V8T.
+  ...([
+    ['roe-vanish-v8', 'V8T', 1, 1, 112, 112, 480, 240, 18.20, 'outdoor'],
+    ['roe-vanish-v8t-h', 'V8T-H', 1, 0.5, 112, 56, 260, 130, 11.22, 'outdoor'],
+    ['roe-vanish-v8t-v', 'V8T-V', 0.5, 1, 56, 112, 260, 130, 14.56, 'outdoor'],
+    ['roe-vanish-v5s-mkii', 'V5S MKII', 1, 1, 176, 176, 440, 220, 10.9, 'transparent'],
+    ['roe-vanish-v8s-mkii', 'V8S MKII', 1, 1, 112, 112, 460, 230, 9.6, 'transparent']
+  ] as const).map(([id, model, w, h, pxW, pxH, maxW, avgW, kg, type]): LedPanel => ({
+    id, maker: 'ROE Visual', series: 'Vanish', name: `Vanish ${model}`,
+    w, h, pxW, pxH, pitch: pxW === 176 ? 5.6 : 8.9, maxW, avgW, kg, type, approx: true
+  })),
   P('roe-dm2', 'ROE Visual', 'Diamond', 'Diamond DM2.6', 500, 500, 2.6, 200, 70, 9.4, 'touring', 'brompton', 12, 20, ['roe-hang-1', 'roe-hang-2', 'roe-ground', 'roe-curve']),
   P('roe-rb2', 'ROE Visual', 'Ruby', 'Ruby RB2.3B', 600, 337.5, 2.3, 130, 45, 7.2, 'fine-pitch', 'brompton', 16, 16, ['roe-hang-1', 'roe-ground'], { pxW: 260, pxH: 146 }),
   P('roe-rb15', 'ROE Visual', 'Ruby', 'Ruby RB1.5F', 600, 337.5, 1.5625, 140, 50, 7.5, 'fine-pitch', 'brompton', 14, 16, ['roe-hang-1', 'roe-ground'], { pxW: 384, pxH: 216 }),

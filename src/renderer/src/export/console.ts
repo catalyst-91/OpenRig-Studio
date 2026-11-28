@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js'
 import type { FixtureObj, FixtureType, Project, SceneObj, SpeakerType } from '../lib/types'
 import { findSpeaker, findTruss } from '../library/builtin'
-import { trussGeometry, aimFromFocus } from '../views/meshes'
+import { trussGeometry, ringTrussGeometry, aimFromFocus } from '../views/meshes'
 import { arrayGeometry } from '../engine/analysis'
 
 const D2R = Math.PI / 180
@@ -130,8 +130,8 @@ export async function exportMVR(p: Project, userSpeakers: SpeakerType[], target:
     } else if (o.kind === 'focus') {
       push(o.layer, `<FocusPoint uuid="${toUuid(o.id)}" name="${xml(o.name)}"><Matrix>${mvrMatrix(o)}</Matrix></FocusPoint>`)
     } else if (o.kind === 'truss') {
-      const key = `truss_${o.typeId}_${Math.round(o.length * 1000)}.glb`
-      if (!geomFiles[key]) geomFiles[key] = await glbOf(new THREE.Mesh(trussGeometry(o.typeId, o.length, 'chords', 8).clone(), new THREE.MeshStandardMaterial({ color: '#c0c0c0' })))
+      const key = `truss_${o.piece ?? "straight"}_${o.typeId}_${Math.round(o.length * 1000)}.glb`
+      if (!geomFiles[key]) geomFiles[key] = await glbOf(new THREE.Mesh((o.piece === 'ring' ? ringTrussGeometry(o.typeId, o.ringDiameter ?? 4, 'chords', 8) : trussGeometry(o.typeId, o.length, 'chords', 8).clone()), new THREE.MeshStandardMaterial({ color: '#c0c0c0' })))
       push(o.layer, `<Truss uuid="${toUuid(o.id)}" name="${xml(o.name)} (${xml(findTruss(o.typeId).model)})"><Matrix>${mvrMatrix(o)}</Matrix><Geometries><Geometry3D fileName="${key}"/></Geometries></Truss>`)
     } else if (o.kind === 'speaker') {
       const key = `pa_${o.id}.glb`

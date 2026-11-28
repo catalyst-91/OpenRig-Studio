@@ -13,9 +13,9 @@ const r3 = (v: Vec3): Vec3 => ({ x: Math.round(v.x * 1000) / 1000, y: Math.round
 
 export const isCube = (t: TrussObj) => t.piece === 'cube'
 /** Truss standing upright (a tower leg / goalpost upright). */
-export const isVertical = (t: TrussObj) => !isCube(t) && Math.abs(trussAxis(t).z) > 0.9
+export const isVertical = (t: TrussObj) => t.piece !== 'ring' && !isCube(t) && Math.abs(trussAxis(t).z) > 0.9
 /** Truss that spans horizontally and is analysed as a beam. */
-export const isBeam = (t: TrussObj) => !isCube(t) && Math.abs(trussAxis(t).z) < 0.2
+export const isBeam = (t: TrussObj) => t.piece !== 'ring' && !isCube(t) && Math.abs(trussAxis(t).z) < 0.2
 
 /** Unit vector of the truss's local +X under its XYZ Euler rotation (same convention as three.js). */
 export function trussAxis(t: { rot: Vec3 }): Vec3 {
@@ -62,7 +62,7 @@ function hasCubeAt(cubes: TrussObj[], pt: Vec3, d: number) {
 export function findJoints(p: Project, movedId?: string, reach = 1.5): JointCandidate[] {
   const ts = p.objects.filter((o): o is TrussObj => o.kind === 'truss')
   const cubes = ts.filter(isCube)
-  const runs = ts.filter((t) => !isCube(t))
+  const runs = ts.filter((t) => !isCube(t) && t.piece !== 'ring')
   const out: JointCandidate[] = []
   const used = new Set<string>()
   for (let i = 0; i < runs.length; i++)

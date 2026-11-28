@@ -152,7 +152,7 @@ export function PlotCenter({ analysis }: { analysis: Analysis }) {
   const user = useStore((s) => s.library.userSpeakers)
   const svg = useMemo(() => (tab === 'paperwork' ? '' : plotSvg(p, analysis, { kind: tab, width: 1400, height: 860, labels: true, legend: true }, user)), [p, analysis, tab, user])
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0 }}>
       <div className="viewbar">
         <div className="seg">
           {(['lighting', 'rigging', 'audio', 'front', 'side', 'paperwork'] as const).map((t) => (

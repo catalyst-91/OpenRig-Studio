@@ -145,6 +145,9 @@ const ROWS: Row[] = [
   ['Showtec', 'Spectral PPU 4000', 'par', 4, 120, [220, 200, 250], 25, 8, 'par'],
   ['Briteq', 'BT-Blinder 2 FC', 'blinder', 5.5, 220, [460, 130, 230], 60, 6, 'blinder'],
   ['ADJ', 'Ultra Hex Bar 12', 'bar', 4.4, 150, [1000, 80, 100], 25, 12, 'batten'],
+  // Chauvet published product specifications. Verify the selected DMX personality before patching.
+  ['Chauvet Professional', 'Ovation Rêve F2', 'fresnel', 8.43, 347, [302, 388, 448], 10.5, 20, 'theatre fresnel'],
+  ['Chauvet Professional', 'Ovation Rêve P2 IP', 'par', 9.2, 260, [326, 452, 213], 25, 19, 'outdoor par'],
   // ---- Generic conventional ----
   ['Generic', 'PAR64 1kW CP62', 'par', 3, 1000, [260, 260, 400], 25, 1, 'conventional'],
   ['Generic', 'Mole Fay 8-lite', 'blinder', 9, 5200, [500, 200, 500], 30, 2, 'conventional blinder'],

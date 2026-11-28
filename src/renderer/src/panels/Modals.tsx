@@ -173,7 +173,7 @@ function SpanCalc() {
   return (
     <div className="cols2">
       <div>
-        <Field label="Truss"><select value={typeId} onChange={(e) => setTypeId(e.target.value)}>{TRUSS_TYPES.map((x) => <option key={x.id} value={x.id}>{x.maker} {x.model}</option>)}</select></Field>
+        <Field label="Truss"><select value={typeId} onChange={(e) => setTypeId(e.target.value)}>{TRUSS_TYPES.filter((x) => !x.layoutOnly).map((x) => <option key={x.id} value={x.id}>{x.maker} {x.model}</option>)}</select></Field>
         <Field label="Supports"><select value={support} onChange={(e) => setSupport(e.target.value as SpanSupport)}>{Object.entries(SPAN_SUPPORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
         <Field label="Span"><MM value={span} onChange={setSpan} /></Field>
         {support === 'cantilever' && <Field label="Cantilever"><MM value={cant} onChange={setCant} /></Field>}
@@ -364,7 +364,7 @@ export function AssistantModal() {
       {step === 1 && (
         <>
           <p className="hint">How many straight truss lines across the stage? The first is placed just downstage (front light), the rest spread upstage.</p>
-          <Field label="Truss type"><select value={c.trussType} onChange={(e) => setC({ ...c, trussType: e.target.value })}>{TRUSS_TYPES.map((t) => <option key={t.id} value={t.id}>{t.maker} {t.model}</option>)}</select></Field>
+          <Field label="Truss type"><select value={c.trussType} onChange={(e) => setC({ ...c, trussType: e.target.value })}>{TRUSS_TYPES.filter((t) => !t.layoutOnly).map((t) => <option key={t.id} value={t.id}>{t.maker} {t.model}</option>)}</select></Field>
           <Field label="Number of lines"><Num value={c.lines} min={1} max={8} onChange={(lines) => setC({ ...c, lines })} /></Field>
           <Field label="Line length"><MM value={c.lineLen} onChange={(lineLen) => setC({ ...c, lineLen })} /></Field>
           <Field label="Trim height"><MM value={c.trim} onChange={(trim) => setC({ ...c, trim })} /></Field>

@@ -369,6 +369,7 @@ function TrussStep() {
   const addObjects = useStore((s) => s.addObjects)
   const [q, setQ] = useState({ type: TRUSS_TYPES[0].id, len: 10, trim: 7, y: 2 })
   const [vertical, setVertical] = useState(false)
+  const [diameter, setDiameter] = useState(4)
   return (
     <>
       <div className="section">
@@ -381,7 +382,7 @@ function TrussStep() {
           {TRUSS_TYPES.map((t) => (
             <div key={t.id} className={`li${placing?.typeId === t.id ? ' on' : ''}`} onClick={() => set({ placing: { kind: 'truss', typeId: t.id, vertical }, status: `Click in the view to place ${vertical ? 'an upright' : 'a run'} of ${t.model}` })}>
               <Tile cat="truss">{vertical ? <Glyph.upright /> : <Glyph.truss />}</Tile>
-              <div className="t"><div className="a">{t.maker} {t.model}</div><div className="b">{t.weightPerM} kg/m · M {t.allowMoment} kNm · V {t.allowShear} kN</div></div>
+              <div className="t"><div className="a">{t.maker} {t.model}</div><div className="b">{t.layoutOnly ? 'Layout geometry only' : `${t.weightPerM} kg/m · M ${t.allowMoment} kNm · V ${t.allowShear} kN`}</div></div>
               <span className="tag">{t.shape}</span>
             </div>
           ))}
@@ -395,6 +396,15 @@ function TrussStep() {
         <Field label="Trim"><MM value={q.trim} onChange={(trim) => setQ({ ...q, trim })} /></Field>
         <Field label="Upstage Y"><MM value={q.y} onChange={(y) => setQ({ ...q, y })} /></Field>
         <div className="btns"><button className="btn primary" onClick={() => addObjects([makeTruss(q.type, { x: -q.len / 2, y: q.y, z: q.trim }, q.len, `Truss ${useStore.getState().project.objects.filter((o) => o.kind === 'truss').length + 1}`)])}>Add centred run</button></div>
+      </div>
+      <div className="section">
+        <h4>Round truss</h4>
+        <Field label="Centreline diameter"><MM value={diameter} onChange={(value) => setDiameter(Math.max(1, value))} /></Field>
+        <p className="hint">Uses the section, trim and Y position above. Round truss is shown in the layout and exports. It requires a separate structural check.</p>
+        <button className="btn primary" onClick={() => addObjects([{
+          ...makeTruss(q.type, { x: 0, y: q.y, z: q.trim }, Math.PI * diameter, 'Round truss'),
+          piece: 'ring', ringDiameter: diameter
+        }])}>Add round truss</button>
       </div>
       <TrussJoints />
       <div className="btns"><button className="btn" onClick={() => set({ showRigCalc: true })}>Span calculator…</button></div>

@@ -164,6 +164,13 @@ The app autosaves every 2 minutes (configurable) and keeps the last 10 copies. I
 - **NDI / Syphon:** use NDI Webcam / Syphon Virtual Webcam (or OBS virtual camera) and pick it as a camera source on the screen.
 - **Soundvision / ArrayCalc / MAPP / EASE:** these have no open import format. Use the DXF (venue geometry) and the array sheet (positions, trims, angles, delays).
 
+## Round truss and speaker frame picks
+
+- In **Truss**, select a truss section, trim and upstage position, then enter a centreline diameter under **Round truss**. Round truss and catalogue profiles marked **Layout geometry only** require separate load analysis.
+- In **Audio / PA**, select the array and frame. Choose **Single motor** or **Dual motor** and enter the permitted fore/aft hole offsets for that configuration from the frame drawing. **Use suggested frame positions** picks the nearest entered hole for a single motor or the widest pair that brackets the estimated centre of gravity for dual motors. The Inspector shows the resulting stage coordinates. Check the hole combination and resulting loads in manufacturer rigging software.
+
+Catalogue references for recent additions: [ROE Vanish V8T](https://www.roevisual.com/en/products/vanish-8-touring?language=en), [ROE Vanish MKII](https://www.roevisual.com/uploads/files/Product%20File/Vanish/vanish-mkii-brochure-june-17-2024.pdf), [Chauvet Ovation Rêve F2](https://chauvetprofessional.com/product/ovation-reve-f2/), [Chauvet Ovation Rêve P2 IP](https://chauvetprofessional.com/product/ovation-reve-p2-ip/), [JBL SRX906LA](https://jblpro.com/en/site_elements/jbl-professional-specifications-srx906la-spec-sheet), [JBL SRX910LA](https://jblpro.com/en-US/products/srx910la.html), [JBL SRX928S](https://jblpro.com/en-US/site_elements/srx928s-spec-sheet), [Milos M290](https://www.milossystems.com/collections/m290) and [Prolyte H30L](https://www.prolyte.com/products/aluminium-truss/ladder-truss/h30l-l100-ladder-30-length-100-cm-48x3).
+
 ## Troubleshooting
 
 | Problem | What to do |

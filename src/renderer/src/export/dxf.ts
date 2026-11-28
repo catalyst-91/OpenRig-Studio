@@ -57,6 +57,18 @@ export function exportDXF(p: Project, user: SpeakerType[], opts: { audience: boo
         break
       case 'truss': {
         const t = findTruss(o.typeId)
+        if (o.piece === 'ring') {
+          for (const radial of [-1, 1]) for (const vertical of [-1, 1]) {
+            const radius = (o.ringDiameter ?? 4) / 2 + radial * t.chordSpacing / 2
+            const point = (i: number): P3 => {
+              const angle = i * Math.PI / 32
+              return [M(o.pos.x + radius * Math.cos(angle)), M(o.pos.y + radius * Math.sin(angle)), M(o.pos.z + vertical * t.chordSpacing / 2)]
+            }
+            for (let i = 0; i < 64; i++) d.line('TRUSS', point(i), point(i + 1))
+          }
+          d.text('TRUSS-LABELS', pos, 150, `${o.name} diameter ${M(o.ringDiameter ?? 4)} mm`)
+          break
+        }
         const [a, b] = trussEnds(o)
         const off = rotZ({ x: 0, y: t.depth / 2, z: 0 }, o.rot.z)
         for (const [sy, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]])

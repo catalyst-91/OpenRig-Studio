@@ -31,6 +31,11 @@ const TENS = 'tension rigging (angles set in the air under load)'
 const HINGE = 'front hinge + rear splay bar'
 
 export const DB_SPEAKERS: SpeakerType[] = [
+  // JBL SRX900 published cabinet specifications. AC demand and rigging depend on setup.
+  L('jbl-srx906la', 'JBL', 'SRX906LA', 16.8, 507, 243, 420, 12, [], 134, 105, 0, { active: true, vCov: undefined, minSplay: 0.5 }),
+  L('jbl-srx910la', 'JBL', 'SRX910LA', 26.7, 716, 305, 519, 12, [], 135, 105, 0, { active: true, vCov: undefined, minSplay: 0.5 }),
+  S('jbl-srx928s', 'JBL', 'SRX928S', 70.3, 1205, 565, 681, 140, [], { active: true }),
+
   // ---------- L-Acoustics ----------
   L('la-l2', 'L-Acoustics', 'L2', 230, 1340, 1000, 640, 10, ['la-l-bump'], 150, 70, 40, { active: false, rigging: 'progressive (1 element = 4 sub-elements), 2 links' }),
   L('la-l2d', 'L-Acoustics', 'L2D', 210, 1340, 1000, 640, 20, ['la-l-bump'], 149, 70, 60, { rigging: 'progressive downfill element' }),

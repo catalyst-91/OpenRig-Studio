@@ -50,9 +50,8 @@ export function arrayGeometry(a: SpeakerArrayObj, user: SpeakerType[] = []) {
   const cogY = (els.reduce((s, e) => s + e.cog.y * t.weightKg, 0) + 0 * a.bumperKg) / Math.max(totalKg, 1e-9)
   const bottomZ = p.z
   let front = totalKg, rear = 0
-  if (a.pickMode === 'front-rear') {
-    const off = a.pickOffset ?? 0
-    const yf = off - a.pickSpacing / 2, yr = off + a.pickSpacing / 2
+  if (a.pickMode === 'front-rear' && a.pickSpacing > 0) {
+    const [yf, yr] = arrayPickOffsets(a)
     front = (totalKg * (yr - cogY)) / a.pickSpacing
     rear = (totalKg * (cogY - yf)) / a.pickSpacing
   }
@@ -64,11 +63,17 @@ export function arrayRigChecks(a: SpeakerArrayObj, g: ReturnType<typeof arrayGeo
   const out: { level: 'error' | 'warn' | 'info'; text: string }[] = []
   const r = g.bumper?.rig
   const fname = g.bumper ? `${g.bumper.model}` : 'frame'
+  if (!a.stack && a.pickMode === 'front-rear' && !(a.pickSpacing > 0))
+    out.push({ level: 'error', text: `${a.name}: front and rear motor positions must be distinct.` })
+  if (!a.stack && a.framePickHoles?.length && arrayPickOffsets(a).some((offset) => !a.framePickHoles!.some((hole) => Math.abs(hole - offset) < 0.0005)))
+    out.push({ level: 'warn', text: `${a.name}: a motor position does not match an entered frame hole.` })
+  if (!a.stack && a.pickMode === 'single' && Math.abs(g.cogY - (a.pickOffset ?? 0)) > 0.005)
+    out.push({ level: 'warn', text: `${a.name}: single motor is ${Math.round(Math.abs(g.cogY - (a.pickOffset ?? 0)) * 1000)} mm from estimated balance; verify the resulting trim in the manufacturer’s software.` })
   if (r && !a.stack) {
     const max = a.bumperExt && r.maxBoxesExt ? r.maxBoxesExt : r.maxBoxes
     if (a.count > max) out.push({ level: 'error', text: `${a.name}: ${a.count} × ${g.type.model} exceeds the ${fname} limit of ${max}${!a.bumperExt && r.maxBoxesExt ? ` (${r.maxBoxesExt} with ${r.extName ?? 'extension'})` : ''}.` })
     if (r.wllKg && g.totalKg > r.wllKg) out.push({ level: 'error', text: `${a.name}: ${g.totalKg.toFixed(0)} kg is over the ${fname} WLL of ${r.wllKg} kg.` })
-    if (r.picks === 1 && a.pickMode === 'front-rear') out.push({ level: 'info', text: `${a.name}: ${fname} is a single-point frame – front/rear picks need a spreader.` })
+    if (r.picks === 1 && a.pickMode === 'front-rear') out.push({ level: 'error', text: `${a.name}: ${fname} is listed as a single-point frame. Verify a manufacturer-approved dual-motor configuration before using these picks.` })
   }
   if (r && a.stack && r.stackMax && a.count > r.stackMax) out.push({ level: 'error', text: `${a.name}: ${a.count} boxes ground-stacked; ${fname} allows ${r.stackMax}.` })
   if (g.type.maxSplay != null && a.splays.some((x) => x > (g.type.maxSplay ?? 99) + 1e-6)) out.push({ level: 'error', text: `${a.name}: a splay angle is beyond ${g.type.model}'s ${g.type.maxSplay}° maximum.` })
@@ -81,15 +86,30 @@ export function balancedPickOffset(a: SpeakerArrayObj, user: SpeakerType[] = [])
   return Math.round(g.cogY / 0.005) * 0.005
 }
 
+/** Fore/aft positions in the horizontal frame plane. Negative values are downstage. */
+export function arrayPickOffsets(a: SpeakerArrayObj): number[] {
+  const centre = a.pickOffset ?? 0
+  return a.pickMode === 'single' ? [centre] : [centre - a.pickSpacing / 2, centre + a.pickSpacing / 2]
+}
+
+/** Planning suggestion from user-entered frame holes only. Dual picks must bracket the estimated CoG. */
+export function suggestFramePicks(holes: number[], cogY: number, mode: SpeakerArrayObj['pickMode']): number[] {
+  const sorted = [...new Set(holes.filter(Number.isFinite))].sort((a, b) => a - b)
+  if (mode === 'single') {
+    const nearest = sorted.reduce<number | undefined>((best, hole) =>
+      best === undefined || Math.abs(hole - cogY) < Math.abs(best - cogY) ? hole : best, undefined)
+    return nearest === undefined ? [] : [nearest]
+  }
+  const front = sorted[0]
+  const rear = sorted.at(-1)
+  return front !== undefined && rear !== undefined && front < cogY && cogY < rear ? [front, rear] : []
+}
+
 export function arrayPickPoints(a: SpeakerArrayObj): Vec3[] {
-  if (a.pickMode === 'single') return [a.pos]
-  const off = a.pickOffset ?? 0
-  const f = rotZ({ x: 0, y: off - a.pickSpacing / 2, z: 0 }, a.rot.z)
-  const r = rotZ({ x: 0, y: off + a.pickSpacing / 2, z: 0 }, a.rot.z)
-  return [
-    { x: a.pos.x + f.x, y: a.pos.y + f.y, z: a.pos.z },
-    { x: a.pos.x + r.x, y: a.pos.y + r.y, z: a.pos.z }
-  ]
+  return arrayPickOffsets(a).map((offset) => {
+    const local = rotZ({ x: 0, y: offset, z: 0 }, a.rot.z)
+    return { x: a.pos.x + local.x, y: a.pos.y + local.y, z: a.pos.z }
+  })
 }
 
 // ---------- full analysis ----------
@@ -129,7 +149,12 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
   const warnings: Analysis['warnings'] = []
   const attached: Record<string, string> = {}
   const allTruss = p.objects.filter((o): o is TrussObj => o.kind === 'truss')
-  const trusses = allTruss.filter(isBeam) // spans analysed as beams; towers & cubes handled below
+  for (const t of allTruss) {
+    if (t.piece === 'ring' || findTruss(t.typeId).layoutOnly) {
+      warnings.push({ id: t.id, level: 'error', text: `${t.name}: layout geometry only. Weight and load paths are excluded from structural totals.` })
+    }
+  }
+  const trusses = allTruss.filter((t) => isBeam(t) && !findTruss(t.typeId).layoutOnly) // spans analysed as beams; towers & cubes handled below
   const hoists = p.objects.filter((o): o is HoistObj => o.kind === 'hoist')
   const trussLoads: Record<string, TrussResult['loads']> = Object.fromEntries(trusses.map((t) => [t.id, []]))
   const trussSupports: Record<string, { s: number; id: string }[]> = Object.fromEntries(trusses.map((t) => [t.id, []]))
@@ -137,7 +162,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
   let groundKg = 0, powerW = 0, fixtures = 0
 
   // corner cubes: a hoist above the cube (or a tower below it) supports every truss joined into it
-  const towers = allTruss.filter(isVertical)
+  const towers = allTruss.filter((t) => isVertical(t) && !findTruss(t.typeId).layoutOnly)
   const towerSupports: Record<string, { from: string; kg: number }[]> = Object.fromEntries(towers.map((t) => [t.id, []]))
   const cubeLoads: { id: string; kg: number; label: string; to: { kind: 'hoist' | 'tower' | 'truss' | 'ground'; id?: string; s?: number } }[] = []
   for (const c of allTruss.filter(isCube)) {
@@ -197,16 +222,22 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     trussLoads[best.t.id].push({ id: o.id, s: best.s, kg, label })
     return best.t.id
   }
-  const attachToHoist = (o: SceneObj, pt: Vec3, kg: number): string | null => {
+  const attachToHoist = (o: SceneObj, pt: Vec3, kg: number, avoid: string[] = []): string | null => {
+    let best: HoistObj | undefined
+    let bestDistance = Infinity
     for (const h of hoists) {
-      if (attached[h.id]) continue // hoist already holding a truss – arrays go on their own motors
+      if (attached[h.id] || avoid.includes(h.id)) continue
       const dPlan = Math.hypot(h.pos.x - pt.x, h.pos.y - pt.y)
-      if (dPlan < PLAN_TOL && Math.abs(h.pos.z - pt.z) < 0.6) {
-        hoistDirect[h.id].push({ from: o.id, kg })
-        return h.id
+      const dz = Math.abs(h.pos.z - pt.z)
+      const distance = Math.hypot(dPlan, dz)
+      if (dPlan < PLAN_TOL && dz < 0.6 && distance < bestDistance) {
+        best = h
+        bestDistance = distance
       }
     }
-    return null
+    if (!best) return null
+    hoistDirect[best.id].push({ from: o.id, kg })
+    return best.id
   }
 
   for (const o of p.objects) {
@@ -238,7 +269,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
       const where: string[] = []
       picks.forEach((pt, i) => {
         const kg = Math.max(0, forces[i])
-        const h = attachToHoist(o, pt, kg)
+        const h = attachToHoist(o, pt, kg, where)
         if (h) where.push(h)
         else {
           const t = attachToTruss(o, pt, kg, `${o.name} pick ${i + 1}`)

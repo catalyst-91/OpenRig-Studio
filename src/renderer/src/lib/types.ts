@@ -36,6 +36,7 @@ export interface TrussType {
   allowShear: number // kN
   E?: number // Pa, default aluminium 70 GPa
   indicative?: boolean
+  layoutOnly?: boolean
 }
 
 export interface SpeakerType {
@@ -105,7 +106,8 @@ export interface TrussObj extends BaseObj {
   typeId: string
   length: number // m, along local +X
   extraKg?: number // cable & accessories allowance per metre
-  piece?: 'cube' // corner cube / junction block (length = section depth)
+  piece?: 'cube' | 'ring'
+  ringDiameter?: number // centreline diameter in metres // corner cube / junction block (length = section depth)
 }
 
 export interface Leg {
@@ -158,6 +160,7 @@ export interface SpeakerArrayObj extends BaseObj {
   bumperId?: string // flying frame chosen (defaults to the element's first frame)
   bumperExt?: boolean // extension bar / pull-back fitted
   pickMode: 'single' | 'front-rear'
+  framePickHoles?: number[] // measured fore/aft offsets in metres from the frame origin
   pickSpacing: number // m
   pickOffset?: number // m, pick centre along the array's local +Y (rearwards)
   frontPickFrac: number // 0..1 – computed by solver normally

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { newProject, makeTruss, makeHoist, makeFixture, makeArray, makeBox, uid } from '../src/renderer/src/lib/store'
 import { findJoints, applyJoint, trussAxis, trussEnds3, isVertical } from '../src/renderer/src/engine/joints'
-import { analyse, arrayGeometry, balancedPickOffset } from '../src/renderer/src/engine/analysis'
+import { analyse, arrayGeometry, arrayPickPoints, balancedPickOffset, suggestFramePicks } from '../src/renderer/src/engine/analysis'
 import { rigStack, defaultRig } from '../src/renderer/src/library/hardware'
 import { planPower } from '../src/renderer/src/engine/power'
 import type { BoxObj, TrussObj } from '../src/renderer/src/lib/types'
@@ -154,5 +154,35 @@ describe('PDF set', () => {
     expect(html).toContain('Motors, Chain &amp; Attachments'.replace('&amp;', '&'))
     expect(html).toContain('Distro')
     expect(html).toContain('Round sling 1 m basket')
+  })
+})
+
+describe('speaker frame picks', () => {
+  it('suggests the closest permitted single hole and a dual pair bracketing balance', () => {
+    const holes = [0.25, 0, -0.25]
+    expect(suggestFramePicks(holes, 0.2, 'single')).toEqual([0.25])
+    expect(suggestFramePicks(holes, 0.2, 'front-rear')).toEqual([-0.25, 0.25])
+    expect(suggestFramePicks(holes, 0.4, 'front-rear')).toEqual([])
+  })
+
+  it('honours the single motor offset for a rotated array', () => {
+    const array = makeArray('jbl-srx906la', { x: 2, y: 3, z: 5 }, 2, 0)
+    array.rot.z = 90
+    array.pickMode = 'single'
+    array.pickOffset = -0.25
+    expect(arrayPickPoints(array)[0]).toEqual({ x: 2.25, y: 3, z: 5 })
+  })
+})
+
+describe('round truss', () => {
+  it('excludes rings from straight-span results and flags them for separate analysis', () => {
+    const project = newProject()
+    const ring = makeTruss('global-f34', { x: 0, y: 0, z: 6 }, 4 * Math.PI, 'Circular LX')
+    ring.piece = 'ring'
+    ring.ringDiameter = 4
+    project.objects.push(ring)
+    const results = analyse(project)
+    expect(results.trusses[ring.id]).toBeUndefined()
+    expect(results.warnings.some((warning) => warning.id === ring.id && warning.level === 'error')).toBe(true)
   })
 })

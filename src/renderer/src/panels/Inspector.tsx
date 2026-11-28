@@ -2,7 +2,7 @@ import { Fragment, useMemo } from 'react'
 import { useStore } from '../lib/store'
 import type { FixtureObj, HoistObj, SceneObj, SlingMaterial, SpeakerArrayObj, TrussObj, Vec3, BoxObj } from '../lib/types'
 import { HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES, findSpeaker, findTruss, bumpersFor } from '../library/builtin'
-import { arrayGeometry, balancedPickOffset, type Analysis } from '../engine/analysis'
+import { arrayGeometry, arrayPickPoints, suggestFramePicks, type Analysis } from '../engine/analysis'
 import { cubeKg, isVertical } from '../engine/joints'
 import { Globe } from 'lucide-react'
 import { LED_PANELS, specSearchUrl } from '../library/power'
@@ -103,7 +103,13 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
             {TRUSS_TYPES.map((t) => <option key={t.id} value={t.id}>{t.maker} {t.model}</option>)}
           </select>
         </Field>
-        {o.piece === 'cube' ? <p className="hint">Corner cube / junction block, {mmTxt(tt.depth)} – about {cubeKg(o.typeId)} kg.</p> : <>
+        {o.piece === 'ring' ? <>
+          <Field label="Centreline diameter"><MM value={o.ringDiameter ?? 4} onChange={(value) => {
+            const ringDiameter = Math.max(1, value)
+            update(o.id, { ringDiameter, length: Math.PI * ringDiameter })
+          }} /></Field>
+          <p className="hint">Layout only. Weight and load paths are excluded from structural totals.</p>
+        </> : o.piece === 'cube' ? <p className="hint">Corner cube / junction block, {mmTxt(tt.depth)} – about {cubeKg(o.typeId)} kg.</p> : <>
         <Field label="Orientation">
           <div className="seg">
             <button className={!isVertical(o) ? 'on' : ''} onClick={() => update(o.id, { rot: { ...o.rot, y: 0 } })}>Horizontal</button>
@@ -117,7 +123,7 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
         <Field label="Allowance"><Num value={o.extraKg ?? 0} unit="kg/m" step={0.5} min={0} onChange={(extraKg) => update(o.id, { extraKg })} /></Field>
         <div className="kv">
           <span>Self weight</span><span>{(tt.weightPerM * o.length).toFixed(1)} kg</span>
-          <span>Allow. moment / shear</span><span>{tt.allowMoment} kNm / {tt.allowShear} kN</span>
+          {tt.layoutOnly ? <><span>Structural rating</span><span>Layout only</span></> : <><span>Allow. moment / shear</span><span>{tt.allowMoment} kNm / {tt.allowShear} kN</span></>}
           {analysis.towers[o.id] && <><span>Load from spans</span><span>{analysis.towers[o.id].loadKg.toFixed(1)} kg</span><span>Total to floor</span><span>{(analysis.towers[o.id].loadKg + analysis.towers[o.id].selfKg).toFixed(1)} kg</span></>}
         </div>
         </>}
@@ -426,7 +432,7 @@ function SpeakerFields({ o, analysis }: { o: SpeakerArrayObj; analysis: Analysis
           <select value={o.typeId} onChange={(e) => {
             const nt = findSpeaker(e.target.value, user)
             const fb = bumpersFor(nt, user)[0]
-            u({ typeId: e.target.value, bumperId: undefined, bumperExt: false, ...(fb ? { bumperKg: fb.weightKg, ...(fb.rig?.pickSpanM ? { pickSpacing: fb.rig.pickSpanM } : {}) } : {}) })
+            u({ typeId: e.target.value, bumperId: undefined, bumperExt: false, framePickHoles: undefined, ...(fb ? { bumperKg: fb.weightKg, ...(fb.rig?.pickSpanM ? { pickSpacing: fb.rig.pickSpanM } : {}) } : {}) })
           }}>
             {all.map((s) => <option key={s.id} value={s.id}>{s.maker} {s.model}</option>)}
           </select>
@@ -442,7 +448,7 @@ function SpeakerFields({ o, analysis }: { o: SpeakerArrayObj; analysis: Analysis
               <Field label="Flying frame">
                 <select value={g.bumper?.id ?? ''} onChange={(e) => {
                   const fb = frames.find((f) => f.id === e.target.value)
-                  if (fb) u({ bumperId: fb.id, bumperKg: fb.weightKg + (o.bumperExt ? fb.rig?.extKg ?? 0 : 0), ...(fb.rig?.pickSpanM ? { pickSpacing: fb.rig.pickSpanM } : {}) })
+                  if (fb) u({ bumperId: fb.id, framePickHoles: undefined, bumperKg: fb.weightKg + (o.bumperExt ? fb.rig?.extKg ?? 0 : 0), ...(fb.rig?.pickSpanM ? { pickSpacing: fb.rig.pickSpanM } : {}) })
                 }}>
                   {frames.map((f) => <option key={f.id} value={f.id}>{f.model}</option>)}
                 </select>
@@ -463,19 +469,35 @@ function SpeakerFields({ o, analysis }: { o: SpeakerArrayObj; analysis: Analysis
                 <UtilBar u={o.count / (o.bumperExt && g.bumper.rig.maxBoxesExt ? g.bumper.rig.maxBoxesExt : g.bumper.rig.maxBoxes)} />
               </div>
             )}
-            <Field label="Pick points">
+            <Field label="Lift">
               <select value={o.pickMode} onChange={(e) => u({ pickMode: e.target.value as SpeakerArrayObj['pickMode'] })}>
-                <option value="single">Single</option>
-                <option value="front-rear">Front & rear</option>
+                <option value="single">Single motor</option>
+                <option value="front-rear">Dual motor (front / rear)</option>
               </select>
             </Field>
-            {o.pickMode === 'front-rear' && (
-              <>
-                <Field label="Pick spacing"><MM value={o.pickSpacing} onChange={(pickSpacing) => u({ pickSpacing })} /></Field>
-                <Field label="Pick centre offset"><MM value={o.pickOffset ?? 0} onChange={(pickOffset) => u({ pickOffset })} /></Field>
-                <div className="btns"><button className="btn small" title="Moves the pick centre over the centre of gravity so front and rear share the load" onClick={() => u({ pickOffset: balancedPickOffset(o, user) })}>Balance picks to CoG</button></div>
-              </>
-            )}
+            <Field label="Frame holes (mm)" wide>
+              <Txt value={(o.framePickHoles ?? []).map((hole) => Math.round(hole * 1000)).join(', ')}
+                placeholder="e.g. -250, 0, 250"
+                onChange={(value) => {
+                  const parts = value.trim().split(/[;,\s]+/).filter(Boolean)
+                  if (parts.every((part) => Number.isFinite(Number(part)))) u({ framePickHoles: parts.map((part) => Number(part) / 1000) })
+                }} />
+            </Field>
+            <p className="hint">Enter permitted fore/aft holes from the frame drawing for the selected lift. Use the frame origin as zero and negative offsets towards the audience.</p>
+            {o.pickMode === 'front-rear' && <Field label="Motor spacing"><MM value={o.pickSpacing} onChange={(pickSpacing) => u({ pickSpacing })} /></Field>}
+            <Field label={o.pickMode === 'single' ? 'Motor offset' : 'Pair centre offset'}><MM value={o.pickOffset ?? 0} onChange={(pickOffset) => u({ pickOffset })} /></Field>
+            <div className="btns"><button className="btn small" disabled={!suggestFramePicks(o.framePickHoles ?? [], g.cogY, o.pickMode).length} onClick={() => {
+              const [front, rear] = suggestFramePicks(o.framePickHoles ?? [], g.cogY, o.pickMode)
+              if (front === undefined) return
+              u(rear === undefined ? { pickOffset: front } : { pickOffset: (front + rear) / 2, pickSpacing: rear - front })
+            }}>Use suggested frame positions</button></div>
+            <p className="hint">Estimated balance: {mmTxt(g.cogY)}. {o.pickMode === 'single' ? 'Suggests the closest entered hole.' : 'Suggests the widest entered pair that brackets the estimated balance.'} Verify the frame configuration and loads in the manufacturer’s rigging software.</p>
+            <div className="kv">
+              {arrayPickPoints(o).map((point, index) => <Fragment key={index}>
+                <span>{o.pickMode === 'single' ? 'Motor' : index === 0 ? 'Front motor' : 'Rear motor'}</span>
+                <span>X {mmTxt(point.x)} · Y {mmTxt(point.y)} · Z {mmTxt(point.z)}</span>
+              </Fragment>)}
+            </div>
           </>
         )}
       </div>

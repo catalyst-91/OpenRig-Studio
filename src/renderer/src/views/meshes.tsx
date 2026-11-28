@@ -104,10 +104,41 @@ export function cubeGeometry(typeId: string, seg: number) {
   return g
 }
 
+export function ringTrussGeometry(typeId: string, diameter: number, detail: TierSettings['trussDetail'], segments: number) {
+  const section = findTruss(typeId)
+  const radius = diameter / 2
+  const bays = Math.max(12, Math.min(128, Math.ceil(Math.PI * diameter / 0.4)))
+  const half = section.chordSpacing / 2
+  const chords = section.shape === 'ladder' ? [[0, -half], [0, half]]
+    : section.shape === 'tri' ? [[-half, half], [half, half], [0, -half]]
+    : [[-half, -half], [half, -half], [half, half], [-half, half]]
+  const parts: THREE.BufferGeometry[] = chords.map(([offset, z]) => new THREE.TorusGeometry(radius + offset, section.chordD / 2, Math.max(4, segments), bays * 2).translate(0, 0, z))
+  if (detail === 'full') {
+    function point(index: number, [offset, z]: number[]) {
+      const angle = index / bays * Math.PI * 2
+      return new THREE.Vector3((radius + offset) * Math.cos(angle), (radius + offset) * Math.sin(angle), z)
+    }
+    for (let i = 0; i < bays; i++) {
+      for (let side = 0; side < chords.length; side++) {
+        const from = point(i, chords[side])
+        const to = point(i + 1, chords[(side + 1) % chords.length])
+        const direction = to.clone().sub(from)
+        const brace = new THREE.CylinderGeometry(section.braceD / 2, section.braceD / 2, direction.length(), Math.max(4, segments))
+        brace.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize()))
+        brace.translate(...from.lerp(to, 0.5).toArray())
+        parts.push(brace)
+      }
+    }
+  }
+  const combined = mergeGeometries(parts)!
+  parts.forEach((part) => part.dispose())
+  return combined
+}
+
 export function TrussMesh({ o, selected, tier }: { o: TrussObj; selected: boolean; tier: TierSettings }) {
   const geo = useMemo(
-    () => (o.piece === 'cube' ? cubeGeometry(o.typeId, tier.segments) : trussGeometry(o.typeId, o.length, tier.trussDetail, tier.segments)),
-    [o.piece, o.typeId, o.length, tier.trussDetail, tier.segments]
+    () => (o.piece === 'ring' ? ringTrussGeometry(o.typeId, o.ringDiameter ?? 4, tier.trussDetail, tier.segments) : o.piece === 'cube' ? cubeGeometry(o.typeId, tier.segments) : trussGeometry(o.typeId, o.length, tier.trussDetail, tier.segments)),
+    [o.piece, o.typeId, o.length, o.ringDiameter, tier.trussDetail, tier.segments]
   )
   return <mesh geometry={geo} material={selected ? mats.sel : mats.alu} castShadow receiveShadow />
 }
