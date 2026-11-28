@@ -12,12 +12,25 @@ export function ExportSide() {
   const [target, setTarget] = useState<ConsoleTarget>('ma3')
   const [ma2No, setMa2No] = useState<Record<string, number>>({})
   const [notes, setNotes] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const withExport = (action: () => Promise<void>) => async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await action()
+    } catch (cause) {
+      setError(`Export failed. ${cause instanceof Error ? cause.message : String(cause)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
   const usedTypes = [...new Set(p.objects.filter((o) => o.kind === 'fixture').map((o) => (o as { typeId: string }).typeId))]
   const patch = checkPatch(p)
   const errors = patch.issues.filter((i) => i.level === 'error')
   const t = CONSOLE_TARGETS.find((x) => x.id === target)!
   const safe = (p.name || 'show').replace(/[^\w\- ]+/g, '_')
-  const run = async () => {
+  const run = withExport(async () => {
     setNotes([])
     if (t.ext === 'mvr') {
       const r = await exportMVR(p, user, target)
@@ -34,7 +47,7 @@ export function ExportSide() {
       const out = await window.api.saveFile(`${safe}_patch.csv`, [{ name: 'CSV', extensions: ['csv'] }], exportCSV(p))
       if (out) setStatus(`Exported ${out}`)
     }
-  }
+  })
   return (
     <>
       <div className="section">
@@ -58,16 +71,17 @@ export function ExportSide() {
           </div>
         )}
         {errors.length > 0 && <p className="warn" style={{ fontSize: 11.5 }}>The DMX checker found {errors.length} patch error{errors.length > 1 ? 's' : ''}. Fix them in Patch & Power before exporting.</p>}
-        <div className="btns"><button className="btn primary" onClick={run}>Export for {t.label}…</button></div>
+        <div className="btns"><button className="btn primary" disabled={busy} onClick={run}>{busy ? 'Exporting…' : `Export for ${t.label}…`}</button></div>
         {notes.length > 0 && <div className="warnlist">{notes.map((n, i) => <div key={i} className="w info">{n}</div>)}</div>}
       </div>
+      {error && <p className="bad" role="alert">{error}</p>}
       <div className="section">
         <h4>CAD & audio prediction</h4>
         <p className="hint">DXF (mm, 3D, by layer) opens in Vectorworks, AutoCAD, SketchUp and as venue geometry in Soundvision, ArrayCalc, MAPP 3D and EASE Focus. The array sheet lists positions, trims, angles and delays to re-enter there.</p>
         <div className="btns">
-          <button className="btn" onClick={async () => { const out = await window.api.saveFile(`${safe}.dxf`, [{ name: 'DXF', extensions: ['dxf'] }], exportDXF(p, user)); if (out) setStatus(`Exported ${out}`) }}>Export DXF…</button>
-          <button className="btn" onClick={async () => { const r = exportAudioSheet(p, user); const out = await window.api.saveFile(`${safe}_arrays.csv`, [{ name: 'CSV', extensions: ['csv'] }, { name: 'JSON', extensions: ['json'] }], r.csv); if (out) setStatus(`Exported ${out}`) }}>Array sheet (CSV)…</button>
-          <button className="btn" onClick={async () => { const r = exportAudioSheet(p, user); const out = await window.api.saveFile(`${safe}_arrays.json`, [{ name: 'JSON', extensions: ['json'] }], r.json); if (out) setStatus(`Exported ${out}`) }}>Array sheet (JSON)…</button>
+          <button className="btn" disabled={busy} onClick={withExport(async () => { const out = await window.api.saveFile(`${safe}.dxf`, [{ name: 'DXF', extensions: ['dxf'] }], exportDXF(p, user)); if (out) setStatus(`Exported ${out}`) })}>Export DXF…</button>
+          <button className="btn" disabled={busy} onClick={withExport(async () => { const r = exportAudioSheet(p, user); const out = await window.api.saveFile(`${safe}_arrays.csv`, [{ name: 'CSV', extensions: ['csv'] }, { name: 'JSON', extensions: ['json'] }], r.csv); if (out) setStatus(`Exported ${out}`) })}>Array sheet (CSV)…</button>
+          <button className="btn" disabled={busy} onClick={withExport(async () => { const r = exportAudioSheet(p, user); const out = await window.api.saveFile(`${safe}_arrays.json`, [{ name: 'JSON', extensions: ['json'] }], r.json); if (out) setStatus(`Exported ${out}`) })}>Array sheet (JSON)…</button>
         </div>
       </div>
     </>

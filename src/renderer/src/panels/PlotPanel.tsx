@@ -193,30 +193,34 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
   const toggle = (id: PageId) => setPages((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const groups = ['Drawings', '3D views', 'Paperwork'] as const
   const led = hasLedData(p)
+  const [error, setError] = useState('')
   const run = async () => {
     setBusy(true)
-    const order = PAGES.map((x) => x.id).filter((id) => pages.has(id))
-    const images: Partial<Record<PageId, string>> = {}
+    setError('')
     const st = useStore.getState()
-    const prevView = st.camView, prevMain = st.view
-    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-    if (order.some((id) => id.startsWith('3d'))) {
-      st.set({ view: '3d', showExport: true })
-      await wait(250)
-      if (pages.has('3d-current')) images['3d-current'] = captureViewport() ?? undefined
-      for (const [id, v] of [['3d-iso', 'persp'], ['3d-front', 'front'], ['3d-top', 'top']] as const) {
-        if (!pages.has(id)) continue
-        st.set({ camView: v })
-        await wait(450)
-        images[id] = captureViewport() ?? undefined
+    const prevView = st.camView
+    try {
+      const order = PAGES.map((x) => x.id).filter((id) => pages.has(id))
+      const images: Partial<Record<PageId, string>> = {}
+      const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+      if (order.some((id) => id.startsWith('3d'))) {
+        if (pages.has('3d-current')) images['3d-current'] = captureViewport() ?? undefined
+        for (const [id, v] of [['3d-iso', 'persp'], ['3d-front', 'front'], ['3d-top', 'top']] as const) {
+          if (!pages.has(id)) continue
+          st.set({ camView: v })
+          await wait(450)
+          images[id] = captureViewport() ?? undefined
+        }
+        st.set({ camView: prevView })
       }
-      st.set({ camView: prevView, view: prevMain })
-    }
-    const html = buildPdfHtml(p, analysis, order, images, user).replace('size: A3 landscape', `size: ${size} landscape`).replace('height: 277mm', size === 'A4' ? 'height: 190mm' : 'height: 277mm')
-    const out = await window.api.savePdf(`${p.name || 'Show'} – drawings.pdf`, html, true, size)
-    setBusy(false)
-    if (out) {
-      st.set({ showExport: false, status: `Saved PDF: ${out}` })
+      const html = buildPdfHtml(p, analysis, order, images, user).replace('size: A3 landscape', `size: ${size} landscape`).replace('height: 277mm', size === 'A4' ? 'height: 190mm' : 'height: 277mm')
+      const out = await window.api.savePdf(`${p.name || 'Show'} – drawings.pdf`, html, true, size)
+      if (out) st.set({ showExport: false, status: `Saved PDF: ${out}` })
+    } catch (cause) {
+      setError(`PDF export failed. ${cause instanceof Error ? cause.message : String(cause)}`)
+    } finally {
+      if (useStore.getState().camView !== prevView) st.set({ camView: prevView })
+      setBusy(false)
     }
   }
   return (
@@ -234,6 +238,7 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
         </>
       }
     >
+      {error && <p className="bad" role="alert">{error}</p>}
       <div className="cols3">
         {groups.map((g) => (
           <div key={g}>

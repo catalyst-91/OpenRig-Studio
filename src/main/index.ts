@@ -117,16 +117,28 @@ ipcMain.handle('file:save', async (_e, opts: { defaultName: string; filters: Ele
 ipcMain.handle('file:pdf', async (_e, opts: { defaultName: string; html: string; landscape?: boolean; pageSize?: string }) => {
   const r = await dialog.showSaveDialog(win!, { defaultPath: opts.defaultName, filters: [{ name: 'PDF', extensions: ['pdf'] }] })
   if (r.canceled || !r.filePath) return null
-  const w = new BrowserWindow({ show: false, webPreferences: { offscreen: true } })
-  await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(opts.html))
-  const pdf = await w.webContents.printToPDF({
-    landscape: opts.landscape ?? true,
-    pageSize: (opts.pageSize as 'A3' | 'A4') ?? 'A3',
-    printBackground: true
-  })
-  w.destroy()
-  await fs.writeFile(r.filePath, pdf)
-  return r.filePath
+  const tempDir = await fs.mkdtemp(join(app.getPath('temp'), 'openrig-pdf-'))
+  const htmlPath = join(tempDir, 'drawings.html')
+  let printWindow: BrowserWindow | undefined
+  try {
+    await fs.writeFile(htmlPath, opts.html, 'utf8')
+    printWindow = new BrowserWindow({
+      show: false,
+      webPreferences: { sandbox: true, contextIsolation: true, javascript: false }
+    })
+    await printWindow.loadFile(htmlPath)
+    const pdf = await printWindow.webContents.printToPDF({
+      landscape: opts.landscape ?? true,
+      pageSize: opts.pageSize === 'A4' ? 'A4' : 'A3',
+      printBackground: true,
+      preferCSSPageSize: true
+    })
+    await fs.writeFile(r.filePath, pdf)
+    return r.filePath
+  } finally {
+    printWindow?.destroy()
+    await fs.rm(tempDir, { recursive: true, force: true }).catch(console.warn)
+  }
 })
 
 // ---------- RigFrame local library (read-only, open JSON catalogue + any .gdtf files) ----------
