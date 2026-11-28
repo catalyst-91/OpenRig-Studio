@@ -1,0 +1,75 @@
+import { useState } from 'react'
+import { useStore } from '../lib/store'
+import { CONSOLE_TARGETS, exportCSV, exportMA2, exportMVR, exportVWX, type ConsoleTarget } from '../export/console'
+import { exportAudioSheet, exportDXF } from '../export/dxf'
+import { checkPatch } from '../engine/patchcheck'
+import { Field, Num } from './ui'
+
+export function ExportSide() {
+  const p = useStore((s) => s.project)
+  const user = useStore((s) => s.library.userSpeakers)
+  const setStatus = useStore((s) => s.setStatus)
+  const [target, setTarget] = useState<ConsoleTarget>('ma3')
+  const [ma2No, setMa2No] = useState<Record<string, number>>({})
+  const [notes, setNotes] = useState<string[]>([])
+  const usedTypes = [...new Set(p.objects.filter((o) => o.kind === 'fixture').map((o) => (o as { typeId: string }).typeId))]
+  const patch = checkPatch(p)
+  const errors = patch.issues.filter((i) => i.level === 'error')
+  const t = CONSOLE_TARGETS.find((x) => x.id === target)!
+  const safe = (p.name || 'show').replace(/[^\w\- ]+/g, '_')
+  const run = async () => {
+    setNotes([])
+    if (t.ext === 'mvr') {
+      const r = await exportMVR(p, user, target)
+      setNotes(r.notes)
+      const out = await window.api.saveFile(`${safe}.mvr`, [{ name: 'My Virtual Rig', extensions: ['mvr'] }], r.data)
+      if (out) setStatus(`Exported ${out}`)
+    } else if (target === 'ma2') {
+      const out = await window.api.saveFile(`${safe}_layer.xml`, [{ name: 'grandMA2 XML', extensions: ['xml'] }], exportMA2(p, ma2No, p.name))
+      if (out) setStatus(`Exported ${out}`)
+    } else if (target === 'vwx') {
+      const out = await window.api.saveFile(`${safe}_instruments.txt`, [{ name: 'Tab-delimited', extensions: ['txt'] }], exportVWX(p))
+      if (out) setStatus(`Exported ${out}`)
+    } else {
+      const out = await window.api.saveFile(`${safe}_patch.csv`, [{ name: 'CSV', extensions: ['csv'] }], exportCSV(p))
+      if (out) setStatus(`Exported ${out}`)
+    }
+  }
+  return (
+    <>
+      <div className="section">
+        <h4>Lighting consoles & visualisers</h4>
+        <div className="list">
+          {CONSOLE_TARGETS.map((c) => (
+            <div key={c.id} className={`li${target === c.id ? ' on' : ''}`} onClick={() => setTarget(c.id)}>
+              <div className="t"><div className="a">{c.label}</div><div className="b">.{c.ext}</div></div>
+            </div>
+          ))}
+        </div>
+        <p className="hint" style={{ marginTop: 8 }}>{t.detail}</p>
+        {target === 'ma2' && (
+          <div className="card" style={{ marginBottom: 8 }}>
+            <h5>grandMA2 fixture type numbers</h5>
+            <p className="hint">Import these fixture types into the show first, then enter the number each one has in the show's fixture type list.</p>
+            {usedTypes.map((id) => {
+              const ft = p.fixtureTypes[id]
+              return <Field key={id} label={(ft?.shortName || ft?.name || id).slice(0, 18)}><Num value={ma2No[id] ?? 2} min={1} onChange={(v) => setMa2No({ ...ma2No, [id]: v })} /></Field>
+            })}
+          </div>
+        )}
+        {errors.length > 0 && <p className="warn" style={{ fontSize: 11.5 }}>The DMX checker found {errors.length} patch error{errors.length > 1 ? 's' : ''}. Fix them in Patch & Power before exporting.</p>}
+        <div className="btns"><button className="btn primary" onClick={run}>Export for {t.label}…</button></div>
+        {notes.length > 0 && <div className="warnlist">{notes.map((n, i) => <div key={i} className="w info">{n}</div>)}</div>}
+      </div>
+      <div className="section">
+        <h4>CAD & audio prediction</h4>
+        <p className="hint">DXF (mm, 3D, by layer) opens in Vectorworks, AutoCAD, SketchUp and as venue geometry in Soundvision, ArrayCalc, MAPP 3D and EASE Focus. The array sheet lists positions, trims, angles and delays to re-enter there.</p>
+        <div className="btns">
+          <button className="btn" onClick={async () => { const out = await window.api.saveFile(`${safe}.dxf`, [{ name: 'DXF', extensions: ['dxf'] }], exportDXF(p, user)); if (out) setStatus(`Exported ${out}`) }}>Export DXF…</button>
+          <button className="btn" onClick={async () => { const r = exportAudioSheet(p, user); const out = await window.api.saveFile(`${safe}_arrays.csv`, [{ name: 'CSV', extensions: ['csv'] }, { name: 'JSON', extensions: ['json'] }], r.csv); if (out) setStatus(`Exported ${out}`) }}>Array sheet (CSV)…</button>
+          <button className="btn" onClick={async () => { const r = exportAudioSheet(p, user); const out = await window.api.saveFile(`${safe}_arrays.json`, [{ name: 'JSON', extensions: ['json'] }], r.json); if (out) setStatus(`Exported ${out}`) }}>Array sheet (JSON)…</button>
+        </div>
+      </div>
+    </>
+  )
+}

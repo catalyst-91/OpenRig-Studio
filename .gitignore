@@ -1,0 +1,10 @@
+node_modules
+out
+dist
+.DS_Store
+*.log
+.env
+.env.*
+*.p12
+*.pfx
+.claude/settings.local.json

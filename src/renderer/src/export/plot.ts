@@ -1,0 +1,280 @@
+// SVG drawings in stage coordinates, used both on screen and in the PDF set.
+import type { FixtureObj, Project, SceneObj, SpeakerType, TrussObj } from '../lib/types'
+import { findSpeaker, findTruss } from '../library/builtin'
+import { arrayGeometry, rotZ, trussEnds, type Analysis } from '../engine/analysis'
+
+export type PlotKind = 'lighting' | 'rigging' | 'front' | 'side' | 'audio'
+
+export interface PlotOpts {
+  kind: PlotKind
+  width: number // px
+  height: number
+  labels?: boolean
+  legend?: boolean
+  dark?: boolean
+  scaleDenominator?: number // for PDF (1:N at 96dpi) – undefined = fit
+}
+
+const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+const mmS = (m: number) => Math.round(m * 1000).toLocaleString('en-GB')
+
+function bounds(p: Project, kind: PlotKind) {
+  let minX = -6, maxX = 6, minY = -4, maxY = 6
+  const add = (x: number, y: number) => {
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y)
+  }
+  for (const o of p.objects) {
+    const pts: { x: number; y: number; z: number }[] = [o.pos]
+    if (o.kind === 'truss') pts.push(...trussEnds(o))
+    if (o.kind === 'box') pts.push({ x: o.pos.x - o.size.x / 2, y: o.pos.y - o.size.y / 2, z: o.pos.z - o.size.z / 2 }, { x: o.pos.x + o.size.x / 2, y: o.pos.y + o.size.y / 2, z: o.pos.z + o.size.z / 2 })
+    if (o.kind === 'hoist' && o.hookHeight) pts.push({ ...o.pos, z: o.hookHeight })
+    for (const q of pts) {
+      if (kind === 'front') add(q.x, q.z)
+      else if (kind === 'side') add(q.y, q.z)
+      else add(q.x, q.y)
+    }
+  }
+  if (kind === 'front' || kind === 'side') minY = Math.min(minY, 0)
+  const pad = 1.5
+  return { minX: minX - pad, maxX: maxX + pad, minY: minY - pad, maxY: maxY + pad }
+}
+
+function fixtureSymbol(cls: string, size: number, fill: string, stroke: string) {
+  const s = size
+  switch (cls) {
+    case 'moving':
+      return `<rect x="${-s * 0.45}" y="${-s * 0.35}" width="${s * 0.9}" height="${s * 0.7}" rx="${s * 0.1}" fill="${fill}" stroke="${stroke}"/><circle r="${s * 0.28}" fill="none" stroke="${stroke}"/>`
+    case 'profile':
+      return `<path d="M${-s * 0.25} ${-s * 0.6} L${s * 0.25} ${-s * 0.6} L${s * 0.35} ${s * 0.5} L${-s * 0.35} ${s * 0.5} Z" fill="${fill}" stroke="${stroke}"/>`
+    case 'par':
+      return `<rect x="${-s * 0.3}" y="${-s * 0.4}" width="${s * 0.6}" height="${s * 0.8}" rx="${s * 0.3}" fill="${fill}" stroke="${stroke}"/>`
+    case 'fresnel':
+      return `<rect x="${-s * 0.35}" y="${-s * 0.4}" width="${s * 0.7}" height="${s * 0.8}" fill="${fill}" stroke="${stroke}"/><line x1="${-s * 0.35}" y1="${s * 0.25}" x2="${s * 0.35}" y2="${s * 0.25}" stroke="${stroke}"/>`
+    case 'bar':
+      return `<rect x="${-s * 0.9}" y="${-s * 0.15}" width="${s * 1.8}" height="${s * 0.3}" fill="${fill}" stroke="${stroke}"/>`
+    case 'blinder':
+      return `<rect x="${-s * 0.5}" y="${-s * 0.5}" width="${s}" height="${s}" fill="${fill}" stroke="${stroke}"/><circle cx="${-s * 0.22}" cy="${-s * 0.22}" r="${s * 0.15}" fill="none" stroke="${stroke}"/><circle cx="${s * 0.22}" cy="${-s * 0.22}" r="${s * 0.15}" fill="none" stroke="${stroke}"/><circle cx="${-s * 0.22}" cy="${s * 0.22}" r="${s * 0.15}" fill="none" stroke="${stroke}"/><circle cx="${s * 0.22}" cy="${s * 0.22}" r="${s * 0.15}" fill="none" stroke="${stroke}"/>`
+    case 'strobe':
+      return `<rect x="${-s * 0.6}" y="${-s * 0.25}" width="${s * 1.2}" height="${s * 0.5}" fill="${fill}" stroke="${stroke}"/><path d="M${-s * 0.1} ${-s * 0.2} L${s * 0.05} 0 L${-s * 0.05} 0 L${s * 0.1} ${s * 0.2}" fill="none" stroke="${stroke}"/>`
+    default:
+      return `<circle r="${s * 0.4}" fill="${fill}" stroke="${stroke}"/>`
+  }
+}
+
+export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: SpeakerType[] = []): string {
+  const b = bounds(p, o.kind)
+  const ink = o.dark ? '#d6d9de' : '#111'
+  const faint = o.dark ? '#3a3f47' : '#d8d8d8'
+  const faint2 = o.dark ? '#2a2e34' : '#eeeeee'
+  const paper = o.dark ? '#16191d' : '#ffffff'
+  const legendW = o.legend ? 210 : 0
+  const W = o.width - legendW, H = o.height
+  let scale = Math.min(W / (b.maxX - b.minX), H / (b.maxY - b.minY))
+  if (o.scaleDenominator) scale = (96 / 0.0254) / o.scaleDenominator
+  const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2
+  const X = (x: number) => W / 2 + (x - cx) * scale
+  const Y = (y: number) => H / 2 - (y - cy) * scale // stage +Y (upstage) / +Z up is drawn up the page
+  const px = (m: number) => m * scale
+  const out: string[] = []
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${o.width}" height="${o.height}" viewBox="0 0 ${o.width} ${o.height}" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">`)
+  out.push(`<rect width="${o.width}" height="${o.height}" fill="${paper}"/>`)
+  // grid (1 m, 5 m)
+  const g: string[] = []
+  for (let x = Math.ceil(b.minX); x <= b.maxX; x++) g.push(`<line x1="${X(x)}" y1="0" x2="${X(x)}" y2="${H}" stroke="${x % 5 === 0 ? faint : faint2}" stroke-width="${x === 0 ? 1.2 : 0.6}"/>`)
+  for (let y = Math.ceil(b.minY); y <= b.maxY; y++) g.push(`<line x1="0" y1="${Y(y)}" x2="${W}" y2="${Y(y)}" stroke="${y % 5 === 0 ? faint : faint2}" stroke-width="${y === 0 ? 1.2 : 0.6}"/>`)
+  out.push(`<g>${g.join('')}</g>`)
+  // centre line / datum labels
+  if (o.kind === 'lighting' || o.kind === 'rigging' || o.kind === 'audio') {
+    out.push(`<text x="${X(0) + 3}" y="12" font-size="9" fill="${ink}">CL</text><text x="4" y="${Y(0) - 3}" font-size="9" fill="${ink}">DS edge (Y=0)</text>`)
+  } else out.push(`<text x="4" y="${Y(0) - 3}" font-size="9" fill="${ink}">Stage floor (Z=0)</text>`)
+
+  const lyr = Object.fromEntries(p.layers.map((l) => [l.name, l.visible]))
+  const vis = (s: SceneObj) => lyr[s.layer] !== false
+  const elevPt = (q: { x: number; y: number; z: number }) => (o.kind === 'front' ? [X(q.x), Y(q.z)] : o.kind === 'side' ? [X(q.y), Y(q.z)] : [X(q.x), Y(q.y)])
+
+  // boxes (stage, set)
+  for (const s of p.objects) {
+    if (s.kind !== 'box' || !vis(s)) continue
+    const [w, h] = o.kind === 'front' ? [s.size.x, s.size.z] : o.kind === 'side' ? [s.size.y, s.size.z] : [s.size.x, s.size.y]
+    const [x, y] = elevPt(s.pos)
+    out.push(`<rect x="${x - px(w) / 2}" y="${y - px(h) / 2}" width="${px(w)}" height="${px(h)}" fill="${o.dark ? '#262a30' : '#f2f2f2'}" stroke="${ink}" stroke-width="0.8" transform="${o.kind === 'lighting' || o.kind === 'rigging' || o.kind === 'audio' ? `rotate(${-s.rot.z} ${x} ${y})` : ''}"/>`)
+    if (o.labels) {
+      // name in the box's lower-left corner so it doesn't sit under trusses and fixtures crossing the middle
+      const plan = o.kind === 'lighting' || o.kind === 'rigging' || o.kind === 'audio'
+      if (plan && !s.rot.z && px(w) > 60 && px(h) > 24) out.push(`<text x="${x - px(w) / 2 + 5}" y="${y + px(h) / 2 - 5}" font-size="9" fill="${ink}" opacity="0.75">${esc(s.name)}</text>`)
+      else out.push(`<text x="${x}" y="${y + 3}" font-size="9" text-anchor="middle" fill="${ink}">${esc(s.name)}</text>`)
+    }
+  }
+  // trusses (their labels are drawn last, over speakers and set pieces)
+  const trussLabels: string[] = []
+  for (const t of p.objects) {
+    if (t.kind !== 'truss' || !vis(t)) continue
+    const tt = findTruss(t.typeId)
+    const [e0, e1] = trussEnds(t)
+    const r = a.trusses[t.id]
+    const col = o.kind === 'rigging' && r ? (r.beam.ok ? (r.util > 1 ? '#c62828' : r.util > 0.85 ? '#d48a00' : ink) : '#c62828') : ink
+    if (o.kind === 'front' || o.kind === 'side') {
+      const [x0, y0] = elevPt(e0), [x1, y1] = elevPt(e1)
+      const d = px(tt.depth)
+      let [ax, bx, ay, by] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)]
+      const thinX = bx - ax < 1, thinY = by - ay < 1
+      if (thinX) [ax, bx] = [ax - d / 2, bx + d / 2]
+      if (thinY) [ay, by] = [ay - d / 2, by + d / 2]
+      out.push(`<rect x="${ax}" y="${ay}" width="${bx - ax}" height="${by - ay}" fill="none" stroke="${col}"/>`)
+      if ((thinX && thinY) || t.piece === 'cube') out.push(`<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="${col}" stroke-width="0.6"/><line x1="${bx}" y1="${ay}" x2="${ax}" y2="${by}" stroke="${col}" stroke-width="0.6"/>`)
+      continue
+    }
+    if (Math.hypot(e1.x - e0.x, e1.y - e0.y) < 0.01 || t.piece === 'cube') {
+      // upright or corner cube seen from above: a square with a cross
+      const cx = X((e0.x + e1.x) / 2), cy = Y((e0.y + e1.y) / 2), d = px(tt.depth)
+      out.push(`<g transform="translate(${cx} ${cy}) rotate(${-t.rot.z})"><rect x="${-d / 2}" y="${-d / 2}" width="${d}" height="${d}" fill="${o.dark ? '#262a30' : '#fff'}" stroke="${col}" stroke-width="1.2"/><line x1="${-d / 2}" y1="${-d / 2}" x2="${d / 2}" y2="${d / 2}" stroke="${col}" stroke-width="0.6"/><line x1="${d / 2}" y1="${-d / 2}" x2="${-d / 2}" y2="${d / 2}" stroke="${col}" stroke-width="0.6"/></g>`)
+      continue
+    }
+    const ang = (Math.atan2(e1.y - e0.y, e1.x - e0.x) * 180) / Math.PI
+    const x0 = X(e0.x), y0 = Y(e0.y), Lp = px(t.length), d = px(tt.depth)
+    const ticks: string[] = []
+    const bays = Math.max(1, Math.round(t.length / 0.5))
+    for (let i = 0; i < bays; i++) {
+      const xa = (Lp * i) / bays, xb = (Lp * (i + 1)) / bays
+      ticks.push(`<line x1="${xa}" y1="${i % 2 ? -d / 2 : d / 2}" x2="${xb}" y2="${i % 2 ? d / 2 : -d / 2}" stroke="${col}" stroke-width="0.5"/>`)
+    }
+    out.push(`<g transform="translate(${x0} ${y0}) rotate(${-ang})"><rect x="0" y="${-d / 2}" width="${Lp}" height="${d}" fill="none" stroke="${col}" stroke-width="${o.kind === 'rigging' ? 1.6 : 1}"/>${ticks.join('')}</g>`)
+    if (o.labels) {
+      // label at the truss's left-hand end, clear of the hoists and fixture numbers along its middle
+      const flip = Math.abs(ang) > 90
+      const ex = flip ? e1 : e0, rot = flip ? ang + 180 : ang
+      const lx = X(ex.x), ly = Y(ex.y)
+      const txt = o.kind === 'rigging'
+        ? `${esc(t.name)} · ${tt.model} · ${mmS(t.length)} mm · trim ${mmS(t.pos.z)} mm${r?.beam.ok ? ` · ${Math.round(r.util * 100)}%` : ' · UNSTABLE'}`
+        : `${esc(t.name)}  +${(t.pos.z).toFixed(2)} m`
+      const estW = txt.length * 5.6
+      if (o.kind !== 'rigging' && Math.abs(rot) < 30 && lx - estW - 8 > 4) {
+        // short lighting labels sit just outside the left end
+        trussLabels.push(`<text x="${lx - 8}" y="${ly + 3.5}" font-size="10" font-weight="600" text-anchor="end" fill="${col}" stroke="${paper}" stroke-width="3" paint-order="stroke" transform="rotate(${-rot} ${lx} ${ly})">${txt}</text>`)
+      } else {
+        // otherwise below the truss, starting from its left end
+        trussLabels.push(`<text stroke="${paper}" stroke-width="3" paint-order="stroke" x="${lx + 4}" y="${ly + d / 2 + 11}" font-size="${o.kind === 'rigging' ? 9 : 10}" font-weight="600" fill="${col}" transform="rotate(${-rot} ${lx} ${ly})">${txt}</text>`)
+      }
+    }
+  }
+  // speaker arrays
+  for (const s of p.objects) {
+    if (s.kind !== 'speaker' || !vis(s)) continue
+    const g2 = arrayGeometry(s, userSpeakers)
+    const t = findSpeaker(s.typeId, userSpeakers)
+    if (o.kind === 'front' || o.kind === 'side') {
+      const pts = g2.els.map((e) => {
+        const loc = rotZ({ x: 0, y: e.top.y, z: 0 }, s.rot.z)
+        return { x: s.pos.x + loc.x, y: s.pos.y + loc.y, z: s.pos.z + (s.stack ? -e.top.z : e.top.z) }
+      })
+      const top = pts[0], bottomZ = s.pos.z + (s.stack ? -g2.bottomZ : g2.bottomZ)
+      const w = o.kind === 'front' ? t.dims.w : t.dims.d
+      const [x, y0] = elevPt(top)
+      const y1 = Y(bottomZ)
+      out.push(`<rect x="${x - px(w) / 2}" y="${Math.min(y0, y1)}" width="${px(w)}" height="${Math.abs(y1 - y0)}" fill="${o.dark ? '#22262b' : '#e6e6e6'}" stroke="${ink}"/>`)
+      if (o.labels) out.push(`<text x="${x}" y="${Math.max(y0, y1) + 11}" font-size="9" text-anchor="middle" fill="${ink}">${esc(s.name)} · trim ${mmS(bottomZ)} mm</text>`)
+      continue
+    }
+    const x = X(s.pos.x), y = Y(s.pos.y)
+    out.push(`<g transform="translate(${x} ${y}) rotate(${-s.rot.z})"><rect x="${-px(t.dims.w) / 2}" y="${-px(t.dims.d) / 2}" width="${px(t.dims.w)}" height="${px(t.dims.d)}" fill="${o.dark ? '#22262b' : '#e6e6e6'}" stroke="${ink}"/><line x1="${-px(t.dims.w) / 2}" y1="${px(t.dims.d) / 2}" x2="${px(t.dims.w) / 2}" y2="${px(t.dims.d) / 2}" stroke="${ink}" stroke-width="2"/></g>`)
+    if (o.labels) out.push(`<text x="${x}" y="${y + px(t.dims.d) / 2 + 12}" font-size="9" text-anchor="middle" fill="${ink}">${esc(s.name)} · ${s.count}× ${esc(t.model)} · ${g2.totalKg.toFixed(0)} kg</text>`)
+  }
+  // fixtures
+  if (o.kind !== 'audio') {
+    const bubbles: [number, number][] = []
+    const clear = (bx: number, by: number) => bubbles.every(([qx, qy]) => Math.hypot(qx - bx, qy - by) >= 15)
+    for (const f of p.objects) {
+      if (f.kind !== 'fixture' || !vis(f)) continue
+      const ft = p.fixtureTypes[f.typeId]
+      const [x, y] = elevPt(f.pos)
+      const size = Math.max(12, Math.min(26, px(Math.max(ft?.dims.w ?? 0.35, 0.3))))
+      const sym = fixtureSymbol(ft?.cls ?? 'other', size, o.kind === 'rigging' ? (o.dark ? '#2a2e34' : '#f4f4f4') : f.beamColor === '#ffffff' ? paper : f.beamColor, ink)
+      out.push(`<g transform="translate(${x} ${y})">${sym}</g>`)
+      if (o.labels && (o.kind === 'lighting' || o.kind === 'front')) {
+        // number bubble above the symbol; if another bubble is already there, step it out sideways/upwards with a leader
+        const by0 = y - size * 0.75 - 7
+        const tries: [number, number][] = [[0, 0], [0, -15], [-15, -6], [15, -6], [-15, -20], [15, -20], [0, -30], [-28, -12], [28, -12]]
+        const [dx, dy] = tries.find(([tx, ty]) => clear(x + tx, by0 + ty)) ?? [0, 0]
+        const bx = x + dx, by = by0 + dy
+        bubbles.push([bx, by])
+        if (dx || dy) out.push(`<line x1="${x}" y1="${y - size * 0.4}" x2="${bx}" y2="${by + 7}" stroke="${ink}" stroke-width="0.5"/>`)
+        out.push(`<circle cx="${bx}" cy="${by}" r="7" fill="${paper}" stroke="${ink}" stroke-width="0.8"/><text x="${bx}" y="${by + 3}" font-size="8" text-anchor="middle" fill="${ink}" font-weight="600">${f.fid}</text>`)
+        if (f.address) out.push(`<text x="${x}" y="${y + size * 0.55 + 9}" font-size="7.5" text-anchor="middle" fill="${ink}">${f.universe}.${String(f.address).padStart(3, '0')}</text>`)
+        if (f.color) out.push(`<text x="${x + size * 0.55 + 2}" y="${y + 3}" font-size="7.5" fill="${ink}">${esc(f.color)}</text>`)
+      }
+    }
+  }
+  // hoists
+  for (const h of p.objects) {
+    if (h.kind !== 'hoist' || !vis(h)) continue
+    const [x, y] = elevPt(h.pos)
+    const r = a.hoists[h.id]
+    const over = r && r.util > 1
+    const col = over ? '#c62828' : ink
+    if (o.kind === 'front' || o.kind === 'side') {
+      const [, yt] = elevPt({ ...h.pos, z: h.hookHeight ?? h.pos.z + 1 })
+      out.push(`<line x1="${x}" y1="${y}" x2="${x}" y2="${yt}" stroke="${col}" stroke-dasharray="3 2"/><rect x="${x - 5}" y="${yt}" width="10" height="12" fill="${paper}" stroke="${col}"/>`)
+      continue
+    }
+    if (h.suspension === 'ground') out.push(`<rect x="${x - 7}" y="${y - 7}" width="14" height="14" fill="none" stroke="${col}" stroke-width="1.4"/><line x1="${x - 7}" y1="${y - 7}" x2="${x + 7}" y2="${y + 7}" stroke="${col}"/><line x1="${x + 7}" y1="${y - 7}" x2="${x - 7}" y2="${y + 7}" stroke="${col}"/>`)
+    else out.push(`<circle cx="${x}" cy="${y}" r="7" fill="${paper}" stroke="${col}" stroke-width="1.4"/><line x1="${x - 5}" y1="${y - 5}" x2="${x + 5}" y2="${y + 5}" stroke="${col}"/><line x1="${x + 5}" y1="${y - 5}" x2="${x - 5}" y2="${y + 5}" stroke="${col}"/>`)
+    if (h.suspension === 'bridle2') {
+      for (const l of h.legs) out.push(`<line x1="${x}" y1="${y}" x2="${X(l.anchor.x)}" y2="${Y(l.anchor.y)}" stroke="#b07a10" stroke-width="0.9" stroke-dasharray="5 3"/><circle cx="${X(l.anchor.x)}" cy="${Y(l.anchor.y)}" r="3" fill="#b07a10"/>`)
+    }
+    if (o.labels && (o.kind === 'rigging' || o.kind === 'lighting' || o.kind === 'audio')) {
+      out.push(`<text x="${x + 10}" y="${y - 6}" font-size="9" font-weight="600" fill="${col}">${esc(h.name)}</text>`)
+      if (o.kind === 'rigging') {
+        out.push(`<text x="${x + 10}" y="${y + 4}" font-size="8" fill="${col}">${r ? `${r.loadKg.toFixed(0)} kg / ${r.capacityKg} kg` : ''}</text>`)
+        out.push(`<text x="${x + 10}" y="${y + 13}" font-size="7.5" fill="${ink}">X ${mmS(h.pos.x)}  Y ${mmS(h.pos.y)}</text>`)
+      }
+    }
+  }
+  // focus points
+  for (const f of p.objects) {
+    if (f.kind !== 'focus' || !vis(f) || o.kind === 'rigging') continue
+    const [x, y] = elevPt(f.pos)
+    out.push(`<path d="M${x - 5} ${y} L${x + 5} ${y} M${x} ${y - 5} L${x} ${y + 5}" stroke="#c62828"/><text x="${x + 6}" y="${y - 4}" font-size="8" fill="#c62828">${esc(f.name)}</text>`)
+  }
+  out.push(...trussLabels)
+  // scale bar
+  const sb = 5
+  out.push(`<g transform="translate(14 ${H - 16})"><rect width="${px(sb)}" height="4" fill="${ink}"/><rect x="${px(1)}" width="${px(1)}" height="4" fill="${paper}"/><rect x="${px(3)}" width="${px(1)}" height="4" fill="${paper}"/><text y="-3" font-size="8" fill="${ink}">0</text><text x="${px(sb)}" y="-3" font-size="8" text-anchor="end" fill="${ink}">${sb} m</text></g>`)
+  // legend
+  if (o.legend) {
+    const lx = W + 10
+    out.push(`<line x1="${W}" y1="0" x2="${W}" y2="${H}" stroke="${faint}"/>`)
+    out.push(`<text x="${lx}" y="20" font-size="11" font-weight="700" fill="${ink}">${o.kind === 'rigging' ? 'RIGGING KEY' : o.kind === 'audio' ? 'AUDIO KEY' : 'INSTRUMENT KEY'}</text>`)
+    let ly = 40
+    if (o.kind === 'lighting' || o.kind === 'front' || o.kind === 'side') {
+      const counts = new Map<string, number>()
+      p.objects.forEach((f) => f.kind === 'fixture' && counts.set(f.typeId, (counts.get(f.typeId) ?? 0) + 1))
+      for (const [id, n] of counts) {
+        const ft = p.fixtureTypes[id]
+        out.push(`<g transform="translate(${lx + 12} ${ly})">${fixtureSymbol(ft?.cls ?? 'other', 16, paper, ink)}</g><text x="${lx + 28}" y="${ly - 2}" font-size="8.5" fill="${ink}">${n}× ${esc(ft?.manufacturer)} ${esc(ft?.shortName || ft?.name)}</text><text x="${lx + 28}" y="${ly + 8}" font-size="7.5" fill="${ink}">${ft ? `${ft.weightKg} kg` : ''}</text>`)
+        ly += 26
+      }
+    } else if (o.kind === 'rigging') {
+      out.push(`<circle cx="${lx + 10}" cy="${ly}" r="6" fill="${paper}" stroke="${ink}"/><text x="${lx + 24}" y="${ly + 3}" font-size="8.5" fill="${ink}">Chain hoist (load / capacity)</text>`)
+      ly += 20
+      out.push(`<rect x="${lx + 4}" y="${ly - 6}" width="12" height="12" fill="none" stroke="${ink}"/><text x="${lx + 24}" y="${ly + 3}" font-size="8.5" fill="${ink}">Ground support tower</text>`)
+      ly += 20
+      out.push(`<line x1="${lx + 2}" y1="${ly}" x2="${lx + 18}" y2="${ly}" stroke="#b07a10" stroke-dasharray="5 3"/><text x="${lx + 24}" y="${ly + 3}" font-size="8.5" fill="${ink}">Bridle leg to rig point</text>`)
+      ly += 24
+      out.push(`<text x="${lx}" y="${ly}" font-size="8.5" fill="${ink}">Total flown: ${a.totals.flownKg.toFixed(0)} kg</text>`)
+      ly += 14
+      out.push(`<text x="${lx}" y="${ly}" font-size="8.5" fill="${ink}">Hoists: ${a.totals.hoists}</text>`)
+      ly += 14
+      const errs = a.warnings.filter((w) => w.level === 'error').length
+      out.push(`<text x="${lx}" y="${ly}" font-size="8.5" fill="${errs ? '#c62828' : ink}">${errs ? `${errs} structural errors` : 'No structural errors'}</text>`)
+    }
+  }
+  out.push('</svg>')
+  return out.join('')
+}
+
+export function fixturesOf(p: Project) {
+  return p.objects.filter((o): o is FixtureObj => o.kind === 'fixture')
+}
+export function trussesOf(p: Project) {
+  return p.objects.filter((o): o is TrussObj => o.kind === 'truss')
+}

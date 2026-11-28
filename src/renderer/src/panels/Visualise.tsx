@@ -1,0 +1,211 @@
+import { useEffect, useState, useMemo } from 'react'
+import { useStore } from '../lib/store'
+import type { BoxObj, FixtureObj, ScreenMedia } from '../lib/types'
+import { attachDmxInput, channelMap, channelValue, clearProg, setProg, useDmx, type Role } from '../lib/dmx'
+import { listCameras } from '../views/media'
+import { Field, Num } from './ui'
+
+export function VisualiseSide() {
+  return (
+    <>
+      <DmxInput />
+      <Programmer />
+      <DmxOutput />
+      <ScreenSetup />
+    </>
+  )
+}
+
+function DmxInput() {
+  const d = useDmx()
+  const p = useStore((s) => s.project)
+  const [status, setStatus] = useState<{ artnet: boolean; sacn: boolean; packets: number; sources: string[]; interfaces: string[]; error: string } | null>(null)
+  useEffect(() => {
+    if (!d.live) return
+    const t = setInterval(async () => setStatus(await window.api.dmxStatus()), 1000)
+    return () => clearInterval(t)
+  }, [d.live])
+  const universes = [...new Set(p.objects.filter((o): o is FixtureObj => o.kind === 'fixture' && !!o.address).map((f) => f.universe))]
+  const start = async () => {
+    attachDmxInput()
+    await window.api.dmxStart({ artnet: d.listen.artnet, sacn: d.listen.sacn, sacnUniverses: universes.length ? universes : [1] })
+    d.set({ live: true })
+  }
+  const stop = async () => {
+    await window.api.dmxStop()
+    d.set({ live: false })
+  }
+  return (
+    <div className="section">
+      <h4>Visualiser input</h4>
+      <label className="chk"><input type="checkbox" checked={d.listen.artnet} disabled={d.live} onChange={(e) => d.set({ listen: { ...d.listen, artnet: e.target.checked } })} /> Art-Net (UDP 6454, universe 0 = 1)</label>
+      <label className="chk"><input type="checkbox" checked={d.listen.sacn} disabled={d.live} onChange={(e) => d.set({ listen: { ...d.listen, sacn: e.target.checked } })} /> sACN / E1.31 (multicast)</label>
+      <div className="btns">
+        {!d.live ? <button className="btn primary" onClick={start}>Go live</button> : <button className="btn danger" onClick={stop}>Stop</button>}
+      </div>
+      {d.live && status && (
+        <div className="kv">
+          <span>Art-Net</span><span className={status.artnet ? 'ok' : ''}>{status.artnet ? 'listening' : 'off'}</span>
+          <span>sACN</span><span className={status.sacn ? 'ok' : ''}>{status.sacn ? 'listening' : 'off'}</span>
+          <span>Packets</span><span>{status.packets.toLocaleString()}</span>
+          <span>Sources</span><span>{status.sources.join(', ') || '—'}</span>
+          <span>This computer</span><span>{status.interfaces.join(', ')}</span>
+          {status.error && <><span className="bad">Error</span><span className="bad">{status.error}</span></>}
+        </div>
+      )}
+      <p className="hint" style={{ marginTop: 6 }}>Console on the same computer: send Art-Net to 127.0.0.1 or turn on sACN. Network console: send to this computer's IP shown above. Fixtures respond by patch (universe/address) and channel names from the GDTF.</p>
+    </div>
+  )
+}
+
+const FADERS: { role: Role; label: string }[] = [
+  { role: 'dimmer', label: 'Dimmer' },
+  { role: 'red', label: 'Red' },
+  { role: 'green', label: 'Green' },
+  { role: 'blue', label: 'Blue' },
+  { role: 'white', label: 'White' },
+  { role: 'pan', label: 'Pan' },
+  { role: 'tilt', label: 'Tilt' },
+  { role: 'zoom', label: 'Zoom' },
+  { role: 'shutter', label: 'Shutter' }
+]
+
+function Programmer() {
+  const p = useStore((s) => s.project)
+  const sel = useStore((s) => s.selection)
+  useDmx((s) => s.frame)
+  const live = useDmx((s) => s.live)
+  const fx = p.objects.filter((o): o is FixtureObj => o.kind === 'fixture' && sel.includes(o.id) && !!o.address)
+  if (!fx.length)
+    return (
+      <div className="section">
+        <h4>Faders</h4>
+        <p className="hint">Select patched fixtures to control them here. {live ? '' : 'Click Go live first so the view follows DMX.'}</p>
+      </div>
+    )
+  const first = fx[0]
+  const map0 = channelMap(p.fixtureTypes[first.typeId], first.mode)
+  const value = (role: Role) => (map0.roles[role] != null ? channelValue(first.universe, first.address + map0.roles[role]!) : null)
+  const setRole = (role: Role, v: number) => {
+    for (const f of fx) {
+      const m = channelMap(p.fixtureTypes[f.typeId], f.mode)
+      const off = m.roles[role]
+      if (off == null) continue
+      setProg(f.universe, f.address + off, v)
+      const fineRole = (role + 'Fine') as Role
+      if (m.roles[fineRole] != null) setProg(f.universe, f.address + m.roles[fineRole]!, 0)
+    }
+  }
+  return (
+    <div className="section">
+      <h4>Faders – {fx.length} fixture{fx.length > 1 ? 's' : ''}</h4>
+      {!live && <p className="hint warn">Not live. Click Go live so the view follows the faders.</p>}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 6 }}>
+        {FADERS.filter((f) => map0.roles[f.role] != null).map((f) => (
+          <div key={f.role} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+            <input type="range" min={0} max={255} value={value(f.role) ?? 0} onChange={(e) => setRole(f.role, Number(e.target.value))} style={{ writingMode: 'vertical-lr', direction: 'rtl', height: 110, width: 22 }} />
+            <span style={{ fontSize: 10 }}>{f.label}</span>
+            <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>{Math.round(((value(f.role) ?? 0) / 255) * 100)}%</span>
+          </div>
+        ))}
+      </div>
+      <div className="btns">
+        <button className="btn small" onClick={() => setRole('dimmer', 255)}>Full</button>
+        <button className="btn small" onClick={() => { setRole('pan', 128); setRole('tilt', 128) }}>Home P/T</button>
+        <button className="btn small" onClick={() => { setRole('shutter', 255) }}>Open</button>
+        <button className="btn small danger" onClick={clearProg}>Clear</button>
+      </div>
+      <details>
+        <summary style={{ fontSize: 11, color: 'var(--text-dim)', cursor: 'default' }}>Channel list ({map0.footprint} ch)</summary>
+        <div style={{ fontSize: 10.5, fontFamily: 'var(--mono)', marginTop: 4 }}>
+          {map0.names.map((n, i) => <div key={i}>{first.universe}.{first.address + i}  {n}  = {channelValue(first.universe, first.address + i)}</div>)}
+        </div>
+      </details>
+    </div>
+  )
+}
+
+function DmxOutput() {
+  const d = useDmx()
+  return (
+    <div className="section">
+      <h4>Art-Net output</h4>
+      <label className="chk"><input type="checkbox" checked={d.output.enabled} onChange={(e) => d.set({ output: { ...d.output, enabled: e.target.checked } })} /> Send faders as Art-Net (to real fixtures or another visualiser)</label>
+      <Field label="Target IP"><input type="text" value={d.output.target} onChange={(e) => d.set({ output: { ...d.output, target: e.target.value } })} /></Field>
+      <Field label="Universes"><input type="text" value={d.output.universes.join(',')} onChange={(e) => d.set({ output: { ...d.output, universes: e.target.value.split(',').map((x) => Number(x.trim())).filter(Boolean) } })} /></Field>
+    </div>
+  )
+}
+
+function ScreenSetup() {
+  const sel = useStore((s) => s.selection)
+  const objects = useStore((s) => s.project.objects)
+  const screens = useMemo(() => objects.filter((o): o is BoxObj => o.kind === 'box' && o.role === 'screen'), [objects])
+  const update = useStore((s) => s.updateObj)
+  const scr = screens.find((s) => sel.includes(s.id))
+  const [cams, setCams] = useState<{ id: string; label: string }[]>([])
+  const [wins, setWins] = useState<{ id: string; name: string; thumb: string }[]>([])
+  if (!scr)
+    return (
+      <div className="section">
+        <h4>LED screens</h4>
+        <p className="hint">{screens.length ? 'Select a screen to set its content.' : 'Add an LED screen in step 1, Venue & Stage.'}</p>
+      </div>
+    )
+  const m: ScreenMedia = scr.media ?? { kind: 'none', brightness: 1 }
+  const setM = (patch: Partial<ScreenMedia>) => update(scr.id, { media: { ...m, ...patch } })
+  return (
+    <div className="section">
+      <h4>Screen content – {scr.name}</h4>
+      <Field label="Source">
+        <select value={m.kind} onChange={async (e) => {
+          const kind = e.target.value as ScreenMedia['kind']
+          if (kind === 'camera') setCams(await listCameras())
+          if (kind === 'window') setWins(await window.api.mediaSources())
+          setM({ kind })
+        }}>
+          <option value="none">None</option>
+          <option value="image">Image file</option>
+          <option value="video">Video file</option>
+          <option value="camera">Camera / NDI / Syphon (virtual camera)</option>
+          <option value="window">Window or screen capture</option>
+        </select>
+      </Field>
+      {(m.kind === 'image' || m.kind === 'video') && (
+        <div className="btns">
+          <button className="btn" onClick={async () => {
+            const f = await window.api.openFiles(m.kind === 'image' ? [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] : [{ name: 'Video', extensions: ['mp4', 'mov', 'webm', 'm4v'] }])
+            if (f[0]) setM({ path: f[0].path, label: f[0].name })
+          }}>Choose file…</button>
+          <span className="hint" style={{ margin: 0 }}>{m.label}</span>
+        </div>
+      )}
+      {m.kind === 'camera' && (
+        <>
+          <Field label="Device">
+            <select value={m.deviceId ?? ''} onChange={(e) => setM({ deviceId: e.target.value, label: cams.find((c) => c.id === e.target.value)?.label })}>
+              <option value="">Choose…</option>
+              {cams.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+            </select>
+          </Field>
+          <div className="btns"><button className="btn small" onClick={async () => setCams(await listCameras())}>Refresh devices</button></div>
+          <p className="hint">NDI: run NDI Tools › NDI Webcam and pick a source. Syphon (Mac): use Syphon Virtual Webcam or OBS Virtual Camera. Capture cards also show up here.</p>
+        </>
+      )}
+      {m.kind === 'window' && (
+        <>
+          <div className="btns"><button className="btn small" onClick={async () => setWins(await window.api.mediaSources())}>Refresh windows</button></div>
+          <div className="list" style={{ maxHeight: 200 }}>
+            {wins.map((w) => (
+              <div key={w.id} className={`li${m.sourceId === w.id ? ' on' : ''}`} onClick={() => setM({ sourceId: w.id, label: w.name })}>
+                <img src={w.thumb} width={64} height={36} style={{ objectFit: 'cover' }} />
+                <div className="t"><div className="a">{w.name}</div></div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      {m.kind !== 'none' && <Field label="Brightness"><Num value={m.brightness} step={0.1} min={0} max={3} onChange={(brightness) => setM({ brightness })} /></Field>}
+    </div>
+  )
+}

@@ -1,0 +1,361 @@
+import type { FixtureType, HoistObj, Project, SceneObj, SpeakerArrayObj, SpeakerType, TrussObj, Vec3 } from '../lib/types'
+import { findHoist, findSpeaker, findTruss } from '../library/builtin'
+import { aluminiumEI, solveBeam, type BeamResult } from './beam'
+import { rad, solveBridle, type BridleResult } from './rigmath'
+import { rigStack } from '../library/hardware'
+import { ledBuild, elecOf } from './led'
+import { isBeam, isCube, isVertical, cubeKg, trussAxis, trussEnds3 } from './joints'
+
+// ---------- frames ----------
+export function rotZ(v: Vec3, deg: number): Vec3 {
+  const c = Math.cos(rad(deg)), s = Math.sin(rad(deg))
+  return { x: v.x * c - v.y * s, y: v.x * s + v.y * c, z: v.z }
+}
+export function trussEnds(t: TrussObj): [Vec3, Vec3] {
+  return trussEnds3(t)
+}
+/** Project plan point onto a truss; returns station s (m) and plan offset. */
+export function stationOnTruss(t: TrussObj, p: Vec3) {
+  const [a] = trussEnds(t)
+  const local = rotZ({ x: p.x - a.x, y: p.y - a.y, z: 0 }, -t.rot.z)
+  return { s: local.x, off: Math.abs(local.y), dz: p.z - t.pos.z }
+}
+
+// ---------- speaker arrays ----------
+export interface ArrayElement {
+  top: Vec3 // top-front hinge, array local (front = -Y)
+  angle: number // downtilt deg
+  cog: Vec3
+  type: SpeakerType
+}
+export function arrayGeometry(a: SpeakerArrayObj, user: SpeakerType[] = []) {
+  const t = findSpeaker(a.typeId, user)
+  const bid = a.bumperId ?? t.bumperId
+  const bumper = bid ? findSpeaker(bid, user) : undefined
+  const bumperH = bumper ? bumper.dims.h : 0.1
+  const els: ArrayElement[] = []
+  let p: Vec3 = { x: 0, y: -t.dims.d / 2, z: -bumperH }
+  let angle = a.siteAngle
+  for (let i = 0; i < a.count; i++) {
+    if (i > 0) angle += a.splays[i - 1] ?? 0
+    const c = Math.cos(rad(angle)), s = Math.sin(rad(angle))
+    const rx = (v: Vec3): Vec3 => ({ x: v.x, y: v.y * c - v.z * s, z: v.y * s + v.z * c })
+    const cogL = rx({ x: 0, y: t.dims.d / 2, z: -t.dims.h / 2 })
+    els.push({ top: p, angle, cog: { x: p.x + cogL.x, y: p.y + cogL.y, z: p.z + cogL.z }, type: t })
+    const down = rx({ x: 0, y: 0, z: -t.dims.h })
+    p = { x: p.x + down.x, y: p.y + down.y, z: p.z + down.z }
+  }
+  const boxKg = t.weightKg * a.count
+  const totalKg = boxKg + a.bumperKg
+  const cogY = (els.reduce((s, e) => s + e.cog.y * t.weightKg, 0) + 0 * a.bumperKg) / Math.max(totalKg, 1e-9)
+  const bottomZ = p.z
+  let front = totalKg, rear = 0
+  if (a.pickMode === 'front-rear') {
+    const off = a.pickOffset ?? 0
+    const yf = off - a.pickSpacing / 2, yr = off + a.pickSpacing / 2
+    front = (totalKg * (yr - cogY)) / a.pickSpacing
+    rear = (totalKg * (cogY - yf)) / a.pickSpacing
+  }
+  return { els, totalKg, cogY, front, rear, bottomZ, type: t, bumper }
+}
+
+/** Frame limits from the speaker database: element count, stack height, splay range and frame WLL. */
+export function arrayRigChecks(a: SpeakerArrayObj, g: ReturnType<typeof arrayGeometry>): { level: 'error' | 'warn' | 'info'; text: string }[] {
+  const out: { level: 'error' | 'warn' | 'info'; text: string }[] = []
+  const r = g.bumper?.rig
+  const fname = g.bumper ? `${g.bumper.model}` : 'frame'
+  if (r && !a.stack) {
+    const max = a.bumperExt && r.maxBoxesExt ? r.maxBoxesExt : r.maxBoxes
+    if (a.count > max) out.push({ level: 'error', text: `${a.name}: ${a.count} × ${g.type.model} exceeds the ${fname} limit of ${max}${!a.bumperExt && r.maxBoxesExt ? ` (${r.maxBoxesExt} with ${r.extName ?? 'extension'})` : ''}.` })
+    if (r.wllKg && g.totalKg > r.wllKg) out.push({ level: 'error', text: `${a.name}: ${g.totalKg.toFixed(0)} kg is over the ${fname} WLL of ${r.wllKg} kg.` })
+    if (r.picks === 1 && a.pickMode === 'front-rear') out.push({ level: 'info', text: `${a.name}: ${fname} is a single-point frame – front/rear picks need a spreader.` })
+  }
+  if (r && a.stack && r.stackMax && a.count > r.stackMax) out.push({ level: 'error', text: `${a.name}: ${a.count} boxes ground-stacked; ${fname} allows ${r.stackMax}.` })
+  if (g.type.maxSplay != null && a.splays.some((x) => x > (g.type.maxSplay ?? 99) + 1e-6)) out.push({ level: 'error', text: `${a.name}: a splay angle is beyond ${g.type.model}'s ${g.type.maxSplay}° maximum.` })
+  return out
+}
+
+/** Pick-centre offset (m) that puts the centre of gravity midway between the picks, to the nearest 5 mm. */
+export function balancedPickOffset(a: SpeakerArrayObj, user: SpeakerType[] = []): number {
+  const g = arrayGeometry({ ...a, pickOffset: 0 }, user)
+  return Math.round(g.cogY / 0.005) * 0.005
+}
+
+export function arrayPickPoints(a: SpeakerArrayObj): Vec3[] {
+  if (a.pickMode === 'single') return [a.pos]
+  const off = a.pickOffset ?? 0
+  const f = rotZ({ x: 0, y: off - a.pickSpacing / 2, z: 0 }, a.rot.z)
+  const r = rotZ({ x: 0, y: off + a.pickSpacing / 2, z: 0 }, a.rot.z)
+  return [
+    { x: a.pos.x + f.x, y: a.pos.y + f.y, z: a.pos.z },
+    { x: a.pos.x + r.x, y: a.pos.y + r.y, z: a.pos.z }
+  ]
+}
+
+// ---------- full analysis ----------
+export interface TrussResult {
+  id: string
+  beam: BeamResult
+  utilMoment: number
+  utilShear: number
+  utilDefl: number
+  util: number
+  loads: { id: string; s: number; kg: number; label: string }[]
+  selfKg: number
+}
+export interface HoistResult {
+  id: string
+  loadKg: number // on the hook
+  designKg: number // × dynamic factor
+  capacityKg: number
+  util: number
+  buildingKg: number // to the rig point(s), incl. body + chain
+  chainLength: number
+  bridle?: BridleResult
+  sources: { from: string; kg: number }[]
+}
+export interface Analysis {
+  trusses: Record<string, TrussResult>
+  hoists: Record<string, HoistResult>
+  attached: Record<string, string> // object id -> what it hangs from
+  warnings: { id?: string; level: 'error' | 'warn' | 'info'; text: string }[]
+  towers: Record<string, { loadKg: number; selfKg: number; sources: { from: string; kg: number }[] }>
+  totals: { flownKg: number; groundKg: number; fixtures: number; powerW: number; hoists: number }
+}
+
+const PLAN_TOL = 0.4
+
+export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTypes: Record<string, FixtureType> = p.fixtureTypes): Analysis {
+  const warnings: Analysis['warnings'] = []
+  const attached: Record<string, string> = {}
+  const allTruss = p.objects.filter((o): o is TrussObj => o.kind === 'truss')
+  const trusses = allTruss.filter(isBeam) // spans analysed as beams; towers & cubes handled below
+  const hoists = p.objects.filter((o): o is HoistObj => o.kind === 'hoist')
+  const trussLoads: Record<string, TrussResult['loads']> = Object.fromEntries(trusses.map((t) => [t.id, []]))
+  const trussSupports: Record<string, { s: number; id: string }[]> = Object.fromEntries(trusses.map((t) => [t.id, []]))
+  const hoistDirect: Record<string, { from: string; kg: number }[]> = Object.fromEntries(hoists.map((h) => [h.id, []]))
+  let groundKg = 0, powerW = 0, fixtures = 0
+
+  // corner cubes: a hoist above the cube (or a tower below it) supports every truss joined into it
+  const towers = allTruss.filter(isVertical)
+  const towerSupports: Record<string, { from: string; kg: number }[]> = Object.fromEntries(towers.map((t) => [t.id, []]))
+  const cubeLoads: { id: string; kg: number; label: string; to: { kind: 'hoist' | 'tower' | 'truss' | 'ground'; id?: string; s?: number } }[] = []
+  for (const c of allTruss.filter(isCube)) {
+    const d = findTruss(c.typeId).depth
+    const ax = trussAxis(c)
+    const C = { x: c.pos.x + (ax.x * c.length) / 2, y: c.pos.y + (ax.y * c.length) / 2, z: c.pos.z + (ax.z * c.length) / 2 }
+    const joined: { t: TrussObj; s: number }[] = []
+    for (const t of trusses) {
+      const e = trussEnds3(t)
+      e.forEach((pt, k) => {
+        if (Math.hypot(pt.x - C.x, pt.y - C.y, pt.z - C.z) < d * 0.75) joined.push({ t, s: k ? t.length : 0 })
+      })
+    }
+    const h = hoists.find((h) => !attached[h.id] && h.suspension !== 'ground' && Math.hypot(h.pos.x - C.x, h.pos.y - C.y) < d && Math.abs(h.pos.z - (C.z + d / 2)) < 0.6)
+    const tw = h ? undefined : towers.find((v) => { const top = trussEnds3(v)[1]; return Math.hypot(top.x - C.x, top.y - C.y, top.z - (C.z - d / 2)) < d * 0.4 })
+    const kg = cubeKg(c.typeId)
+    if (h) {
+      attached[h.id] = c.id
+      joined.forEach((j) => trussSupports[j.t.id].push({ s: j.s, id: h.id }))
+      cubeLoads.push({ id: c.id, kg, label: c.name, to: { kind: 'hoist', id: h.id } })
+    } else if (tw) {
+      joined.forEach((j) => trussSupports[j.t.id].push({ s: j.s, id: tw.id }))
+      cubeLoads.push({ id: c.id, kg, label: c.name, to: { kind: 'tower', id: tw.id } })
+    } else if (joined.length) cubeLoads.push({ id: c.id, kg, label: c.name, to: { kind: 'truss', id: joined[0].t.id, s: joined[0].s } })
+    else if (C.z < 1) cubeLoads.push({ id: c.id, kg, label: c.name, to: { kind: 'ground' } })
+    else warnings.push({ id: c.id, level: 'warn', text: `${c.name}: corner cube is not joined to any truss.` })
+    attached[c.id] = h?.id ?? tw?.id ?? joined[0]?.t.id ?? 'floor'
+  }
+
+  // hoists → trusses
+  for (const h of hoists) {
+    if (attached[h.id]) continue
+    let best: { t: TrussObj; s: number; off: number } | null = null
+    for (const t of trusses) {
+      const tt = findTruss(t.typeId)
+      const st = stationOnTruss(t, h.pos)
+      if (st.off < PLAN_TOL && st.s > -0.2 && st.s < t.length + 0.2 && Math.abs(st.dz) < tt.depth / 2 + 0.5) {
+        if (!best || st.off < best.off) best = { t, s: Math.max(0, Math.min(t.length, st.s)), off: st.off }
+      }
+    }
+    if (best) {
+      trussSupports[best.t.id].push({ s: best.s, id: h.id })
+      attached[h.id] = best.t.id
+    }
+  }
+
+  const attachToTruss = (o: SceneObj, pt: Vec3, kg: number, label: string): string | null => {
+    let best: { t: TrussObj; s: number; off: number } | null = null
+    for (const t of trusses) {
+      const tt = findTruss(t.typeId)
+      const st = stationOnTruss(t, pt)
+      if (st.off < PLAN_TOL && st.s > -0.2 && st.s < t.length + 0.2 && Math.abs(st.dz) < tt.depth / 2 + 0.9) {
+        if (!best || st.off < best.off) best = { t, s: Math.max(0, Math.min(t.length, st.s)), off: st.off }
+      }
+    }
+    if (!best) return null
+    trussLoads[best.t.id].push({ id: o.id, s: best.s, kg, label })
+    return best.t.id
+  }
+  const attachToHoist = (o: SceneObj, pt: Vec3, kg: number): string | null => {
+    for (const h of hoists) {
+      if (attached[h.id]) continue // hoist already holding a truss – arrays go on their own motors
+      const dPlan = Math.hypot(h.pos.x - pt.x, h.pos.y - pt.y)
+      if (dPlan < PLAN_TOL && Math.abs(h.pos.z - pt.z) < 0.6) {
+        hoistDirect[h.id].push({ from: o.id, kg })
+        return h.id
+      }
+    }
+    return null
+  }
+
+  for (const o of p.objects) {
+    if (o.kind === 'fixture') {
+      fixtures++
+      const ft = fixtureTypes[o.typeId]
+      const kg = (ft?.weightKg ?? 10) + o.clampKg + p.settings.cableKgPerFixture
+      powerW += ft?.powerW ?? 0
+      if (o.pos.z < 0.3) {
+        groundKg += kg
+        attached[o.id] = 'floor'
+        continue
+      }
+      const on = attachToTruss(o, o.pos, kg, `${o.fid} ${ft?.shortName ?? ft?.name ?? ''}`)
+      if (on) attached[o.id] = on
+      else warnings.push({ id: o.id, level: 'warn', text: `Fixture ${o.fid} is in the air but not on a truss.` })
+    } else if (o.kind === 'speaker') {
+      const g = arrayGeometry(o, userSpeakers)
+      arrayRigChecks(o, g).forEach((w) => warnings.push({ id: o.id, ...w }))
+      if (o.stack) {
+        groundKg += g.totalKg
+        attached[o.id] = 'floor'
+        continue
+      }
+      const picks = arrayPickPoints(o)
+      const forces = o.pickMode === 'single' ? [g.totalKg] : [g.front, g.rear]
+      if (forces.some((f) => f < 0))
+        warnings.push({ id: o.id, level: 'error', text: `${o.name}: centre of gravity is outside the pick points – add a pull-back or change site angle.` })
+      const where: string[] = []
+      picks.forEach((pt, i) => {
+        const kg = Math.max(0, forces[i])
+        const h = attachToHoist(o, pt, kg)
+        if (h) where.push(h)
+        else {
+          const t = attachToTruss(o, pt, kg, `${o.name} pick ${i + 1}`)
+          if (t) where.push(t)
+          else warnings.push({ id: o.id, level: 'error', text: `${o.name}: pick ${i + 1} has no hoist or truss above it.` })
+        }
+      })
+      if (where.length) attached[o.id] = where.join(', ')
+    } else if (o.kind === 'box' && o.role === 'load' && o.weightKg > 0) {
+      const top = { ...o.pos, z: o.pos.z + o.size.z / 2 }
+      const on = attachToHoist(o, top, o.weightKg) ?? attachToTruss(o, top, o.weightKg, o.name)
+      if (on) attached[o.id] = on
+      else groundKg += o.weightKg
+    } else if (o.kind === 'box' && o.role === 'screen' && o.led) {
+      const b = ledBuild(o, elecOf(p.power))
+      if (!b) continue
+      b.warnings.forEach((text) => warnings.push({ id: o.id, level: /over|rated for|allows|no hanging/.test(text) ? 'error' : 'warn', text }))
+      if (b.mount !== 'flown') {
+        groundKg += b.totalKg
+        attached[o.id] = 'floor'
+        continue
+      }
+      const where: string[] = []
+      for (const hp of b.hang) {
+        const on = attachToHoist(o, hp.world, hp.kg) ?? attachToTruss(o, hp.world, hp.kg, hp.label)
+        if (on) where.push(on)
+        else warnings.push({ id: o.id, level: 'error', text: `${hp.label}: no hoist or truss above this LED hanging point.` })
+      }
+      if (where.length) attached[o.id] = [...new Set(where)].join(', ')
+    } else if (o.kind === 'box') {
+      groundKg += o.weightKg
+    }
+  }
+
+  for (const cl of cubeLoads) {
+    if (cl.to.kind === 'hoist') hoistDirect[cl.to.id!].push({ from: cl.id, kg: cl.kg })
+    else if (cl.to.kind === 'tower') towerSupports[cl.to.id!].push({ from: cl.id, kg: cl.kg })
+    else if (cl.to.kind === 'truss') trussLoads[cl.to.id!].push({ id: cl.id, s: cl.to.s!, kg: cl.kg, label: cl.label })
+    else groundKg += cl.kg
+  }
+
+  // solve trusses
+  const trussRes: Record<string, TrussResult> = {}
+  const hoistFromTruss: Record<string, { from: string; kg: number }[]> = {}
+  for (const t of trusses) {
+    const tt = findTruss(t.typeId)
+    const chords = tt.shape === 'box' ? 4 : tt.shape === 'tri' ? 3 : 2
+    const EI = aluminiumEI(tt.chordD, tt.chordT, tt.chordSpacing, chords, tt.E)
+    const udl = tt.weightPerM + (t.extraKg ?? 0)
+    const beam = solveBeam({ length: t.length, EI, udlKgPerM: udl, supports: trussSupports[t.id], loads: trussLoads[t.id] })
+    const allowM = tt.allowMoment / p.settings.safetyFactorTruss
+    const allowV = tt.allowShear / p.settings.safetyFactorTruss
+    const span = Math.max(beam.maxSpan, beam.maxCantilever * 2, 0.001)
+    const dLim = span / p.settings.deflectionLimit
+    const uM = beam.maxMomentKNm / allowM
+    const uV = beam.maxShearKN / allowV
+    const uD = beam.maxDeflection / dLim
+    trussRes[t.id] = { id: t.id, beam, utilMoment: uM, utilShear: uV, utilDefl: uD, util: Math.max(uM, uV, uD), loads: trussLoads[t.id], selfKg: udl * t.length }
+    if (!beam.ok) warnings.push({ id: t.id, level: 'error', text: `${t.name}: ${beam.error}` })
+    else {
+      if (uM > 1) warnings.push({ id: t.id, level: 'error', text: `${t.name}: bending ${Math.round(uM * 100)}% of allowable.` })
+      if (uV > 1) warnings.push({ id: t.id, level: 'error', text: `${t.name}: shear ${Math.round(uV * 100)}% of allowable.` })
+      if (uD > 1) warnings.push({ id: t.id, level: 'warn', text: `${t.name}: deflection ${(beam.maxDeflection * 1000).toFixed(1)} mm exceeds span/${p.settings.deflectionLimit}.` })
+      if (beam.reactions.some((r) => r.kg < -0.5))
+        warnings.push({ id: t.id, level: 'error', text: `${t.name}: a hoist is being lifted (negative reaction) – truss will tip/uplift there.` })
+      beam.reactions.forEach((r) => (hoistFromTruss[r.id] = [...(hoistFromTruss[r.id] ?? []), { from: t.id, kg: r.kg }]))
+    }
+    if (Math.abs(t.rot.x) > 0.5 || Math.abs(t.rot.y) > 0.5)
+      warnings.push({ id: t.id, level: 'info', text: `${t.name}: inclined/rolled truss analysed as horizontal.` })
+  }
+
+  // hoist results
+  const hoistRes: Record<string, HoistResult> = {}
+  let flownKg = 0
+  for (const h of hoists) {
+    const ht = findHoist(h.typeId)
+    const sources = [...(hoistFromTruss[h.id] ?? []), ...hoistDirect[h.id]]
+    const load = sources.reduce((s, x) => s + x.kg, 0)
+    const design = load * (h.dynamicFactor || p.settings.defaultDynamicFactor)
+    const stack = rigStack(h)
+    const chainLength = h.suspension === 'ground' ? 0 : stack ? Math.max(0, stack.chainOut) : Math.max(0, (h.hookHeight ?? h.pos.z + 1) - h.pos.z)
+    // whole fitted chain hangs from the structure (in the bag or out), plus attachments
+    const chainKg = (stack ? Math.max(h.rig!.lift, chainLength) : chainLength) * ht.chainKgPerM
+    const building = h.suspension === 'ground' ? 0 : load + ht.bodyKg + chainKg + (stack?.hardwareKg ?? 0)
+    stack?.warnings.forEach((w) => warnings.push({ id: h.id, level: w.includes('300 mm') ? 'warn' : 'error', text: `${h.name}: ${w}` }))
+    if (h.suspension === 'ground') groundKg += load + ht.bodyKg
+    else flownKg += building
+    let bridle: BridleResult | undefined
+    if (h.suspension === 'bridle2' && h.legs.length >= 2) {
+      const apex = { x: h.pos.x, y: h.pos.y, z: h.apexZ ?? h.hookHeight ?? h.pos.z + 1 }
+      bridle = solveBridle(h.legs.map((l) => l.anchor), apex, building)
+      bridle.warnings.forEach((w) => warnings.push({ id: h.id, level: 'warn', text: `${h.name}: ${w}` }))
+      bridle.legs.forEach((lr, i) => {
+        if (lr.tensionKg > h.legs[i].wllKg)
+          warnings.push({ id: h.id, level: 'error', text: `${h.name}: leg ${i + 1} tension ${lr.tensionKg.toFixed(0)} kg exceeds its WLL ${h.legs[i].wllKg} kg.` })
+      })
+    }
+    const util = design / ht.capacityKg
+    if (util > 1) warnings.push({ id: h.id, level: 'error', text: `${h.name}: ${design.toFixed(0)} kg design load exceeds ${ht.capacityKg} kg capacity.` })
+    else if (util > 0.85) warnings.push({ id: h.id, level: 'warn', text: `${h.name}: at ${Math.round(util * 100)}% of capacity.` })
+    if (!sources.length) warnings.push({ id: h.id, level: 'info', text: `${h.name}: carries no load.` })
+    hoistRes[h.id] = { id: h.id, loadKg: load, designKg: design, capacityKg: ht.capacityKg, util, buildingKg: building, chainLength, bridle, sources }
+  }
+
+  // towers / uprights carry their joined spans to the floor
+  const towerRes: Record<string, { loadKg: number; selfKg: number; sources: { from: string; kg: number }[] }> = {}
+  for (const v of towers) {
+    const tt = findTruss(v.typeId)
+    const sources = [...(hoistFromTruss[v.id] ?? []), ...towerSupports[v.id]]
+    const selfKg = (tt.weightPerM + (v.extraKg ?? 0)) * v.length
+    const loadKg = sources.reduce((a, x) => a + x.kg, 0)
+    towerRes[v.id] = { loadKg, selfKg, sources }
+    const base = trussEnds3(v)[0]
+    if (base.z > 0.5) warnings.push({ id: v.id, level: 'warn', text: `${v.name}: upright does not reach the floor (base at ${(base.z * 1000).toFixed(0)} mm).` })
+    groundKg += loadKg + selfKg
+    attached[v.id] = attached[v.id] ?? 'floor'
+  }
+
+  return { trusses: trussRes, hoists: hoistRes, towers: towerRes, attached, warnings, totals: { flownKg, groundKg, fixtures, powerW, hoists: hoists.length } }
+}

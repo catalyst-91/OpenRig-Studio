@@ -1,0 +1,686 @@
+import { Fragment, useMemo } from 'react'
+import { useStore } from '../lib/store'
+import type { FixtureObj, HoistObj, SceneObj, SlingMaterial, SpeakerArrayObj, TrussObj, Vec3, BoxObj } from '../lib/types'
+import { HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES, findSpeaker, findTruss, bumpersFor } from '../library/builtin'
+import { arrayGeometry, balancedPickOffset, type Analysis } from '../engine/analysis'
+import { cubeKg, isVertical } from '../engine/joints'
+import { Globe } from 'lucide-react'
+import { LED_PANELS, specSearchUrl } from '../library/power'
+import { ledBuild, elecOf } from '../engine/led'
+import { MATERIALS, loadSetImage } from '../views/setMeshes'
+import { ROOF_ATTACH, TRUSS_ATTACH, defaultRig, motorSpec, rigStack, type RigSettings } from '../library/hardware'
+import { SLING_MATERIALS, steelMakeUp } from '../engine/rigmath'
+import { Field, MM, Num, Txt, Util, UtilBar, mmTxt } from './ui'
+
+export function Inspector({ analysis }: { analysis: Analysis }) {
+  const sel = useStore((s) => s.selection)
+  const objects = useStore((s) => s.project.objects)
+  const objs = objects.filter((o) => sel.includes(o.id))
+  if (!objs.length)
+    return (
+      <div className="pb">
+        <p className="hint">Nothing selected. Click an object in the view, or pick from the library on the left and click in the view to place it.</p>
+        <RigSummary analysis={analysis} />
+      </div>
+    )
+  if (objs.length > 1) return <MultiInspector objs={objs} />
+  return <Single o={objs[0]} analysis={analysis} />
+}
+
+function RigSummary({ analysis }: { analysis: Analysis }) {
+  const t = analysis.totals
+  const errs = analysis.warnings.filter((w) => w.level === 'error').length
+  const warns = analysis.warnings.filter((w) => w.level === 'warn').length
+  return (
+    <div className="section">
+      <h4>Rig summary</h4>
+      <div className="kv">
+        <span>Flown weight</span><span>{t.flownKg.toFixed(1)} kg</span>
+        <span>Ground weight</span><span>{t.groundKg.toFixed(1)} kg</span>
+        <span>Hoists / points</span><span>{t.hoists}</span>
+        <span>Fixtures</span><span>{t.fixtures}</span>
+        <span>Power (known)</span><span>{(t.powerW / 1000).toFixed(1)} kW</span>
+        <span>Checks</span><span className={errs ? 'bad' : warns ? 'warn' : 'ok'}>{errs ? `${errs} errors` : warns ? `${warns} warnings` : 'OK'}</span>
+      </div>
+    </div>
+  )
+}
+
+function XYZ({ v, onChange, deg }: { v: Vec3; onChange: (v: Vec3) => void; deg?: boolean }) {
+  const C = deg ? ({ value, onChange: oc }: { value: number; onChange: (n: number) => void }) => <Num value={value} unit="°" step={1} onChange={oc} /> : MM
+  return (
+    <div className="xyz">
+      <C value={v.x} onChange={(x) => onChange({ ...v, x })} />
+      <C value={v.y} onChange={(y) => onChange({ ...v, y })} />
+      <C value={v.z} onChange={(z) => onChange({ ...v, z })} />
+    </div>
+  )
+}
+
+function Single({ o, analysis }: { o: SceneObj; analysis: Analysis }) {
+  const update = useStore((s) => s.updateObj)
+  const layers = useStore((s) => s.project.layers)
+  const u = (patch: Partial<SceneObj>) => update(o.id, patch)
+  return (
+    <div className="pb">
+      <div className="section">
+        <h4>{kindLabel(o.kind)}</h4>
+        <Field label="Name"><Txt value={o.name} onChange={(name) => u({ name })} /></Field>
+        <Field label="Layer">
+          <select value={o.layer} onChange={(e) => u({ layer: e.target.value })}>
+            {layers.map((l) => <option key={l.name}>{l.name}</option>)}
+          </select>
+        </Field>
+        <Field label="X / Y / Z" unit="mm"><XYZ v={o.pos} onChange={(pos) => u({ pos })} /></Field>
+        <Field label="Rotation" unit="°"><XYZ v={o.rot} deg onChange={(rot) => u({ rot })} /></Field>
+        <Field label="Locked"><input type="checkbox" checked={!!o.locked} onChange={(e) => u({ locked: e.target.checked })} /></Field>
+      </div>
+      {o.kind === 'truss' && <TrussFields o={o} analysis={analysis} />}
+      {o.kind === 'hoist' && <HoistFields o={o} analysis={analysis} />}
+      {o.kind === 'fixture' && <FixtureFields o={o} analysis={analysis} />}
+      {o.kind === 'speaker' && <SpeakerFields o={o} analysis={analysis} />}
+      {o.kind === 'box' && <BoxFields o={o} />}
+      <div className="section">
+        <h4>Notes</h4>
+        <textarea rows={2} defaultValue={o.notes ?? ''} onBlur={(e) => e.target.value !== (o.notes ?? '') && u({ notes: e.target.value })} />
+      </div>
+    </div>
+  )
+}
+
+const kindLabel = (k: SceneObj['kind']) => ({ truss: 'Truss', hoist: 'Hoist / rig point', fixture: 'Fixture', speaker: 'Speaker / array', focus: 'Focus point', box: 'Object' })[k]
+
+function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
+  const update = useStore((s) => s.updateObj)
+  const r = analysis.trusses[o.id]
+  const tt = findTruss(o.typeId)
+  return (
+    <>
+      <div className="section">
+        <h4>Truss</h4>
+        <Field label="Type">
+          <select value={o.typeId} onChange={(e) => update(o.id, { typeId: e.target.value })}>
+            {TRUSS_TYPES.map((t) => <option key={t.id} value={t.id}>{t.maker} {t.model}</option>)}
+          </select>
+        </Field>
+        {o.piece === 'cube' ? <p className="hint">Corner cube / junction block, {mmTxt(tt.depth)} – about {cubeKg(o.typeId)} kg.</p> : <>
+        <Field label="Orientation">
+          <div className="seg">
+            <button className={!isVertical(o) ? 'on' : ''} onClick={() => update(o.id, { rot: { ...o.rot, y: 0 } })}>Horizontal</button>
+            <button className={isVertical(o) ? 'on' : ''} onClick={() => update(o.id, { rot: { ...o.rot, x: 0, y: -90 }, pos: { ...o.pos, z: 0 } })}>Upright</button>
+          </div>
+        </Field>
+        <Field label="Length"><MM value={o.length} onChange={(length) => update(o.id, { length: Math.max(0.25, length) })} /></Field>
+        <div className="btns">
+          {[1, 2, 2.5, 3, 4, 6, 8, 10, 12].map((l) => <button key={l} className="btn small" onClick={() => update(o.id, { length: l })}>{l} m</button>)}
+        </div>
+        <Field label="Allowance"><Num value={o.extraKg ?? 0} unit="kg/m" step={0.5} min={0} onChange={(extraKg) => update(o.id, { extraKg })} /></Field>
+        <div className="kv">
+          <span>Self weight</span><span>{(tt.weightPerM * o.length).toFixed(1)} kg</span>
+          <span>Allow. moment / shear</span><span>{tt.allowMoment} kNm / {tt.allowShear} kN</span>
+          {analysis.towers[o.id] && <><span>Load from spans</span><span>{analysis.towers[o.id].loadKg.toFixed(1)} kg</span><span>Total to floor</span><span>{(analysis.towers[o.id].loadKg + analysis.towers[o.id].selfKg).toFixed(1)} kg</span></>}
+        </div>
+        </>}
+      </div>
+      {r && (
+        <div className="section">
+          <h4>Structural</h4>
+          {!r.beam.ok ? <p className="bad">{r.beam.error}</p> : (
+            <div className="kv">
+              <span>Utilisation</span><span><Util u={r.util} /></span>
+              <span>Bending</span><span>{r.beam.maxMomentKNm.toFixed(2)} kNm <Util u={r.utilMoment} /></span>
+              <span>Shear</span><span>{r.beam.maxShearKN.toFixed(2)} kN <Util u={r.utilShear} /></span>
+              <span>Deflection</span><span>{(r.beam.maxDeflection * 1000).toFixed(1)} mm <Util u={r.utilDefl} /></span>
+              <span>Max span</span><span>{mmTxt(r.beam.maxSpan)}</span>
+              <span>Max cantilever</span><span>{mmTxt(r.beam.maxCantilever)}</span>
+              <span>Applied load</span><span>{r.loads.reduce((s, l) => s + l.kg, 0).toFixed(1)} kg</span>
+              {r.beam.reactions.map((x) => (
+                <Fragment key={x.id}>
+                  <span className="kv-sub">↳ {useStore.getState().project.objects.find((h) => h.id === x.id)?.name} @ {mmTxt(x.s)}</span>
+                  <span className={x.kg < 0 ? 'bad' : ''}>{x.kg.toFixed(1)} kg</span>
+                </Fragment>
+              ))}
+            </div>
+          )}
+          {r.beam.ok && <MomentDiagram r={r} />}
+        </div>
+      )}
+    </>
+  )
+}
+
+function MomentDiagram({ r }: { r: Analysis['trusses'][string] }) {
+  const d = r.beam.diagram
+  const L = d[d.length - 1]?.s || 1
+  const maxM = Math.max(...d.map((x) => Math.abs(x.M)), 0.001)
+  const maxV = Math.max(...d.map((x) => Math.abs(x.v)), 1e-6)
+  const W = 270, H = 54
+  const path = (f: (x: (typeof d)[number]) => number, m: number) => d.map((x, i) => `${i ? 'L' : 'M'}${(x.s / L) * W} ${H / 2 - (f(x) / m) * (H / 2 - 3)}`).join(' ')
+  return (
+    <svg width={W} height={H * 2 + 10} style={{ marginTop: 6, display: 'block' }}>
+      <text x={0} y={9} fontSize={9} fill="#8b939e">Bending moment</text>
+      <line x1={0} x2={W} y1={H / 2 + 6} y2={H / 2 + 6} stroke="#3c4450" />
+      <path d={path((x) => x.M, maxM)} transform="translate(0 6)" fill="none" stroke="#3d8bd9" />
+      <text x={0} y={H + 19} fontSize={9} fill="#8b939e">Deflection (exaggerated)</text>
+      <line x1={0} x2={W} y1={H * 1.5 + 16} y2={H * 1.5 + 16} stroke="#3c4450" />
+      <path d={path((x) => x.v, maxV)} transform={`translate(0 ${H + 16})`} fill="none" stroke="#d9a03a" />
+      {r.beam.reactions.map((x) => <path key={x.id} d={`M${(x.s / L) * W} ${H / 2 + 6} l-4 7 h8 z`} fill="#8b939e" />)}
+    </svg>
+  )
+}
+
+function RigHardware({ o }: { o: HoistObj }) {
+  const update = useStore((s) => s.updateObj)
+  const rig = o.rig
+  const stack = rigStack(o)
+  const setRig = (patch: Partial<RigSettings>) => {
+    const next = { ...(rig ?? defaultRig(o)), ...patch }
+    const st = rigStack({ ...o, rig: next })
+    update(o.id, { rig: next, hookHeight: st ? Math.round(st.hookZ * 1000) / 1000 : o.hookHeight })
+  }
+  if (!rig) {
+    return (
+      <div className="section">
+        <h4>Rigging hardware</h4>
+        <p className="hint">Add the roof attachment, motor and truss attachment to get chain length, headroom and hardware weight to the mm.</p>
+        <div className="btns"><button className="btn small primary" onClick={() => setRig({})}>Add rig stack</button></div>
+      </div>
+    )
+  }
+  const m = motorSpec(o.typeId)
+  return (
+    <div className="section">
+      <h4>Rigging hardware</h4>
+      {o.suspension !== 'bridle2' && <Field label="Steel / point"><MM value={rig.steelZ} onChange={(steelZ) => setRig({ steelZ })} /></Field>}
+      <Field label="Roof attach">
+        <select value={rig.roofItem} onChange={(e) => { const it = ROOF_ATTACH.find((x) => x.id === e.target.value)!; setRig({ roofItem: it.id, roofDrop: it.drop }) }}>
+          {ROOF_ATTACH.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+      </Field>
+      <Field label="Roof drop"><MM value={rig.roofDrop} onChange={(roofDrop) => setRig({ roofDrop })} /></Field>
+      <Field label="Motor">
+        <div className="seg">
+          <button className={rig.mode === 'hook-up' ? 'on' : ''} onClick={() => setRig({ mode: 'hook-up' })}>Hook up</button>
+          <button className={rig.mode === 'climbing' ? 'on' : ''} onClick={() => setRig({ mode: 'climbing' })}>Climbing</button>
+        </div>
+      </Field>
+      {m.lift > 0 && <Field label="Chain fitted"><MM value={rig.lift} onChange={(lift) => setRig({ lift })} /></Field>}
+      <Field label="Truss attach">
+        <select value={rig.trussItem} onChange={(e) => { const it = TRUSS_ATTACH.find((x) => x.id === e.target.value)!; setRig({ trussItem: it.id, trussDrop: it.drop }) }}>
+          {TRUSS_ATTACH.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+      </Field>
+      <Field label="Truss drop"><MM value={rig.trussDrop} onChange={(trussDrop) => setRig({ trussDrop })} /></Field>
+      {stack && (
+        <>
+          <StackDiagram stack={stack} />
+          <div className="kv">
+            <span>Chain out</span><span className={stack.chainOut < 0 ? 'bad' : ''}>{mmTxt(stack.chainOut)}</span>
+            {m.lift > 0 && <><span>Left in bag</span><span className={stack.chainSpare < 0 ? 'bad' : ''}>{mmTxt(stack.chainSpare)}</span></>}
+            <span>Motor closed height</span><span>{mmTxt(m.headroom)}</span>
+            <span>Roof to truss top</span><span>{mmTxt(stack.levels[0].z - o.pos.z)}</span>
+            <span>Hardware weight</span><span>{stack.hardwareKg.toFixed(1)} kg</span>
+          </div>
+          {stack.warnings.map((w, i) => <p key={i} className="bad" style={{ fontSize: 11.5, margin: '4px 0' }}>{w}</p>)}
+        </>
+      )}
+      <div className="btns"><button className="btn small" onClick={() => update(o.id, { rig: undefined })}>Remove stack</button></div>
+    </div>
+  )
+}
+
+const STACK_COL: Record<string, string> = { steel: '#8f9aa8', roof: '#c9b37a', motor: '#e8762b', chain: '#d0d4da', truss: '#c9b37a', load: '#b9c2ce' }
+/** Vertical drawing of the rig stack, drawn to scale, with lengths in mm. */
+function StackDiagram({ stack }: { stack: NonNullable<ReturnType<typeof rigStack>> }) {
+  const top = stack.levels[0].z
+  const bottom = stack.levels[stack.levels.length - 1].z
+  const H = 190, pad = 10
+  const span = Math.max(0.5, top - bottom)
+  const y = (z: number) => pad + ((top - z) / span) * (H - pad * 2)
+  return (
+    <svg viewBox={`0 0 260 ${H}`} className="stack-svg" role="img" aria-label="Rig stack">
+      <rect x="20" y={y(top) - 6} width="70" height="6" fill="#59616d" />
+      {stack.levels.slice(1).map((l, i) => {
+        const z1 = l.z + l.len, z0 = l.z
+        const y1 = y(z1), y0 = y(z0)
+        const c = STACK_COL[l.kind]
+        const midY = (y0 + y1) / 2
+        return (
+          <g key={i}>
+            {l.kind === 'motor' ? <rect x="44" y={y1} width="22" height={Math.max(4, y0 - y1)} rx="3" fill="#2a1d14" stroke={c} />
+              : l.kind === 'chain' ? <line x1="55" y1={y1} x2="55" y2={y0} stroke={c} strokeWidth="2.5" strokeDasharray="3 2" />
+              : l.kind === 'load' ? <rect x="25" y={y0} width="60" height="10" fill="none" stroke={c} />
+              : <line x1="55" y1={y1} x2="55" y2={y0} stroke={c} strokeWidth="2" />}
+            {l.len > 0 && (
+              <>
+                <line x1="100" y1={y1} x2="100" y2={y0} stroke="#4a525e" />
+                <line x1="96" y1={y1} x2="104" y2={y1} stroke="#4a525e" />
+                <text x="110" y={midY} dominantBaseline="central" fontSize="10" fill="#d5d9df">{Math.round(l.len * 1000)} mm</text>
+                <text x="168" y={midY} dominantBaseline="central" fontSize="9.5" fill="#8b939e">{l.kind === 'roof' ? 'roof' : l.kind === 'truss' ? 'truss' : l.kind}</text>
+              </>
+            )}
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
+function HoistFields({ o, analysis }: { o: HoistObj; analysis: Analysis }) {
+  const update = useStore((s) => s.updateObj)
+  const r = analysis.hoists[o.id]
+  const setLeg = (i: number, patch: Partial<HoistObj['legs'][number]>) => update(o.id, { legs: o.legs.map((l, j) => (j === i ? { ...l, ...patch } : l)) })
+  const addBridle = () =>
+    update(o.id, {
+      suspension: 'bridle2',
+      apexZ: o.hookHeight ?? o.pos.z + 2,
+      legs: [
+        { anchor: { x: o.pos.x - 3, y: o.pos.y, z: (o.hookHeight ?? o.pos.z + 2) + 3 }, anchorName: 'Beam A', material: 'wirerope', wllKg: 2000 },
+        { anchor: { x: o.pos.x + 3, y: o.pos.y, z: (o.hookHeight ?? o.pos.z + 2) + 3 }, anchorName: 'Beam B', material: 'wirerope', wllKg: 2000 }
+      ]
+    })
+  return (
+    <>
+      <div className="section">
+        <h4>Hoist</h4>
+        <Field label="Type">
+          <select value={o.typeId} onChange={(e) => update(o.id, { typeId: e.target.value, suspension: e.target.value === 'tower-gs' ? 'ground' : o.suspension === 'ground' ? 'direct' : o.suspension })}>
+            {HOIST_TYPES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Suspension">
+          <select value={o.suspension} onChange={(e) => (e.target.value === 'bridle2' && o.legs.length < 2 ? addBridle() : update(o.id, { suspension: e.target.value as HoistObj['suspension'] }))}>
+            <option value="direct">Direct to rig point</option>
+            <option value="bridle2">2-leg bridle</option>
+            <option value="ground">Ground support</option>
+          </select>
+        </Field>
+        {o.suspension !== 'ground' && <Field label="Top of chain"><MM value={o.hookHeight ?? o.pos.z + 2} onChange={(hookHeight) => update(o.id, { hookHeight })} /></Field>}
+        <Field label="Dynamic factor"><Num value={o.dynamicFactor} step={0.05} min={1} max={2} onChange={(dynamicFactor) => update(o.id, { dynamicFactor })} /></Field>
+      </div>
+      {o.suspension !== 'ground' && o.typeId !== 'tower-gs' && <RigHardware o={o} />}
+      {r && (
+        <div className="section">
+          <h4>Load</h4>
+          <div className="kv">
+            <span>Load on hook</span><span>{r.loadKg.toFixed(1)} kg</span>
+            <span>Design (× DF)</span><span>{r.designKg.toFixed(1)} kg</span>
+            <span>Capacity</span><span>{r.capacityKg} kg <Util u={r.util} /></span>
+            {o.suspension !== 'ground' && <><span>Chain out</span><span>{mmTxt(r.chainLength)}</span></>}
+            {o.suspension !== 'ground' && <><span>To structure</span><span>{r.buildingKg.toFixed(1)} kg</span></>}
+            {r.sources.map((s, i) => (
+              <span key={i} style={{ display: 'contents' }}>
+                <span>↳ {useStore.getState().project.objects.find((x) => x.id === s.from)?.name ?? s.from}</span>
+                <span>{s.kg.toFixed(1)} kg</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      {o.suspension === 'bridle2' && (
+        <div className="section">
+          <h4>Bridle</h4>
+          <Field label="Apex height"><MM value={o.apexZ ?? o.hookHeight ?? 0} onChange={(apexZ) => update(o.id, { apexZ })} /></Field>
+          {o.legs.map((l, i) => {
+            const lr = r?.bridle?.legs[i]
+            const mu = lr ? steelMakeUp(lr.length) : null
+            return (
+              <div key={i} className="card" style={{ marginBottom: 6 }}>
+                <Field label={`Leg ${i + 1} anchor`}><Txt value={l.anchorName ?? ''} onChange={(anchorName) => setLeg(i, { anchorName })} /></Field>
+                <Field label="X / Y / Z" unit="mm"><XYZ v={l.anchor} onChange={(anchor) => setLeg(i, { anchor })} /></Field>
+                <Field label="Material">
+                  <select value={l.material} onChange={(e) => setLeg(i, { material: e.target.value as SlingMaterial })}>
+                    {Object.entries(SLING_MATERIALS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  </select>
+                </Field>
+                <Field label="WLL"><Num value={l.wllKg} unit="kg" step={50} onChange={(wllKg) => setLeg(i, { wllKg })} /></Field>
+                {lr && (
+                  <div className="kv">
+                    <span>Length (pin–pin)</span><span>{mmTxt(lr.length)}</span>
+                    <span>Angle from vertical</span><span>{lr.angleFromVertical.toFixed(1)}°</span>
+                    <span>Tension</span><span className={lr.tensionKg > l.wllKg ? 'bad' : ''}>{lr.tensionKg.toFixed(1)} kg</span>
+                    <span>Horizontal on beam</span><span>{lr.horizontalKg.toFixed(1)} kg</span>
+                    <span>Steel make-up</span><span>{mu!.parts.filter((p) => p.label.includes('steel')).map((p) => p.length).join(' + ')} m</span>
+                    <span>Deck chain / adjust</span><span>{mmTxt(mu!.deckChain)}</span>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+          {r?.bridle && <div className="kv"><span>Included angle</span><span className={r.bridle.includedAngle > 120 ? 'bad' : r.bridle.includedAngle > 90 ? 'warn' : ''}>{r.bridle.includedAngle.toFixed(1)}°</span></div>}
+        </div>
+      )}
+    </>
+  )
+}
+
+function FixtureFields({ o, analysis }: { o: FixtureObj; analysis: Analysis }) {
+  const update = useStore((s) => s.updateObj)
+  const ft = useStore((s) => s.project.fixtureTypes[o.typeId])
+  const objects = useStore((s) => s.project.objects)
+  const focus = useMemo(() => objects.filter((x) => x.kind === 'focus'), [objects])
+  const u = (patch: Partial<FixtureObj>) => update(o.id, patch)
+  return (
+    <>
+      <div className="section">
+        <h4>Fixture</h4>
+        <div className="kv" style={{ marginBottom: 6 }}>
+          <span>Type</span><span>{ft ? `${ft.manufacturer} ${ft.shortName || ft.name}` : o.typeId}</span>
+          <span>Weight</span><span>{ft?.weightKg ?? '?'} kg + {o.clampKg} kg clamp</span>
+          <span>Hangs on</span><span>{analysis.attached[o.id] ? useStore.getState().project.objects.find((x) => x.id === analysis.attached[o.id])?.name ?? analysis.attached[o.id] : <span className="warn">nothing</span>}</span>
+        </div>
+        <Field label="Fixture ID"><Num value={o.fid} onChange={(fid) => u({ fid })} /></Field>
+        <Field label="Unit #"><Num value={o.unit} onChange={(unit) => u({ unit })} /></Field>
+        <Field label="Position"><Txt value={o.position ?? ''} onChange={(position) => u({ position })} placeholder="e.g. LX1" /></Field>
+        <Field label="Purpose"><Txt value={o.purpose ?? ''} onChange={(purpose) => u({ purpose })} /></Field>
+        <Field label="Colour / gel"><Txt value={o.color ?? ''} onChange={(color) => u({ color })} placeholder="e.g. L201" /></Field>
+        <Field label="Mode">
+          <select value={o.mode} onChange={(e) => u({ mode: e.target.value })}>
+            {(ft?.modes ?? []).map((m) => <option key={m.name} value={m.name}>{m.name} ({m.footprint} ch)</option>)}
+          </select>
+        </Field>
+        <Field label="Universe / addr">
+          <div className="row"><Num value={o.universe} min={1} onChange={(universe) => u({ universe })} /><Num value={o.address} min={0} max={512} onChange={(address) => u({ address })} /></div>
+        </Field>
+        <Field label="Clamp"><Num value={o.clampKg} unit="kg" step={0.1} onChange={(clampKg) => u({ clampKg })} /></Field>
+      </div>
+      <div className="section">
+        <h4>Power</h4>
+        <PowerField o={o} libW={ft?.powerW} maker={ft?.manufacturer} model={ft?.shortName || ft?.name} />
+      </div>
+      <div className="section">
+        <h4>Light</h4>
+        <Field label="Intensity"><input type="range" min={0} max={1} step={0.01} value={o.intensity} onChange={(e) => u({ intensity: Number(e.target.value) })} /></Field>
+        <Field label="Beam colour"><input type="color" value={o.beamColor} onChange={(e) => u({ beamColor: e.target.value })} /></Field>
+        <Field label="Zoom"><Num value={o.zoom} unit="°" min={1} max={120} onChange={(zoom) => u({ zoom })} /></Field>
+        <Field label="Focus on">
+          <select value={o.focusId ?? ''} onChange={(e) => u({ focusId: e.target.value || undefined })}>
+            <option value="">— manual pan/tilt —</option>
+            {focus.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+          </select>
+        </Field>
+        {!o.focusId && (
+          <>
+            <Field label="Pan"><Num value={o.pan} unit="°" onChange={(pan) => u({ pan })} /></Field>
+            <Field label="Tilt"><Num value={o.tilt} unit="°" onChange={(tilt) => u({ tilt })} /></Field>
+          </>
+        )}
+      </div>
+    </>
+  )
+}
+
+function SpeakerFields({ o, analysis }: { o: SpeakerArrayObj; analysis: Analysis }) {
+  const update = useStore((s) => s.updateObj)
+  const user = useStore((s) => s.library.userSpeakers)
+  const u = (patch: Partial<SpeakerArrayObj>) => update(o.id, patch)
+  const t = findSpeaker(o.typeId, user)
+  const g = arrayGeometry(o, user)
+  const all = [...user, ...SPEAKER_TYPES].filter((s) => s.kind !== 'bumper')
+  const frames = bumpersFor(t, user)
+  return (
+    <>
+      <div className="section">
+        <h4>Speaker array</h4>
+        <Field label="Element">
+          <select value={o.typeId} onChange={(e) => {
+            const nt = findSpeaker(e.target.value, user)
+            const fb = bumpersFor(nt, user)[0]
+            u({ typeId: e.target.value, bumperId: undefined, bumperExt: false, ...(fb ? { bumperKg: fb.weightKg, ...(fb.rig?.pickSpanM ? { pickSpacing: fb.rig.pickSpanM } : {}) } : {}) })
+          }}>
+            {all.map((s) => <option key={s.id} value={s.id}>{s.maker} {s.model}</option>)}
+          </select>
+        </Field>
+        <Field label="Quantity">
+          <Num value={o.count} min={1} max={32} onChange={(count) => u({ count, splays: Array.from({ length: Math.max(0, count - 1) }, (_, i) => o.splays[i] ?? o.splays[o.splays.length - 1] ?? 2) })} />
+        </Field>
+        <Field label="Ground stack"><input type="checkbox" checked={o.stack} onChange={(e) => u({ stack: e.target.checked })} /></Field>
+        {!o.stack && (
+          <>
+            <Field label="Site angle"><Num value={o.siteAngle} unit="°" step={0.5} onChange={(siteAngle) => u({ siteAngle })} /></Field>
+            {frames.length > 0 && (
+              <Field label="Flying frame">
+                <select value={g.bumper?.id ?? ''} onChange={(e) => {
+                  const fb = frames.find((f) => f.id === e.target.value)
+                  if (fb) u({ bumperId: fb.id, bumperKg: fb.weightKg + (o.bumperExt ? fb.rig?.extKg ?? 0 : 0), ...(fb.rig?.pickSpanM ? { pickSpacing: fb.rig.pickSpanM } : {}) })
+                }}>
+                  {frames.map((f) => <option key={f.id} value={f.id}>{f.model}</option>)}
+                </select>
+              </Field>
+            )}
+            {g.bumper?.rig?.maxBoxesExt && (
+              <Field label={g.bumper.rig.extName ?? 'Extension'}>
+                <input type="checkbox" checked={!!o.bumperExt} onChange={(e) => u({ bumperExt: e.target.checked, bumperKg: (g.bumper?.weightKg ?? 0) + (e.target.checked ? g.bumper?.rig?.extKg ?? 0 : 0) })} />
+              </Field>
+            )}
+            <Field label="Frame weight"><Num value={o.bumperKg} unit="kg" onChange={(bumperKg) => u({ bumperKg })} /></Field>
+            {g.bumper?.rig && (
+              <div className="rig-card">
+                <div><b>{g.bumper.model}</b> · max {o.bumperExt && g.bumper.rig.maxBoxesExt ? g.bumper.rig.maxBoxesExt : g.bumper.rig.maxBoxes} boxes{g.bumper.rig.stackMax ? `, stack ${g.bumper.rig.stackMax}` : ''}</div>
+                <div>{g.bumper.rig.picks === 1 ? 'Single pick' : `${g.bumper.rig.picks} picks`}{g.bumper.rig.pickSpanM ? `, ${Math.round(g.bumper.rig.pickSpanM * 1000)} mm apart` : ''}{g.bumper.rig.pickHoles ? `, ${g.bumper.rig.pickHoles} holes @ ${g.bumper.rig.holePitchMm} mm` : ''}{g.bumper.rig.wllKg ? `, WLL ${g.bumper.rig.wllKg} kg` : ''}</div>
+                {t.rigging && <div>Elements: {t.rigging}</div>}
+                {g.bumper.rig.notes && <div>{g.bumper.rig.notes}</div>}
+                <UtilBar u={o.count / (o.bumperExt && g.bumper.rig.maxBoxesExt ? g.bumper.rig.maxBoxesExt : g.bumper.rig.maxBoxes)} />
+              </div>
+            )}
+            <Field label="Pick points">
+              <select value={o.pickMode} onChange={(e) => u({ pickMode: e.target.value as SpeakerArrayObj['pickMode'] })}>
+                <option value="single">Single</option>
+                <option value="front-rear">Front & rear</option>
+              </select>
+            </Field>
+            {o.pickMode === 'front-rear' && (
+              <>
+                <Field label="Pick spacing"><MM value={o.pickSpacing} onChange={(pickSpacing) => u({ pickSpacing })} /></Field>
+                <Field label="Pick centre offset"><MM value={o.pickOffset ?? 0} onChange={(pickOffset) => u({ pickOffset })} /></Field>
+                <div className="btns"><button className="btn small" title="Moves the pick centre over the centre of gravity so front and rear share the load" onClick={() => u({ pickOffset: balancedPickOffset(o, user) })}>Balance picks to CoG</button></div>
+              </>
+            )}
+          </>
+        )}
+      </div>
+      <div className="section">
+        <h4>Power</h4>
+        <PowerField o={o} maker={t.maker} model={t.model} />
+        <p className="hint">For powered speakers or amp racks: total watts for this {o.count > 1 ? 'array' : 'cabinet'}. Leave at 0 for passive boxes.</p>
+      </div>
+      {o.count > 1 && (
+        <div className="section">
+          <h4>Inter-element angles {t.maxSplay ? `(0–${t.maxSplay}°)` : ''}</h4>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+            {o.splays.map((a, i) => (
+              <div key={i}>
+                <div style={{ fontSize: 10, color: 'var(--text-faint)' }}>{i + 1}–{i + 2}</div>
+                <Num value={a} step={0.5} min={0} max={t.maxSplay ?? 15} onChange={(v) => u({ splays: o.splays.map((x, j) => (j === i ? v : x)) })} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="section">
+        <h4>Rigging</h4>
+        <div className="kv">
+          <span>Total weight</span><span>{g.totalKg.toFixed(1)} kg</span>
+          {!o.stack && o.pickMode === 'front-rear' && <><span>Front pick</span><span className={g.front < 0 ? 'bad' : ''}>{g.front.toFixed(1)} kg</span><span>Rear pick</span><span className={g.rear < 0 ? 'bad' : ''}>{g.rear.toFixed(1)} kg</span></>}
+          {!o.stack && <><span>Bottom trim</span><span>{mmTxt(o.pos.z + g.bottomZ)}</span></>}
+          <span>Array length</span><span>{mmTxt(Math.abs(g.bottomZ))}</span>
+          <span>Total splay</span><span>{(o.siteAngle + o.splays.reduce((s, x) => s + x, 0)).toFixed(1)}°</span>
+          <span>Attached to</span><span>{analysis.attached[o.id] ?? '—'}</span>
+        </div>
+        {t.approx && <p className="hint" style={{ marginTop: 6 }}>Approximate data. Confirm in the manufacturer's prediction software.</p>}
+      </div>
+    </>
+  )
+}
+
+function BoxFields({ o }: { o: BoxObj }) {
+  const update = useStore((s) => s.updateObj)
+  return (
+    <div className="section">
+      <h4>Object</h4>
+      <Field label="Size" unit="mm">
+        <div className="xyz">
+          <MM value={o.size.x} onChange={(x) => update(o.id, { size: { ...o.size, x } })} />
+          <MM value={o.size.y} onChange={(y) => update(o.id, { size: { ...o.size, y } })} />
+          <MM value={o.size.z} onChange={(z) => update(o.id, { size: { ...o.size, z } })} />
+        </div>
+      </Field>
+      <Field label="Role">
+        <select value={o.role} onChange={(e) => update(o.id, { role: e.target.value as BoxObj['role'] })}>
+          <option value="deck">Stage deck</option>
+          <option value="set">Set piece</option>
+          <option value="screen">Screen / LED</option>
+          <option value="load">Flown load</option>
+        </select>
+      </Field>
+      <Field label="Weight"><Num value={o.weightKg} unit="kg" onChange={(weightKg) => update(o.id, { weightKg })} /></Field>
+      <Field label="Colour"><input type="color" value={o.color} onChange={(e) => update(o.id, { color: e.target.value })} /></Field>
+      {o.role !== 'screen' && <SetFields o={o} />}
+      {o.role === 'screen' ? <LedWallFields o={o} /> : <PowerField o={o} />}
+    </div>
+  )
+}
+
+function SetFields({ o }: { o: BoxObj }) {
+  const update = useStore((s) => s.updateObj)
+  const pick = async () => {
+    const files = await window.api.openFiles([{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'svg'] }])
+    if (!files.length) return
+    const { url } = await loadSetImage(files[0].data, files[0].name)
+    update(o.id, { image: url })
+  }
+  return (
+    <>
+      <Field label="Shape">
+        <select value={o.shape ?? 'box'} onChange={(e) => update(o.id, { shape: e.target.value as BoxObj['shape'] })}>
+          <option value="box">Block / riser</option>
+          <option value="cylinder">Round / column</option>
+          <option value="wedge">Ramp</option>
+          <option value="stairs">Stairs</option>
+          <option value="arch">Arch</option>
+          <option value="flat">Flat / cut-out</option>
+          <option value="drape">Drape</option>
+        </select>
+      </Field>
+      {o.shape === 'stairs' && <Field label="Treads"><Num value={o.steps ?? 5} min={1} max={40} onChange={(steps) => update(o.id, { steps })} /></Field>}
+      {o.shape === 'stairs' && <p className="hint">Riser {(o.size.z / (o.steps ?? 5) * 1000).toFixed(0)} mm, going {(o.size.y / (o.steps ?? 5) * 1000).toFixed(0)} mm.</p>}
+      <Field label="Surface">
+        <select value={o.material ?? 'paint'} onChange={(e) => update(o.id, { material: e.target.value as BoxObj['material'] })}>
+          {MATERIALS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+        </select>
+      </Field>
+      <Field label="Opacity"><input type="range" min={0.05} max={1} step={0.05} value={o.opacity ?? 1} onChange={(e) => update(o.id, { opacity: Number(e.target.value) })} /></Field>
+      <Field label="Picture">
+        <div className="row">
+          <button className="btn small" onClick={pick}>{o.image ? 'Replace…' : 'Add picture…'}</button>
+          {o.image && <button className="btn small" onClick={() => update(o.id, { image: undefined })}>Remove</button>}
+        </div>
+      </Field>
+      {o.image && (
+        <Field label="On faces">
+          <select value={o.imageFaces ?? 'front'} onChange={(e) => update(o.id, { imageFaces: e.target.value as BoxObj['imageFaces'] })}>
+            <option value="front">Front</option><option value="front-back">Front and back</option><option value="all">All sides</option>
+          </select>
+        </Field>
+      )}
+    </>
+  )
+}
+
+/** Power figure for any object, with a web lookup for the spec sheet. */
+function PowerField({ o, libW, maker, model }: { o: SceneObj; libW?: number; maker?: string; model?: string }) {
+  const update = useStore((s) => s.updateObj)
+  return (
+    <>
+      <Field label="Power">
+        <div className="row">
+          <Num value={o.powerW ?? libW ?? 0} unit="W" min={0} onChange={(powerW) => update(o.id, { powerW: powerW || undefined })} />
+          {maker && <button className="btn small" title="Search the web for the manufacturer's spec sheet" onClick={() => window.open(specSearchUrl(maker, model ?? ''))}><Globe size={13} />Spec</button>}
+        </div>
+      </Field>
+      {o.powerW == null && libW ? <p className="hint" style={{ marginTop: -2 }}>From the fixture library. Type a figure to override.</p> : null}
+      {o.circuit && <div className="kv"><span>Circuit</span><span>{o.circuit}</span></div>}
+    </>
+  )
+}
+
+function LedWallFields({ o }: { o: BoxObj }) {
+  const update = useStore((s) => s.updateObj)
+  const set = useStore((s) => s.set)
+  const power = useStore((s) => s.project.power)
+  const led = o.led
+  const lw = led ? ledBuild(o, elecOf(power)) : null
+  const setLed = (patch: Partial<NonNullable<BoxObj['led']>>) => update(o.id, { led: { ...(led ?? { panelId: LED_PANELS[0].id }), ...patch } })
+  if (!led || !lw) return <div className="btns"><button className="btn small primary" onClick={() => setLed({})}>Build as LED wall</button></div>
+  const errs = lw.warnings.length
+  return (
+    <>
+      <h4 style={{ marginTop: 10 }}>LED wall</h4>
+      <Field label="Panel">
+        <select value={led.panelId} onChange={(e) => setLed({ panelId: e.target.value, panelW: undefined, panelH: undefined, maxW: undefined, avgW: undefined, kg: undefined, rigId: undefined, dataRuns: undefined, powerRuns: undefined, hidden: undefined })}>
+          {[...new Set(LED_PANELS.map((p) => p.maker))].map((m) => (
+            <optgroup key={m} label={m}>{LED_PANELS.filter((p) => p.maker === m).map((p) => <option key={p.id} value={p.id}>{p.name} · {p.pitch} mm</option>)}</optgroup>
+          ))}
+        </select>
+      </Field>
+      <Field label="Panel W × H"><div className="row"><MM value={led.panelW ?? lw.panel.w} onChange={(panelW) => setLed({ panelW })} /><MM value={led.panelH ?? lw.panel.h} onChange={(panelH) => setLed({ panelH })} /></div></Field>
+      <Field label="Max / avg"><div className="row"><Num value={lw.maxPer} unit="W" onChange={(maxW) => setLed({ maxW })} /><Num value={lw.avgPer} unit="W" onChange={(avgW) => setLed({ avgW })} /></div></Field>
+      <Field label="Panel weight"><Num value={led.kg ?? lw.panel.kg} unit="kg" step={0.1} onChange={(kg) => setLed({ kg })} /></Field>
+      <div className="kv">
+        <span>Build</span><span>{lw.cols} × {lw.rows} = {lw.n} panels</span>
+        <span>Wall size</span><span>{mmTxt(lw.widthM)} × {mmTxt(lw.heightM)}</span>
+        <span>Resolution</span><span>{lw.resW} × {lw.resH} px</span>
+        <span>Power max / avg</span><span>{(lw.maxW / 1000).toFixed(2)} / {(lw.avgW / 1000).toFixed(2)} kW</span>
+        <span>Current</span><span>{lw.ampsMax.toFixed(1)} A · {lw.ampsPerPhase.toFixed(1)} A/phase</span>
+        <span>Data / power runs</span><span>{lw.dataRuns.length} / {lw.powerRuns.length}</span>
+        <span>Total weight</span><span>{lw.totalKg.toFixed(0)} kg {lw.mount === 'flown' ? `· ${lw.hang.length} points` : lw.mount === 'ground' ? '· ground stack' : '· floor'}</span>
+      </div>
+      {errs > 0 && <p className="hint" style={{ color: 'var(--warn)' }}>{errs} LED check{errs > 1 ? 's' : ''} need attention – open LED setup.</p>}
+      <div className="btns">
+        <button className="btn small primary" onClick={() => set({ ledSetup: o.id })}>LED setup: cabling, rigging…</button>
+        <button className="btn small" onClick={() => update(o.id, { weightKg: Math.round(lw.totalKg) })} title="Panels + rigging + cable">Use as weight</button>
+        <button className="btn small" onClick={() => update(o.id, { size: { ...o.size, x: lw.widthM, z: lw.heightM } })}>Snap size to panels</button>
+        <button className="btn small" onClick={() => window.open(specSearchUrl(lw.panel.maker, lw.panel.name))}><Globe size={13} />Spec sheet</button>
+      </div>
+      {lw.panel.approx && <p className="hint">Panel figures are typical – check the spec sheet.</p>}
+    </>
+  )
+}
+
+function MultiInspector({ objs }: { objs: SceneObj[] }) {
+  const updateMany = useStore((s) => s.updateMany)
+  const ids = objs.map((o) => o.id)
+  const fixtures = objs.filter((o) => o.kind === 'fixture') as FixtureObj[]
+  const spaceEvenly = (axis: 'x' | 'y') => {
+    const sorted = [...objs].sort((a, b) => a.pos[axis] - b.pos[axis])
+    const a = sorted[0].pos[axis], b = sorted[sorted.length - 1].pos[axis]
+    const step = (b - a) / Math.max(1, sorted.length - 1)
+    const order = new Map(sorted.map((o, i) => [o.id, i]))
+    updateMany(ids, (o) => (o.pos = { ...o.pos, [axis]: Math.round((a + step * order.get(o.id)!) * 1000) / 1000 }))
+  }
+  return (
+    <div className="pb">
+      <div className="section">
+        <h4>{objs.length} objects selected</h4>
+        <div className="btns">
+          <button className="btn small" onClick={() => spaceEvenly('x')}>Space evenly X</button>
+          <button className="btn small" onClick={() => spaceEvenly('y')}>Space evenly Y</button>
+          <button className="btn small" onClick={() => { const z = objs[0].pos.z; updateMany(ids, (o) => (o.pos = { ...o.pos, z })) }}>Same height</button>
+        </div>
+      </div>
+      {fixtures.length > 0 && (
+        <div className="section">
+          <h4>{fixtures.length} fixtures</h4>
+          <Field label="Position"><Txt value="" placeholder="set for all" onChange={(v) => updateMany(ids, (o) => o.kind === 'fixture' && (o.position = v))} /></Field>
+          <Field label="Colour / gel"><Txt value="" placeholder="set for all" onChange={(v) => updateMany(ids, (o) => o.kind === 'fixture' && (o.color = v))} /></Field>
+          <Field label="Purpose"><Txt value="" placeholder="set for all" onChange={(v) => updateMany(ids, (o) => o.kind === 'fixture' && (o.purpose = v))} /></Field>
+          <Field label="Beam colour"><input type="color" defaultValue="#ffffff" onChange={(e) => updateMany(ids, (o) => o.kind === 'fixture' && (o.beamColor = e.target.value))} /></Field>
+          <Field label="Intensity"><input type="range" min={0} max={1} step={0.01} defaultValue={1} onChange={(e) => updateMany(ids, (o) => o.kind === 'fixture' && (o.intensity = Number(e.target.value)))} /></Field>
+          <div className="btns">
+            <button className="btn small" onClick={() => { let u = 1; const sorted = [...fixtures].sort((a, b) => a.pos.x - b.pos.x); const order = new Map(sorted.map((f) => [f.id, u++])); updateMany(ids, (o) => o.kind === 'fixture' && (o.unit = order.get(o.id)!)) }}>Number units L→R</button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

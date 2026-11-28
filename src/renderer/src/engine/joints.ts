@@ -1,0 +1,142 @@
+// Truss joints: finds truss ends that meet at an angle (tower + horizontal, or a corner)
+// and joins them with a corner cube (box corner / universal junction block).
+import type { Project, TrussObj, Vec3 } from '../lib/types'
+import { findTruss } from '../library/builtin'
+
+const D2R = Math.PI / 180
+const add = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z })
+const sub = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z })
+const mul = (a: Vec3, k: number): Vec3 => ({ x: a.x * k, y: a.y * k, z: a.z * k })
+const dot = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z
+const len = (a: Vec3) => Math.sqrt(dot(a, a))
+const r3 = (v: Vec3): Vec3 => ({ x: Math.round(v.x * 1000) / 1000, y: Math.round(v.y * 1000) / 1000, z: Math.round(v.z * 1000) / 1000 })
+
+export const isCube = (t: TrussObj) => t.piece === 'cube'
+/** Truss standing upright (a tower leg / goalpost upright). */
+export const isVertical = (t: TrussObj) => !isCube(t) && Math.abs(trussAxis(t).z) > 0.9
+/** Truss that spans horizontally and is analysed as a beam. */
+export const isBeam = (t: TrussObj) => !isCube(t) && Math.abs(trussAxis(t).z) < 0.2
+
+/** Unit vector of the truss's local +X under its XYZ Euler rotation (same convention as three.js). */
+export function trussAxis(t: { rot: Vec3 }): Vec3 {
+  const [sx, cx] = [Math.sin(t.rot.x * D2R), Math.cos(t.rot.x * D2R)]
+  const [sy, cy] = [Math.sin(t.rot.y * D2R), Math.cos(t.rot.y * D2R)]
+  const [sz, cz] = [Math.sin(t.rot.z * D2R), Math.cos(t.rot.z * D2R)]
+  return { x: cy * cz, y: cx * sz + sx * sy * cz, z: sx * sz - cx * sy * cz }
+}
+export function trussEnds3(t: TrussObj): [Vec3, Vec3] {
+  return [t.pos, add(t.pos, mul(trussAxis(t), t.length))]
+}
+
+/** New upright length if joining would stand it on the floor (null if B keeps its length). */
+export function uprightLengthAfter(p: Project, j: JointCandidate): number | null {
+  const A = p.objects.find((o) => o.id === j.a) as TrussObj | undefined
+  const B = p.objects.find((o) => o.id === j.b) as TrussObj | undefined
+  if (!A || !B || !isVertical(B) || j.kb !== 1) return null
+  const d = Math.max(findTruss(A.typeId).depth, findTruss(B.typeId).depth)
+  const ua = mul(trussAxis(A), j.ka === 1 ? 1 : -1)
+  return Math.round((trussEnds3(A)[j.ka].z + ua.z * (d / 2)) * 1000) / 1000
+}
+
+export interface JointCandidate {
+  a: string // stays put
+  ka: 0 | 1
+  b: string // moves to meet the cube
+  kb: 0 | 1
+  gap: number // m between the two ends now
+  kind: 'tower' | 'corner'
+  label: string
+}
+
+/** Weight of a corner cube, kg (approximate: four faces of the section). */
+export const cubeKg = (typeId: string) => {
+  const t = findTruss(typeId)
+  return Math.round(t.weightPerM * t.depth * 4 * 10) / 10 + 1
+}
+
+function hasCubeAt(cubes: TrussObj[], pt: Vec3, d: number) {
+  return cubes.some((c) => len(sub(add(c.pos, mul(trussAxis(c), c.length / 2)), pt)) < d * 1.2)
+}
+
+/** Truss ends that meet at roughly 90° and are within reach of each other. `movedId` (if set) is always the one that moves. */
+export function findJoints(p: Project, movedId?: string, reach = 1.5): JointCandidate[] {
+  const ts = p.objects.filter((o): o is TrussObj => o.kind === 'truss')
+  const cubes = ts.filter(isCube)
+  const runs = ts.filter((t) => !isCube(t))
+  const out: JointCandidate[] = []
+  const used = new Set<string>()
+  for (let i = 0; i < runs.length; i++)
+    for (let j = 0; j < runs.length; j++) {
+      if (i === j) continue
+      const A = runs[i], B = runs[j]
+      if (movedId ? B.id !== movedId : j < i) continue
+      const ua = trussAxis(A), ub = trussAxis(B)
+      if (Math.abs(dot(ua, ub)) > 0.5) continue // parallel-ish: an inline joint, not a corner
+      const ea = trussEnds3(A), eb = trussEnds3(B)
+      const d = Math.max(findTruss(A.typeId).depth, findTruss(B.typeId).depth)
+      for (const ka of [0, 1] as const)
+        for (const kb of [0, 1] as const) {
+          const gap = len(sub(ea[ka], eb[kb]))
+          if (gap > reach + d) continue
+          if (hasCubeAt(cubes, ea[ka], d) || hasCubeAt(cubes, eb[kb], d)) continue
+          const key = [A.id + ka, B.id + kb].sort().join('|')
+          if (used.has(key)) continue
+          used.add(key)
+          // keep a vertical tower fixed; the horizontal moves up/down onto it
+          let a = A, b = B, kaa = ka, kbb = kb
+          if (!movedId && isVertical(B) && !isVertical(A)) [a, b, kaa, kbb] = [B, A, kb, ka]
+          const tower = isVertical(a) || isVertical(b)
+          out.push({ a: a.id, ka: kaa, b: b.id, kb: kbb, gap, kind: tower ? 'tower' : 'corner', label: `${b.name} meets ${a.name}` })
+        }
+    }
+  return out.sort((x, y) => x.gap - y.gap)
+}
+
+/**
+ * Adds a corner cube at A's end and moves B (with everything hung on it) so its end butts the cube face.
+ * Mutates the project draft. Both truss lengths are kept, so stock sections stay valid.
+ */
+export function applyJoint(p: Project, j: JointCandidate, alsoMove: string[] = [], newId: () => string): TrussObj | null {
+  const A = p.objects.find((o) => o.id === j.a) as TrussObj | undefined
+  const B = p.objects.find((o) => o.id === j.b) as TrussObj | undefined
+  if (!A || !B) return null
+  const typeId = findTruss(A.typeId).depth >= findTruss(B.typeId).depth ? A.typeId : B.typeId
+  const d = findTruss(typeId).depth
+  const ua = mul(trussAxis(A), j.ka === 1 ? 1 : -1) // pointing out of A at the joint end
+  const ub = mul(trussAxis(B), j.kb === 1 ? 1 : -1)
+  const endA = trussEnds3(A)[j.ka]
+  const centre = add(endA, mul(ua, d / 2))
+  const endB = trussEnds3(B)[j.kb]
+  const delta = sub(sub(centre, mul(ub, d / 2)), endB)
+  const move = (v: Vec3) => r3(add(v, delta))
+  B.pos = move(B.pos)
+  // an upright joined at its top stands on the floor: stretch/shorten it to reach z = 0
+  if (isVertical(B) && j.kb === 1) {
+    const bottomOfCube = centre.z - d / 2
+    B.length = Math.round(bottomOfCube * 1000) / 1000
+    B.pos = { ...B.pos, z: 0 }
+  }
+  for (const id of alsoMove) {
+    const o = p.objects.find((x) => x.id === id)
+    if (!o || o.id === A.id) continue
+    o.pos = move(o.pos)
+    if (o.kind === 'hoist' && o.hookHeight != null && o.suspension !== 'ground') o.hookHeight = Math.round((o.hookHeight + delta.z) * 1000) / 1000
+  }
+  // cube aligned with whichever member is horizontal
+  const horiz = isVertical(A) ? B : A
+  const rot = { x: 0, y: 0, z: horiz.rot.z }
+  const cube: TrussObj = {
+    id: newId(),
+    name: `Cube ${p.objects.filter((o) => o.kind === 'truss' && o.piece === 'cube').length + 1}`,
+    kind: 'truss',
+    piece: 'cube',
+    layer: A.layer,
+    typeId,
+    length: d,
+    pos: r3(sub(centre, mul(trussAxis({ rot }), d / 2))),
+    rot,
+    extraKg: 0
+  } as TrussObj
+  p.objects.push(cube)
+  return cube
+}

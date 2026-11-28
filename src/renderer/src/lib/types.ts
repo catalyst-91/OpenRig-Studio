@@ -1,0 +1,301 @@
+// Coordinate system: stage space, metres. X = stage left/right (+X to stage left from audience view is house right),
+// Y = upstage (+Y away from audience), Z = up. Same handedness as MVR / GDTF / grandMA.
+export type Vec3 = { x: number; y: number; z: number }
+
+export type FixtureClass = 'moving' | 'wash' | 'profile' | 'par' | 'bar' | 'blinder' | 'strobe' | 'fresnel' | 'other'
+
+export interface FixtureType {
+  id: string // stable key
+  source: 'gdtf-share' | 'gdtf-file' | 'rigframe' | 'generic' | 'database'
+  manufacturer: string
+  name: string
+  shortName?: string
+  cls: FixtureClass
+  weightKg: number
+  dims: { w: number; d: number; h: number } // metres
+  modes: { name: string; footprint: number; channels?: string[] }[]
+  beamAngle?: number // degrees
+  gdtfGuid?: string
+  gdtfPath?: string // local cache file
+  gdtfRid?: number
+  powerW?: number
+}
+
+export interface TrussType {
+  id: string
+  maker: string
+  model: string
+  shape: 'box' | 'tri' | 'ladder'
+  depth: number // outer size, m
+  chordSpacing: number // chord centre-to-centre, m
+  chordD: number // chord OD, m
+  chordT: number // chord wall, m
+  braceD: number
+  weightPerM: number // kg/m
+  allowMoment: number // kNm (indicative – verify with manufacturer tables)
+  allowShear: number // kN
+  E?: number // Pa, default aluminium 70 GPa
+  indicative?: boolean
+}
+
+export interface SpeakerType {
+  id: string
+  maker: string
+  model: string
+  kind: 'line-array' | 'sub' | 'point-source' | 'bumper'
+  weightKg: number
+  dims: { w: number; h: number; d: number } // m
+  maxSplay?: number // deg
+  minSplay?: number
+  splaySteps?: number[]
+  bumperId?: string
+  approx?: boolean
+  maxSpl?: number // dB SPL @ 1 m, peak
+  hCov?: number // horizontal coverage, deg (-6 dB)
+  vCov?: number // vertical coverage per element, deg
+  active?: boolean // self-powered cabinet
+  powerW?: number // typical long-term draw for active boxes (W)
+  rigging?: string // how the elements join (e.g. 'compression links, 0.25° steps')
+  bumperIds?: string[] // every frame that takes this box (first = default)
+  rig?: BumperRig // for kind 'bumper'
+}
+
+/** Flying frame / bumper limits. Indicative – always confirm with the manufacturer's rigging manual and modelling software. */
+export interface BumperRig {
+  maxBoxes: number // max elements under the frame (standard config)
+  maxBoxesExt?: number // with extension bar / pull-back / second frame
+  extName?: string
+  extKg?: number
+  picks: 1 | 2 | 4 // pick points on the frame
+  pickSpanM?: number // front–rear pick spacing (m) for 2-point
+  pickHoles?: number // holes along the bar for single-point balance
+  holePitchMm?: number
+  wllKg?: number // frame WLL
+  stackMax?: number // max boxes ground-stacked on the frame
+  notes?: string
+}
+
+export interface HoistType {
+  id: string
+  name: string
+  capacityKg: number
+  bodyKg: number
+  chainKgPerM: number
+  standard: 'D8' | 'D8+' | 'C1' | 'BGV-C1'
+  manual?: boolean // hand-operated chain block
+}
+
+export type SlingMaterial = 'roundsling' | 'wirerope' | 'chain80' | 'gac'
+export type HitchStyle = 'straight' | 'choke' | 'basket' | 'basket-wrap' | 'bridle2' | 'bridle3' | 'bridle4' | 'choke-wrap'
+
+export interface BaseObj {
+  id: string
+  name: string
+  layer: string
+  pos: Vec3
+  rot: Vec3 // degrees, stage frame Euler XYZ
+  locked?: boolean
+  notes?: string
+  powerW?: number // overrides library power figure
+  circuit?: string // assigned power circuit
+}
+
+export interface TrussObj extends BaseObj {
+  kind: 'truss'
+  typeId: string
+  length: number // m, along local +X
+  extraKg?: number // cable & accessories allowance per metre
+  piece?: 'cube' // corner cube / junction block (length = section depth)
+}
+
+export interface Leg {
+  anchor: Vec3 // rig point / beam anchor
+  anchorName?: string
+  material: SlingMaterial
+  wllKg: number
+}
+
+export interface HoistObj extends BaseObj {
+  kind: 'hoist'
+  typeId: string
+  hookHeight?: number // z of hook (top) in m – pos.z is the load hook point (bottom)
+  suspension: 'direct' | 'bridle2' | 'ground'
+  legs: Leg[] // used for bridle
+  apexZ?: number
+  dynamicFactor: number
+  pointName?: string
+  rig?: import('../library/hardware').RigSettings // roof attachment → motor → chain → truss attachment
+}
+
+export interface FixtureObj extends BaseObj {
+  kind: 'fixture'
+  typeId: string
+  fid: number // fixture id
+  unit: number
+  channel?: number
+  universe: number
+  address: number
+  mode: string
+  position?: string // lighting position name e.g. "LX1"
+  purpose?: string
+  color?: string // gel / colour
+  intensity: number // 0..1
+  beamColor: string
+  pan: number
+  tilt: number
+  zoom: number // degrees
+  focusId?: string
+  clampKg: number
+}
+
+export interface SpeakerArrayObj extends BaseObj {
+  kind: 'speaker'
+  typeId: string
+  count: number
+  splays: number[] // per joint, degrees
+  siteAngle: number // bumper tilt
+  bumperKg: number
+  bumperId?: string // flying frame chosen (defaults to the element's first frame)
+  bumperExt?: boolean // extension bar / pull-back fitted
+  pickMode: 'single' | 'front-rear'
+  pickSpacing: number // m
+  pickOffset?: number // m, pick centre along the array's local +Y (rearwards)
+  frontPickFrac: number // 0..1 – computed by solver normally
+  stack: boolean // ground stack instead of flown
+  role?: 'main' | 'sub' | 'front-fill' | 'out-fill' | 'delay'
+  delayRefId?: string // array this one is time-aligned to
+  delayMs?: number // manual override
+  gainDb?: number
+}
+
+export interface FocusObj extends BaseObj {
+  kind: 'focus'
+}
+
+export interface BoxObj extends BaseObj {
+  kind: 'box'
+  size: Vec3
+  color: string
+  weightKg: number
+  role: 'deck' | 'set' | 'screen' | 'load'
+  media?: ScreenMedia
+  led?: LedConfig // LED wall build
+  // set design
+  shape?: SetShape
+  material?: SetMaterial
+  steps?: number // stairs: number of treads
+  image?: string // dataURL of an imported picture (scenic art, cut-out, backdrop)
+  imageFaces?: 'front' | 'front-back' | 'all'
+  opacity?: number // 0..1 (scrims, gauze)
+}
+export type SetShape = 'box' | 'cylinder' | 'wedge' | 'stairs' | 'arch' | 'flat' | 'drape'
+export type SetMaterial = 'paint' | 'stage-black' | 'marley-black' | 'marley-white' | 'wood' | 'plywood' | 'metal' | 'mirror' | 'glass' | 'gauze' | 'velour' | 'concrete' | 'carpet'
+
+/** LED wall build: panel, processing, rigging and the data/power runs drawn in the LED configuration window. */
+export interface LedConfig {
+  panelId: string
+  panelW?: number
+  panelH?: number
+  maxW?: number
+  avgW?: number
+  kg?: number
+  bitDepth?: 8 | 10 | 12
+  fps?: number
+  processorId?: string
+  mount?: 'flown' | 'ground' | 'floor'
+  rigId?: string // hanging bar / stacking frame (library/db/led.ts LED_RIG)
+  hidden?: number[] // panel cells left out (index = row * cols + col, row 0 at the top)
+  dataRuns?: LedRun[]
+  powerRuns?: LedRun[]
+  dataLimit?: number // override panels per data run
+  powerLimit?: number // override panels per power run
+  /** Optional: loop panels back with a redundant data line at the end of every run. */
+  redundant?: boolean
+}
+export interface LedRun { id: string; name: string; cells: number[] }
+
+export interface ScreenMedia {
+  kind: 'image' | 'video' | 'camera' | 'window' | 'none'
+  path?: string // image / video file
+  deviceId?: string // camera (NDI Webcam, Syphon virtual camera, OBS virtual cam, capture card)
+  sourceId?: string // desktopCapturer window/screen id
+  label?: string
+  brightness: number
+}
+
+export interface Underlay {
+  id: string
+  name: string
+  kind: 'pdf' | 'dxf' | 'image'
+  image?: string // data URL (pdf page render / image)
+  widthM?: number // real-world width of the image
+  heightM?: number
+  segments?: Record<string, number[]> // dxf: per layer, flat [x1,y1,x2,y2,...] metres
+  layersOn?: string[]
+  offset: { x: number; y: number }
+  rotation: number // deg
+  z: number
+  opacity: number
+  visible: boolean
+  color: string
+}
+
+export type SceneObj = TrussObj | HoistObj | FixtureObj | SpeakerArrayObj | FocusObj | BoxObj
+
+export interface Project {
+  format: 'openrig-project'
+  version: 1
+  name: string
+  venue?: string
+  designer?: string
+  date?: string
+  units: 'metric' | 'imperial'
+  objects: SceneObj[]
+  fixtureTypes: Record<string, FixtureType>
+  layers: { name: string; visible: boolean; color: string }[]
+  titleBlock: TitleBlock
+  underlays: Underlay[]
+  settings: {
+    safetyFactorTruss: number
+    deflectionLimit: number // span / N
+    defaultDynamicFactor: number
+    cableKgPerFixture: number
+    audio?: AudioSettings
+  }
+  power?: Partial<import('../engine/power').PowerSettings>
+}
+
+export type TitleField =
+  | 'show' | 'venue' | 'address' | 'client' | 'company' | 'contact' | 'designer' | 'drawnBy' | 'checkedBy'
+  | 'date' | 'revision' | 'scale' | 'sheet' | 'pageTitle' | 'notes' | 'production' | 'productionManager'
+  | 'riggingSupervisor' | 'loadInDate' | 'drawingNo'
+
+export interface TitleCell {
+  id: string
+  field?: TitleField | 'logo' | 'text'
+  label: string
+  text?: string // for field === 'text'
+  col: number // 1-based grid column
+  row: number
+  colSpan: number
+  rowSpan: number
+  size: number // font pt
+  bold?: boolean
+}
+
+export interface TitleBlock {
+  template: 'standard' | 'strip' | 'sidebar' | 'custom'
+  values: Partial<Record<TitleField, string>>
+  logo?: string // data URL
+  accent: string
+  custom: { cols: number; rows: number; cells: TitleCell[]; placement: 'bottom' | 'right' }
+}
+
+export interface AudioSettings {
+  listenZ: number // m above floor
+  temperatureC: number
+  haasMs: number
+  audience: { x0: number; x1: number; y0: number; y1: number } // stage coords (house is −Y)
+  showSpl: boolean
+  splFreq: 'broadband' | '1k' | '4k'
+}

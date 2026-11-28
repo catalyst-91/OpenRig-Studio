@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenRig Studio Help</title>
+<style>
+:root {
+  --bg: #f6f7f9; --paper: #ffffff; --ink: #1b1f24; --dim: #5a636e; --faint: #8a939e; --line: #e1e4e8;
+  --accent: #2f6fd0; --venue: #7c8796; --rig: #e07b39; --truss: #8a94a3; --light: #e0b030; --audio: #3aa0c8;
+  --struct: #d64545; --patch: #4fae6a; --vis: #a070e0; --plot: #8a94a3; --export: #6a8fb8;
+  --pin: #2f6fd0; --code: #eef1f5;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #111418; --paper: #181c21; --ink: #dfe3e8; --dim: #a3abb5; --faint: #707985; --line: #2a3038; --accent: #5b93e6; --pin: #4a88e8; --code: #22272e; }
+}
+:root[data-theme="dark"] { --bg: #111418; --paper: #181c21; --ink: #dfe3e8; --dim: #a3abb5; --faint: #707985; --line: #2a3038; --accent: #5b93e6; --pin: #4a88e8; --code: #22272e; }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 16px; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+a { color: var(--accent); }
+kbd, code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
+.layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); max-width: 1320px; margin: 0 auto; }
+nav { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 24px 18px; border-right: 1px solid var(--line); }
+nav .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; margin-bottom: 18px; }
+nav .brand svg { flex: none; }
+nav h4 { margin: 18px 0 6px; font-size: 12px; color: var(--faint); font-weight: 600; }
+nav a { display: flex; align-items: center; gap: 8px; padding: 4px 8px; margin: 0 -8px; border-radius: 5px; color: var(--dim); text-decoration: none; font-size: 14px; }
+nav a:hover { background: var(--paper); color: var(--ink); }
+nav a .dot { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+main { padding: 32px 44px 80px; min-width: 0; }
+header.hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin-bottom: 36px; }
+h1 { font-size: 30px; line-height: 1.2; margin: 0; }
+.lede { color: var(--dim); font-size: 17px; max-width: 66ch; margin: 0; }
+h2 { font-size: 22px; margin: 56px 0 6px; padding-top: 8px; display: flex; align-items: center; gap: 12px; }
+h2 .chip { display: inline-grid; place-items: center; min-width: 30px; height: 30px; border-radius: 7px; color: #fff; font-size: 14px; font-weight: 700; padding: 0 8px; }
+h3 { font-size: 16px; margin: 26px 0 6px; }
+p, li { max-width: 74ch; }
+.sub { color: var(--dim); margin-top: 0; }
+figure { margin: 18px 0; }
+.shot { position: relative; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #14171c; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+.shot img { display: block; width: 100%; height: auto; }
+figcaption { font-size: 13px; color: var(--faint); margin-top: 6px; }
+.pin { position: absolute; transform: translate(-50%, -50%); width: 24px; height: 24px; border-radius: 50%; background: var(--pin); color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+.box { position: absolute; border: 2px solid var(--pin); border-radius: 6px; box-shadow: 0 0 0 9999px rgba(10,12,16,.0); pointer-events: none; }
+.legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px 22px; padding: 0; list-style: none; margin: 14px 0 0; }
+.legend li { display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: start; font-size: 14px; }
+.legend .n { width: 22px; height: 22px; border-radius: 50%; background: var(--pin); color: #fff; font-size: 11.5px; font-weight: 700; display: grid; place-items: center; margin-top: 1px; }
+.legend b { display: block; }
+.legend span { color: var(--dim); }
+.steps { counter-reset: s; list-style: none; padding: 0; margin: 12px 0; }
+.steps > li { counter-increment: s; position: relative; padding-left: 38px; margin: 10px 0; }
+.steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 6px; background: var(--paper); border: 1px solid var(--line); display: grid; place-items: center; font-weight: 700; font-size: 13px; color: var(--accent); }
+.two { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 26px; align-items: start; }
+.flow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 18px 0 6px; }
+.flow a { display: flex; align-items: center; gap: 7px; background: var(--paper); border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: 6px; padding: 6px 10px; font-size: 13.5px; color: var(--ink); text-decoration: none; }
+.flow a:hover { border-color: var(--c); }
+.flow a small { color: var(--faint); font-weight: 600; }
+.flow .arr { color: var(--faint); }
+.note { background: var(--paper); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; padding: 10px 14px; margin: 16px 0; font-size: 14px; }
+.note.warn { border-left-color: #d48a00; }
+.note.safety { border-left-color: var(--struct); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 12px 0; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+th, td { text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12.5px; color: var(--dim); font-weight: 600; background: var(--bg); }
+tr:last-child td { border-bottom: 0; }
+.diagram { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+.diagram svg { display: block; width: 100%; height: auto; }
+.diagram text { font: 12px -apple-system, "Segoe UI", sans-serif; fill: var(--ink); }
+.diagram .dim { fill: var(--dim); }
+.legendbar { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--dim); margin-top: 8px; }
+.legendbar i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--faint); font-size: 13px; }
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; }
+  nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  main { padding: 20px 16px 60px; }
+  .two { grid-template-columns: 1fr; }
+  .pin { width: 18px; height: 18px; font-size: 10px; border-width: 1.5px; }
+}
+@media print { nav { display: none; } .layout { display: block; } h2 { break-before: page; } }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav aria-label="Contents">
+  <div class="brand">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="6" fill="#2f6fd0"/><path d="M4 8h18M7 8v3M19 8v3M5 12l3-1.5L11 12l3-1.5L17 12l3-1.5" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/><path d="M8 13l-3 9h6zM18 13l-3 9h6z" fill="#fff" opacity=".55"/></svg>
+    OpenRig Studio Help
+  </div>
+  <h4>Getting started</h4>
+  <a href="#install">Install</a>
+  <a href="#window">The main window</a>
+  <a href="#first">Your first rig in 5 minutes</a>
+  <a href="#navigate">Moving around the 3D view</a>
+  <h4>The ten steps</h4>
+  <a href="#venue"><i class="dot" style="background:var(--venue)"></i>Venue &amp; Stage</a>
+  <a href="#rigging"><i class="dot" style="background:var(--rig)"></i>Rig Points &amp; Hoists</a>
+  <a href="#truss"><i class="dot" style="background:var(--truss)"></i>Truss</a>
+  <a href="#lighting"><i class="dot" style="background:var(--light)"></i>Lighting</a>
+  <a href="#audio"><i class="dot" style="background:var(--audio)"></i>Audio / PA</a>
+  <a href="#structural"><i class="dot" style="background:var(--struct)"></i>Structural Check</a>
+  <a href="#patch"><i class="dot" style="background:var(--patch)"></i>Patch &amp; Power</a>
+  <a href="#visualise"><i class="dot" style="background:var(--vis)"></i>Visualise &amp; DMX</a>
+  <a href="#plot"><i class="dot" style="background:var(--plot)"></i>Plot &amp; Paperwork</a>
+  <a href="#export"><i class="dot" style="background:var(--export)"></i>Console Export</a>
+  <h4>Tools</h4>
+  <a href="#led">LED walls</a>
+  <a href="#calc">Rigging Calculator</a>
+  <a href="#views">Render modes</a>
+  <a href="#keys">Keyboard shortcuts</a>
+  <a href="#trouble">Troubleshooting</a>
+</nav>
+
+<main>
+<header class="hero">
+  <h1>OpenRig Studio Help</h1>
+  <p class="lede">Plan truss, hoists, lighting, PA, LED walls and power for a show, check the structure as you go, then export to your console and print a titled drawing set. This guide walks through the app with annotated screenshots.</p>
+  <div class="note safety"><b>Safety.</b> OpenRig Studio is a planning aid. Truss tables, speaker data, LED figures and the power plan are indicative. Before anything is flown or powered, a competent rigger, structural engineer and electrician must check every figure against manufacturers' certified data and local regulations.</div>
+</header>
+
+<section id="install">
+<h2>Install</h2>
+<table>
+  <tr><th style="width:180px">Computer</th><th>File</th><th>First launch</th></tr>
+  <tr><td>Windows 10 / 11</td><td><code>OpenRig Studio-x.y.z-win-x64.exe</code></td><td>Run the installer. If SmartScreen says <i>Windows protected your PC</i>, click <b>More info → Run anyway</b>.</td></tr>
+  <tr><td>Mac with Apple silicon (M1–M4)</td><td><code>…-mac-arm64.dmg</code></td><td>Open the .dmg and drag OpenRig Studio to Applications. The first time, right-click the app and choose <b>Open</b>.</td></tr>
+  <tr><td>Mac with Intel</td><td><code>…-mac-x64.dmg</code></td><td>As above.</td></tr>
+  <tr><td>Linux</td><td><code>…-linux-x86_64.AppImage</code></td><td>Make it executable (<code>chmod +x</code>) and run it.</td></tr>
+</table>
+<p>Not sure which Mac you have? Apple menu → <b>About This Mac</b>. "Chip: Apple M…" means Apple silicon; "Processor: Intel" means Intel.</p>
+<p>On first launch the app measures your computer and picks a render quality to keep the 3D view smooth. You can change it in <b>Settings</b> (gear icon, top right).</p>
+</section>
+
+<section id="window">
+<h2>The main window</h2>
+<p class="sub">Everything happens in one window. Work left to right along the step bar; the panel on the left changes with each step.</p>
+<figure>
+  <div class="shot">
+    <img src="../images/lighting.jpg" alt="OpenRig Studio main window with a rig loaded, a fixture selected and the lighting library open">
+    <span class="pin" style="left:16.3%;top:2%">1</span>
+    <span class="pin" style="left:35.5%;top:2%">2</span>
+    <span class="pin" style="left:66%;top:2%">3</span>
+    <span class="pin" style="left:83%;top:2%">4</span>
+    <span class="pin" style="left:46%;top:6%">5</span>
+    <span class="pin" style="left:10%;top:47%">6</span>
+    <span class="pin" style="left:40%;top:9.8%">7</span>
+    <span class="pin" style="left:57%;top:62%">8</span>
+    <span class="pin" style="left:89%;top:44%">9</span>
+    <span class="pin" style="left:89%;top:91%">10</span>
+    <span class="pin" style="left:94%;top:98.4%">11</span>
+  </div>
+</figure>
+<ol class="legend">
+  <li><i class="n">1</i><div><b>File</b><span>New, open, save, import (MVR, DXF, PDF), undo and redo.</span></div></li>
+  <li><i class="n">2</i><div><b>Layout Assistant &amp; Rigging Calculator</b><span>Build a rig from a few questions, or work out bridles, slings and spans.</span></div></li>
+  <li><i class="n">3</i><div><b>Search</b><span><kbd>⌘/Ctrl K</kbd> finds any command, step, fixture number or object.</span></div></li>
+  <li><i class="n">4</i><div><b>Render mode</b><span>Plan (2D), Shaded, Render (beams, haze) and Realistic (materials, shadows).</span></div></li>
+  <li><i class="n">5</i><div><b>Step bar</b><span>The ten steps in the order a show is built. Each is colour-coded by trade and gets a green dot when done.</span></div></li>
+  <li><i class="n">6</i><div><b>Step panel</b><span>Tools and libraries for the current step. Pick something here, then click in the view to place it.</span></div></li>
+  <li><i class="n">7</i><div><b>View bar</b><span>3D / Top / Front / Side cameras, move &amp; rotate gizmo, labels, beams, heat map, measure, snap.</span></div></li>
+  <li><i class="n">8</i><div><b>3D view</b><span>Click to select, drag the arrows to move. Hoists and loads are labelled live.</span></div></li>
+  <li><i class="n">9</i><div><b>Inspector</b><span>Every property of the selected object. With several selected, edits apply to all.</span></div></li>
+  <li><i class="n">10</i><div><b>Checks</b><span>Live warnings: overloaded hoists, unconnected objects, DMX clashes, power over limit.</span></div></li>
+  <li><i class="n">11</i><div><b>Status bar</b><span>Object count, total flown weight and overall check result.</span></div></li>
+</ol>
+</section>
+
+<section id="first">
+<h2>Your first rig in 5 minutes</h2>
+<div class="two">
+  <figure>
+    <div class="shot"><img src="../images/welcome.jpg" alt="Start screen with Layout Assistant, Blank project, Open, Start from a drawing, Import MVR and Quick rigging maths tiles"></div>
+    <figcaption>The start screen appears when a project is empty.</figcaption>
+  </figure>
+  <ol class="steps">
+    <li>On the start screen, click <b>Layout Assistant</b>.</li>
+    <li>Enter the stage size. All sizes are in millimetres, and you can type maths such as <code>12000-600</code>.</li>
+    <li>Click <b>Next</b> through truss, hoists, lighting and PA. The defaults make a sensible small-arena rig.</li>
+    <li>Click <b>Build</b>. Truss, motors, fixtures and PA appear, with picks balanced and a rig stack on every motor.</li>
+    <li>Open <b>Structural Check</b> to see every truss and hoist load, then <b>Plot &amp; Paperwork</b> to export a PDF.</li>
+  </ol>
+</div>
+<figure>
+  <div class="shot"><img src="../images/assistant.jpg" alt="Layout Assistant, step 1 of 6: stage width, depth and height"></div>
+  <figcaption>Layout Assistant, step 1 of 6. The bar at the top shows your progress.</figcaption>
+</figure>
+<p>Prefer to build by hand? Choose <b>Blank project</b> and follow the step bar from <b>Venue &amp; Stage</b> to <b>Console Export</b>.</p>
+</section>
+
+<section id="navigate">
+<h2>Moving around the 3D view</h2>
+<table>
+  <tr><th style="width:240px">To…</th><th>Mouse / trackpad</th><th>Keys</th></tr>
+  <tr><td>Orbit</td><td>Left-drag on empty space</td><td></td></tr>
+  <tr><td>Pan</td><td>Right-drag, or two-finger drag</td><td></td></tr>
+  <tr><td>Zoom</td><td>Scroll / pinch</td><td></td></tr>
+  <tr><td>Switch camera</td><td>3D / Top / Front / Side in the view bar</td><td><kbd>1</kbd>–<kbd>4</kbd></td></tr>
+  <tr><td>Frame the selection</td><td></td><td><kbd>F</kbd></td></tr>
+  <tr><td>Move / rotate gizmo</td><td>Gizmo buttons in the view bar</td><td><kbd>W</kbd> / <kbd>E</kbd></td></tr>
+  <tr><td>Nudge</td><td></td><td>Arrow keys (one snap step; <kbd>Shift</kbd> ×10), <kbd>Page Up/Down</kbd> for height</td></tr>
+  <tr><td>Select several</td><td><kbd>Shift</kbd>-click</td><td></td></tr>
+  <tr><td>Measure</td><td>Ruler button, then click two points</td><td><kbd>M</kbd></td></tr>
+</table>
+</section>
+
+<section id="venue">
+<h2><span class="chip" style="background:var(--venue)">1</span>Venue &amp; Stage</h2>
+<p class="sub">Name the show, build the stage and set, and add any venue drawing to trace over.</p>
+<figure><div class="shot">
+  <img src="../images/welcome.jpg" alt="Venue & Stage panel with production fields, stage shape tiles, size fields and set design buttons">
+  <span class="pin" style="left:12%;top:24%">1</span>
+  <span class="pin" style="left:19.5%;top:45%">2</span>
+  <span class="pin" style="left:19.5%;top:65%">3</span>
+  <span class="pin" style="left:7%;top:78.6%">4</span>
+  <span class="pin" style="left:19.5%;top:88%">5</span>
+</div></figure>
+<ol class="legend">
+  <li><i class="n">1</i><div><b>Production</b><span>Show, venue, client and designer fill in the title blocks.</span></div></li>
+  <li><i class="n">2</i><div><b>Stage shape</b><span>Rectangle, thrust, catwalk / B-stage, round, with wings or with risers.</span></div></li>
+  <li><i class="n">3</i><div><b>Size, surface, skirt</b><span>The deck count is worked out for you.</span></div></li>
+  <li><i class="n">4</i><div><b>Add stage / Add LED screen</b><span>Creates the deck, or an LED wall upstage.</span></div></li>
+  <li><i class="n">5</i><div><b>Set design</b><span>Risers, ramps, stairs, arches, flats, columns, drapes, masking, gauze or any custom block.</span></div></li>
+</ol>
+<h3>Pictures in the set</h3>
+<p>Use <b>Add picture…</b> in the set design panel, or on a selected object in the Inspector:</p>
+<ul>
+  <li><b>Cut-out</b>: removes a plain background, so a logo or scenic piece stands on its own.</li>
+  <li><b>Painted flat</b>: the picture on a flat at its real proportions.</li>
+  <li><b>Backdrop</b>: a full-width cloth upstage.</li>
+  <li><b>Onto selected</b>: puts the picture on the front, front and back, or all faces of the selected object.</li>
+</ul>
+</section>
+
+<section id="rigging">
+<h2><span class="chip" style="background:var(--rig)">2</span>Rig Points &amp; Hoists</h2>
+<figure><div class="shot"><img src="../images/rigging.jpg" alt="Rig Points & Hoists step with a hoist selected and its rig stack shown in the Inspector"></div></figure>
+<ol class="steps">
+  <li>Choose a <b>chain motor</b>, manual chain block, dead hang or ground-support tower in the left panel.</li>
+  <li>Click in the view to place it. <kbd>Shift</kbd>-click places several.</li>
+  <li>In the Inspector, set the <b>rig stack</b>: roof attachment, motor (closed height, hook-up or climbing), chain out and left in the bag, and truss attachment.</li>
+  <li>For a <b>bridle</b>, add legs and type anchor points to the millimetre. Leg lengths, angles and tensions update as you type.</li>
+</ol>
+<div class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Rig stack from roof steel down to truss">
+  <rect x="20" y="16" width="200" height="12" fill="#8a94a3"/><text x="230" y="27">Roof steel / beam</text>
+  <rect x="104" y="28" width="32" height="20" rx="3" fill="none" stroke="#e07b39" stroke-width="2"/><text x="230" y="44" class="dim">Roof attachment (beam clamp, sling, STAC)</text>
+  <rect x="96" y="52" width="48" height="40" rx="6" fill="#e07b39"/><text x="230" y="76">Motor (closed height)</text>
+  <line x1="120" y1="92" x2="120" y2="150" stroke="#5a636e" stroke-width="3" stroke-dasharray="4 3"/><text x="230" y="124" class="dim">Chain out (chain left in the bag counts as load)</text>
+  <circle cx="120" cy="156" r="6" fill="none" stroke="#e07b39" stroke-width="2"/><text x="230" y="160" class="dim">Truss attachment (spanset, choke, hanger)</text>
+  <rect x="30" y="166" width="180" height="22" fill="none" stroke="#8a94a3" stroke-width="2"/><path d="M30 188 L48 166 L66 188 L84 166 L102 188 L120 166 L138 188 L156 166 L174 188 L192 166 L210 188" stroke="#8a94a3" fill="none"/><text x="230" y="182">Truss top = trim height</text>
+  <text x="540" y="70" class="dim">The app warns when the chain</text><text x="540" y="88" class="dim">is too short or the stack too</text><text x="540" y="106" class="dim">long, and adds hardware and</text><text x="540" y="124" class="dim">chain weight to the load.</text>
+</svg>
+</div>
+</section>
+
+<section id="truss">
+<h2><span class="chip" style="background:var(--truss)">3</span>Truss</h2>
+<figure><div class="shot"><img src="../images/truss.jpg" alt="Truss step with a truss run selected"></div></figure>
+<ol class="steps">
+  <li>Pick a truss type (box, triangle or ladder, in the common makes) and its length.</li>
+  <li>Click to place a horizontal run, or choose an upright for towers.</li>
+  <li>When two truss ends meet at a corner, you'll be asked whether to add a <b>corner cube</b>. Choose yes and it's joined automatically.</li>
+  <li>Drop the truss under hoists. With <b>Auto-hang</b> on, it connects to the hoists above it.</li>
+</ol>
+</section>
+
+<section id="lighting">
+<h2><span class="chip" style="background:var(--light)">4</span>Lighting</h2>
+<figure><div class="shot">
+  <img src="../images/lighting.jpg" alt="Lighting library tabs and fixture list with a fixture selected">
+  <span class="pin" style="left:9.5%;top:21.5%">1</span>
+  <span class="pin" style="left:17%;top:32.5%">2</span>
+  <span class="pin" style="left:15%;top:40%">3</span>
+  <span class="pin" style="left:42.5%;top:39.8%">4</span>
+  <span class="pin" style="left:97%;top:45%">5</span>
+</div></figure>
+<ol class="legend">
+  <li><i class="n">1</i><div><b>Library tabs</b><span>Database (about 130 common fixtures), Generic, RigFrame, GDTF Share and local GDTF files.</span></div></li>
+  <li><i class="n">2</i><div><b>Search</b><span>By maker or model.</span></div></li>
+  <li><i class="n">3</i><div><b>Fixture</b><span>Weight, power and mode count. <i>GDTF</i> means the real file downloads when you're signed in to GDTF Share.</span></div></li>
+  <li><i class="n">4</i><div><b>Placed fixture</b><span>It hooks onto the nearest truss and its weight goes into the structural check.</span></div></li>
+  <li><i class="n">5</i><div><b>Fixture properties</b><span>ID, position, colour, mode, universe / address, clamp weight and power.</span></div></li>
+</ol>
+<div class="note">To use GDTF Share, open the <b>Share</b> tab and sign in with your GDTF Share account. Your login stays on this computer.</div>
+</section>
+
+<section id="audio">
+<h2><span class="chip" style="background:var(--audio)">5</span>Audio / PA</h2>
+<figure><div class="shot"><img src="../images/audio.jpg" alt="Audio step with a line array selected and its flying frame shown in the Inspector"></div></figure>
+<ol class="steps">
+  <li>Choose a speaker from about 150 boxes by L-Acoustics, d&amp;b, Meyer, JBL, Martin Audio, Adamson, NEXO and others.</li>
+  <li>Place a line array, then set the box count, trim and target in the Inspector. <b>Auto-splay</b> aims the boxes at the audience.</li>
+  <li>Pick the <b>flying frame</b>. The card shows box count against the frame's limit, the extension bar if needed, and WLL.</li>
+  <li><b>Balance picks to CoG</b> sets the front and rear motor loads from the array's centre of gravity.</li>
+</ol>
+</section>
+
+<section id="structural">
+<h2><span class="chip" style="background:var(--struct)">6</span>Structural Check</h2>
+<figure><div class="shot">
+  <img src="../images/structural.jpg" alt="Structural Check with the utilisation heat map on, truss bars and hoist load rings">
+  <span class="pin" style="left:1.2%;top:21.5%">1</span>
+  <span class="pin" style="left:20%;top:44%">2</span>
+  <span class="pin" style="left:20%;top:60%">3</span>
+  <span class="pin" style="left:4.5%;top:80%">4</span>
+  <span class="pin" style="left:54%;top:41%">5</span>
+</div></figure>
+<ol class="legend">
+  <li><i class="n">1</i><div><b>Heat map</b><span>Colours every truss by utilisation in 3D.</span></div></li>
+  <li><i class="n">2</i><div><b>Design settings</b><span>Dynamic factor, deflection limit, extra safety and cable allowance per fixture.</span></div></li>
+  <li><i class="n">3</i><div><b>Truss utilisation</b><span>The worst of bending, shear and deflection. Click a truss for the moment diagram.</span></div></li>
+  <li><i class="n">4</i><div><b>Hoist rings</b><span>Load on the hook against the motor WLL.</span></div></li>
+  <li><i class="n">5</i><div><b>Live labels</b><span>Percentages and loads update as you move things.</span></div></li>
+</ol>
+<div class="legendbar"><span><i style="background:#4fae6a"></i>Under 60 %</span><span><i style="background:#c9c34a"></i>60–85 %</span><span><i style="background:#e0a030"></i>85–100 %</span><span><i style="background:#d64545"></i>Over the limit</span></div>
+</section>
+
+<section id="patch">
+<h2><span class="chip" style="background:var(--patch)">7</span>Patch &amp; Power</h2>
+<p class="sub">Three tabs: <b>DMX patch</b>, <b>Power plan</b> and <b>LED walls</b>.</p>
+<figure><div class="shot"><img src="../images/patch.jpg" alt="DMX patch table"></div><figcaption>DMX patch. Auto-patch fills universes in order without splitting a fixture across two.</figcaption></figure>
+<figure><div class="shot">
+  <img src="../images/power.jpg" alt="Power plan with supply settings, a distro circuit table and phase loading">
+  <span class="pin" style="left:13%;top:30%">1</span>
+  <span class="pin" style="left:19.5%;top:60%">2</span>
+  <span class="pin" style="left:33%;top:12%">3</span>
+  <span class="pin" style="left:44%;top:15%">4</span>
+  <span class="pin" style="left:19.5%;top:91%">5</span>
+</div></figure>
+<ol class="legend">
+  <li><i class="n">1</i><div><b>Supply</b><span>House circuits, 3-phase distro, or both. Voltage, breaker, load factor, power factor.</span></div></li>
+  <li><i class="n">2</i><div><b>Distro</b><span>Supply size and outgoing ways. Another distro is added when one fills up.</span></div></li>
+  <li><i class="n">3</i><div><b>Circuits</b><span>Packed by truss position (or fixture type) up to breaker × load factor.</span></div></li>
+  <li><i class="n">4</i><div><b>Phase &amp; use</b><span>Each circuit's phase and how full it is.</span></div></li>
+  <li><i class="n">5</i><div><b>Phase balance</b><span>Amps on L1, L2 and L3 against the supply.</span></div></li>
+</ol>
+</section>
+
+<section id="visualise">
+<h2><span class="chip" style="background:var(--vis)">8</span>Visualise &amp; DMX</h2>
+<figure><div class="shot"><img src="../images/realistic.jpg" alt="Visualise step in Realistic mode with haze and house light sliders"></div></figure>
+<ol class="steps">
+  <li>Tick <b>Art-Net</b> and/or <b>sACN</b> and click <b>Go live</b>. Fixtures respond by their patch.</li>
+  <li>A console on the same computer: send Art-Net to <code>127.0.0.1</code> or turn on sACN. A console on the network: send to this computer's IP.</li>
+  <li>No console? Select fixtures and use the built-in faders.</li>
+  <li>Select an LED screen to show an image, video, camera, NDI/Syphon (through a virtual camera) or a window on it.</li>
+</ol>
+</section>
+
+<section id="plot">
+<h2><span class="chip" style="background:var(--plot)">9</span>Plot &amp; Paperwork</h2>
+<figure><div class="shot"><img src="../images/plot.jpg" alt="Lighting plot preview with truss labels, hoists and fixture numbers"></div></figure>
+<ol class="steps">
+  <li>Fill in the <b>title block</b>, upload your logo, and save it as a template for next time.</li>
+  <li>Preview the lighting plot, rigging plot, audio plan, elevations and paperwork using the tabs above the drawing.</li>
+  <li>Click <b>Export PDF set…</b>, tick the pages you need and pick A3 or A4.</li>
+</ol>
+<figure><div class="shot"><img src="../images/pdf-export.jpg" alt="Export PDF set dialog with drawings, 3D views and paperwork checklists"></div><figcaption>LED build, data cabling and power cabling pages appear once a screen has LED panel data.</figcaption></figure>
+</section>
+
+<section id="export">
+<h2><span class="chip" style="background:var(--export)">10</span>Console Export</h2>
+<table>
+  <tr><th style="width:240px">Target</th><th>File</th><th>How to bring it in</th></tr>
+  <tr><td>grandMA3</td><td>.mvr</td><td>Menu › Patch › Import › MVR</td></tr>
+  <tr><td>grandMA2 / MA 3D</td><td>.xml</td><td>Import into the show file</td></tr>
+  <tr><td>ETC Eos (Augment3d)</td><td>.mvr</td><td>File › Import › MVR</td></tr>
+  <tr><td>ChamSys MagicQ</td><td>.mvr</td><td>Setup › Import › MVR</td></tr>
+  <tr><td>Any MVR app (Capture, Depence, Vectorworks…)</td><td>.mvr</td><td>Import MVR</td></tr>
+  <tr><td>Vectorworks / Lightwright</td><td>.txt</td><td>Data exchange</td></tr>
+  <tr><td>Spreadsheet</td><td>.csv</td><td>Positions and patch</td></tr>
+  <tr><td>CAD &amp; audio prediction</td><td>.dxf, array sheet .csv / .json</td><td>Vectorworks, AutoCAD, SketchUp, Soundvision, ArrayCalc, MAPP 3D, EASE Focus</td></tr>
+</table>
+</section>
+
+<section id="led">
+<h2>LED walls</h2>
+<p class="sub">Select a screen and click <b>LED setup…</b> in the Inspector, or use <b>Patch &amp; Power → LED walls</b>.</p>
+<figure><div class="shot">
+  <img src="../images/led-setup.jpg" alt="LED setup window with settings, summary, a panel grid with drawn data runs and a run list">
+  <span class="pin" style="left:22%;top:18%">1</span>
+  <span class="pin" style="left:22%;top:39%">2</span>
+  <span class="pin" style="left:22%;top:60%">3</span>
+  <span class="pin" style="left:35.6%;top:14%">4</span>
+  <span class="pin" style="left:70.6%;top:14%">5</span>
+  <span class="pin" style="left:75%;top:50%">6</span>
+  <span class="pin" style="left:70%;top:88%">7</span>
+</div></figure>
+<ol class="legend">
+  <li><i class="n">1</i><div><b>Panel &amp; processor</b><span>About 50 panels and the main processor families.</span></div></li>
+  <li><i class="n">2</i><div><b>Bit depth, frame rate, mount, rigging</b><span>These set how many panels fit on a data run.</span></div></li>
+  <li><i class="n">3</i><div><b>Summary</b><span>Resolution, ports, kW, amps per phase, weight and hanging points.</span></div></li>
+  <li><i class="n">4</i><div><b>Data / Power / Panels</b><span>Choose what you're drawing. In Panels mode, click to remove or restore cells.</span></div></li>
+  <li><i class="n">5</i><div><b>Fill</b><span>Auto-fill by columns, from the top, or by rows. Clear starts again.</span></div></li>
+  <li><i class="n">6</i><div><b>Panel grid</b><span>Drag across panels to lay a cable. Start on a run's last panel to extend it, and drag back to undo a link.</span></div></li>
+  <li><i class="n">7</i><div><b>Runs</b><span>Name, count against the limit, and a fill bar that turns red when over.</span></div></li>
+</ol>
+<h3>How the limits are worked out</h3>
+<div class="diagram">
+<svg viewBox="0 0 760 150" role="img" aria-label="Data and power run limits">
+  <rect x="10" y="12" width="360" height="126" rx="8" fill="none" stroke="#3aa0c8"/>
+  <text x="26" y="38" style="font-weight:700">Data run</text>
+  <text x="26" y="62" class="dim">Port pixels × bit-depth factor × 60 ÷ frame rate</text>
+  <text x="26" y="84" class="dim">÷ pixels per panel</text>
+  <text x="26" y="106" class="dim">capped by the receiver card limit</text>
+  <text x="26" y="128" class="dim">e.g. 10-bit halves a NovaStar port</text>
+  <rect x="390" y="12" width="360" height="126" rx="8" fill="none" stroke="#e0b030"/>
+  <text x="406" y="38" style="font-weight:700">Power run</text>
+  <text x="406" y="62" class="dim">Breaker × load factor × volts × PF</text>
+  <text x="406" y="84" class="dim">÷ panel max watts</text>
+  <text x="406" y="106" class="dim">capped by the maker's link-through limit</text>
+  <text x="406" y="128" class="dim">at 230 V or 120 V</text>
+</svg>
+</div>
+</section>
+
+<section id="calc">
+<h2>Rigging Calculator</h2>
+<figure><div class="shot"><img src="../images/rig-calc.jpg" alt="Rigging Calculator showing a two-leg bridle with leg lengths, angles and tensions"></div></figure>
+<table>
+  <tr><th style="width:200px">Tab</th><th>What it works out</th></tr>
+  <tr><td>Bridle (2-leg)</td><td>Leg lengths from an apex, or the apex from leg lengths. Angles, tensions and the forces on each beam.</td></tr>
+  <tr><td>Slings &amp; hitches</td><td>Working load for straight, choke, basket and multi-leg hitches (EN 1492 / 13414 / 818 mode factors).</td></tr>
+  <tr><td>Truss span</td><td>Allowable UDL and point loads for simple, continuous and cantilever spans.</td></tr>
+  <tr><td>Steel make-up</td><td>Steel and shackle combinations from stock lengths to reach a leg length.</td></tr>
+</table>
+</section>
+
+<section id="views">
+<h2>Render modes</h2>
+<div class="two">
+  <figure><div class="shot"><img src="../images/render.jpg" alt="Render mode with beams and haze"></div><figcaption><b>Render</b>: beams, haze and gobos. Good for checking focus and coverage.</figcaption></figure>
+  <figure><div class="shot"><img src="../images/realistic.jpg" alt="Realistic mode with materials and soft house light"></div><figcaption><b>Realistic</b>: materials, soft house light and shadows. Use the <b>Haze</b> and <b>House</b> sliders.</figcaption></figure>
+</div>
+<p><b>Plan</b> is a flat 2D top view for drawing, and <b>Shaded</b> is the fast everyday view. If the view stutters, lower <b>Quality</b> in Settings or leave <i>Optimise automatically</i> on.</p>
+</section>
+
+<section id="keys">
+<h2>Keyboard shortcuts</h2>
+<figure><div class="shot"><img src="../images/palette.jpg" alt="Command palette open over the window"></div><figcaption>Press <kbd>⌘/Ctrl K</kbd> to find any command. Press <kbd>?</kbd> for the full shortcut list.</figcaption></figure>
+<table>
+  <tr><th>Keys</th><th>Action</th><th>Keys</th><th>Action</th></tr>
+  <tr><td><kbd>⌘/Ctrl K</kbd></td><td>Command palette</td><td><kbd>F1</kbd></td><td>This help</td></tr>
+  <tr><td><kbd>⌘/Ctrl S</kbd></td><td>Save</td><td><kbd>⌘/Ctrl Z</kbd></td><td>Undo (<kbd>Shift</kbd> to redo)</td></tr>
+  <tr><td><kbd>⌘/Ctrl D</kbd></td><td>Duplicate</td><td><kbd>Delete</kbd></td><td>Delete selection</td></tr>
+  <tr><td><kbd>W</kbd> / <kbd>E</kbd></td><td>Move / rotate</td><td><kbd>1</kbd>–<kbd>4</kbd></td><td>3D / Top / Front / Side</td></tr>
+  <tr><td><kbd>F</kbd></td><td>Frame selection</td><td><kbd>M</kbd></td><td>Measure</td></tr>
+  <tr><td>Arrows</td><td>Nudge (<kbd>Shift</kbd> ×10)</td><td><kbd>Page Up/Down</kbd></td><td>Trim up / down</td></tr>
+  <tr><td><kbd>Esc</kbd></td><td>Stop placing or measuring</td><td><kbd>?</kbd></td><td>Shortcut list</td></tr>
+  <tr><td><kbd>L</kbd></td><td>Labels on / off</td><td><kbd>H</kbd></td><td>Heat map on / off</td></tr>
+  <tr><td><kbd>⌘/Ctrl O</kbd></td><td>Open</td><td><kbd>⌘/Ctrl A</kbd></td><td>Select all</td></tr>
+</table>
+<p>Number fields accept arithmetic: <code>12.2/2</code>, <code>6000+290/2</code>.</p>
+</section>
+
+<section id="trouble">
+<h2>Troubleshooting</h2>
+<table>
+  <tr><th style="width:280px">Problem</th><th>What to do</th></tr>
+  <tr><td>"App is damaged" or "can't be opened" on Mac</td><td>Right-click the app → <b>Open</b>. If that doesn't work: System Settings → Privacy &amp; Security → <b>Open Anyway</b>.</td></tr>
+  <tr><td>Windows SmartScreen blocks the installer</td><td>Click <b>More info → Run anyway</b>. The installer isn't code-signed yet.</td></tr>
+  <tr><td>The 3D view is slow</td><td>Settings → Quality → <b>Medium</b> or <b>Low</b>, or switch from Realistic to Shaded.</td></tr>
+  <tr><td>A fixture doesn't hang on the truss</td><td>Turn on <b>Auto-hang</b> and drop it within reach of the truss, or set its height to the truss's trim.</td></tr>
+  <tr><td>"Not connected" warning</td><td>Something in the air has nothing above it. Add a hoist or move it onto a truss. The warning names the object.</td></tr>
+  <tr><td>Console sees no fixtures over Art-Net</td><td>Check the patch, the universe numbering (Art-Net universe 0 = 1) and that both are on the same network or on 127.0.0.1.</td></tr>
+  <tr><td>Lost work after a crash</td><td>Autosave keeps the last 10 backups and offers the newest when you reopen. Settings → <b>Open autosave folder</b>.</td></tr>
+</table>
+</section>
+
+<footer>OpenRig Studio is free and open source under the MIT licence. No accounts or licence codes.</footer>
+</main>
+</div>
+</body>
+</html>

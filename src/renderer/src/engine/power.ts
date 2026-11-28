@@ -1,0 +1,218 @@
+import { findSpeaker } from '../library/builtin'
+// Power planning: collects loads (fixtures, LED walls, anything with a power figure), packs them into
+// circuits grouped by position, then onto house circuits and/or 3-phase distros, balancing phases and
+// adding distros as each one fills. Figures are planning estimates, not an electrical design.
+import type { BoxObj, Project, SceneObj } from '../lib/types'
+import { ledBuild } from './led'
+
+export type Phase = 'L1' | 'L2' | 'L3'
+export interface HouseCircuit { name: string; amps: number; phase: Phase }
+export interface PowerSettings {
+  houseOn: boolean
+  distroOn: boolean
+  voltage: number // phase-to-neutral, V (230 / 120)
+  pf: number // power factor
+  derate: number // continuous-load factor, e.g. 0.8
+  ledBasis: 'max' | 'avg'
+  circuitA: number // outgoing circuit breaker, A
+  distroA: number // per phase, A (e.g. 63 / 125)
+  distroWays: number // outgoing circuits per distro
+  distroName: string
+  house: HouseCircuit[]
+  groupBy: 'position' | 'type' | 'none'
+}
+export const defaultPower = (): PowerSettings => ({
+  houseOn: false,
+  distroOn: true,
+  voltage: 230,
+  pf: 0.95,
+  derate: 0.8,
+  ledBasis: 'max',
+  circuitA: 16,
+  distroA: 63,
+  distroWays: 18,
+  distroName: 'Distro',
+  house: [
+    { name: 'House 1', amps: 16, phase: 'L1' },
+    { name: 'House 2', amps: 16, phase: 'L2' },
+    { name: 'House 3', amps: 16, phase: 'L3' }
+  ],
+  groupBy: 'position'
+})
+
+export interface Load { id: string; name: string; group: string; watts: number; amps: number; part?: string }
+export interface Circuit { id: string; name: string; phase: Phase; breakerA: number; amps: number; watts: number; loads: Load[] }
+export interface Distro { name: string; phaseA: Record<Phase, number>; capA: number; ways: number; circuits: Circuit[] }
+export interface HouseUse extends HouseCircuit { used: number; loads: Load[] }
+export interface PowerPlan {
+  settings: PowerSettings
+  loads: Load[]
+  house: HouseUse[]
+  distros: Distro[]
+  unassigned: Load[]
+  unknown: { id: string; name: string }[]
+  totals: { watts: number; amps: number; phaseA: Record<Phase, number> }
+  warnings: string[]
+}
+
+/** Watts for one object, or null if not known. */
+export function objectWatts(p: Project, o: SceneObj, basis: 'max' | 'avg' = 'max'): number | null {
+  if (o.kind === 'box' && o.role === 'screen' && o.led) {
+    const lw = ledWall(o)
+    return lw ? (basis === 'avg' ? lw.avgW : lw.maxW) : null
+  }
+  if (o.powerW != null && o.powerW > 0) return o.powerW
+  if (o.kind === 'fixture') {
+    const w = p.fixtureTypes[o.typeId]?.powerW
+    return w && w > 0 ? w : null
+  }
+  if (o.kind === 'speaker') {
+    const t = findSpeaker(o.typeId)
+    return t.active && t.powerW ? t.powerW * o.count : null
+  }
+  return null
+}
+
+export function ledWall(o: BoxObj) {
+  const b = ledBuild(o)
+  return b ? { ...b, kg: b.panelKg } : null
+}
+
+function collect(p: Project, s: PowerSettings) {
+  const loads: Load[] = []
+  const unknown: { id: string; name: string }[] = []
+  const amps = (w: number) => w / (s.voltage * s.pf)
+  const circuitW = s.circuitA * s.derate * s.voltage * s.pf
+  for (const o of p.objects) {
+    if (o.kind === 'box' && o.role === 'screen' && o.led) {
+      // LED walls are fed in power runs (drawn in LED setup, or worked out from the link-through limit)
+      const b = ledBuild(o, { voltage: s.voltage, circuitA: s.circuitA, derate: s.derate, pf: s.pf })!
+      const per = s.ledBasis === 'avg' ? b.avgPer : b.maxPer
+      for (const r of b.powerRuns) {
+        if (!r.count) continue
+        const w = r.count * per
+        loads.push({ id: o.id, name: `${o.name} ${r.run.name}`, group: o.name, watts: w, amps: amps(w), part: `${r.count} × ${b.panel.name}` })
+      }
+      void circuitW
+      continue
+    }
+    if (o.kind === 'focus' || o.kind === 'truss') continue
+    const w = objectWatts(p, o, s.ledBasis)
+    if (w == null) {
+      if (o.kind === 'fixture') unknown.push({ id: o.id, name: `${o.fid} ${o.name}` })
+      continue
+    }
+    const group =
+      s.groupBy === 'none' ? 'All' :
+      s.groupBy === 'type' ? (o.kind === 'fixture' ? p.fixtureTypes[o.typeId]?.shortName || p.fixtureTypes[o.typeId]?.name || 'Fixtures' : o.kind) :
+      o.kind === 'fixture' ? o.position || 'Unassigned position' : o.kind === 'speaker' ? 'Audio' : o.layer
+    loads.push({ id: o.id, name: o.kind === 'fixture' ? `${o.fid} ${o.name}` : o.name, group, watts: w, amps: amps(w) })
+  }
+  return { loads, unknown }
+}
+
+/** Pack loads into circuits of `capA` amps, keeping each group together. */
+function packCircuits(loads: Load[], capA: number) {
+  const groups = new Map<string, Load[]>()
+  for (const l of loads) groups.set(l.group, [...(groups.get(l.group) ?? []), l])
+  const out: { group: string; loads: Load[]; amps: number; watts: number }[] = []
+  for (const [group, ls] of groups) {
+    let cur: (typeof out)[number] | null = null
+    for (const l of ls) {
+      if (!cur || cur.amps + l.amps > capA + 1e-9) {
+        cur = { group, loads: [], amps: 0, watts: 0 }
+        out.push(cur)
+      }
+      cur.loads.push(l)
+      cur.amps += l.amps
+      cur.watts += l.watts
+    }
+  }
+  return out
+}
+
+export function planPower(p: Project): PowerPlan {
+  const s = { ...defaultPower(), ...(p.power ?? {}) }
+  const { loads, unknown } = collect(p, s)
+  const warnings: string[] = []
+  const totalW = loads.reduce((a, l) => a + l.watts, 0)
+  const capCircuit = s.circuitA * s.derate
+  for (const l of loads) if (l.amps > capCircuit) warnings.push(`${l.name} draws ${l.amps.toFixed(1)} A – more than one ${s.circuitA} A circuit allows (${capCircuit.toFixed(1)} A continuous).`)
+  const blocks = packCircuits(loads, capCircuit)
+  const house: HouseUse[] = s.house.map((h) => ({ ...h, used: 0, loads: [] }))
+  const distros: Distro[] = []
+  const unassigned: Load[] = []
+
+  let rest = blocks
+  if (s.houseOn && house.length) {
+    // house circuits first: largest blocks into the circuit with most room that still fits
+    const left: typeof blocks = []
+    for (const b of [...blocks].sort((x, y) => y.amps - x.amps)) {
+      const fit = house.filter((h) => h.used + b.amps <= h.amps * s.derate + 1e-9).sort((x, y) => x.amps * s.derate - x.used - (y.amps * s.derate - y.used))[0]
+      if (fit) {
+        fit.used += b.amps
+        fit.loads.push(...b.loads)
+      } else left.push(b)
+    }
+    rest = left
+  }
+  if (s.distroOn) {
+    const capA = s.distroA * s.derate
+    let n = 0
+    const newDistro = (): Distro => {
+      n++
+      const d: Distro = { name: n === 1 ? s.distroName : `${s.distroName} ${n}`, phaseA: { L1: 0, L2: 0, L3: 0 }, capA, ways: s.distroWays, circuits: [] }
+      distros.push(d)
+      return d
+    }
+    let d = rest.length ? newDistro() : null
+    // largest circuits first gives the best phase balance; circuits are renumbered per distro below
+    for (const b of [...rest].sort((x, y) => y.amps - x.amps)) {
+      if (!d) break
+      const pick = (dd: Distro) => (['L1', 'L2', 'L3'] as Phase[]).filter((ph) => dd.phaseA[ph] + b.amps <= dd.capA + 1e-9).sort((x, y) => dd.phaseA[x] - dd.phaseA[y])[0]
+      let ph = d.circuits.length < d.ways ? pick(d) : undefined
+      if (!ph) {
+        d = newDistro()
+        ph = pick(d)
+      }
+      if (!ph) {
+        unassigned.push(...b.loads)
+        continue
+      }
+      d.phaseA[ph] += b.amps
+      const no = d.circuits.length + 1
+      d.circuits.push({ id: `${d.name}/${no}`, name: `${d.name} · ${no} (${ph}) ${b.group}`, phase: ph, breakerA: s.circuitA, amps: b.amps, watts: b.watts, loads: b.loads })
+    }
+    // number circuits in position order (keeps a truss's circuits together on the paperwork)
+    for (const dd of distros) {
+      dd.circuits.sort((x, y) => rest.findIndex((b) => b.loads[0] === x.loads[0]) - rest.findIndex((b) => b.loads[0] === y.loads[0]))
+      dd.circuits.forEach((c, i) => {
+        c.id = `${dd.name}/${i + 1}`
+        c.name = `${dd.name} · ${i + 1} (${c.phase}) ${c.loads[0]?.group ?? ''}`
+      })
+    }
+  } else unassigned.push(...rest.flatMap((b) => b.loads))
+
+  if (unassigned.length) {
+    const need = packCircuits(unassigned, capCircuit).length
+    warnings.push(`${unassigned.length} load${unassigned.length > 1 ? 's' : ''} not powered – needs about ${need} more ${s.circuitA} A circuit${need > 1 ? 's' : ''}${s.distroOn ? '' : '. Turn on the 3-phase distro or add house circuits.'}`)
+  }
+  if (unknown.length) warnings.push(`${unknown.length} fixture${unknown.length > 1 ? 's have' : ' has'} no power figure – enter it in the fixture's properties.`)
+  for (const dd of distros) {
+    const v = Object.values(dd.phaseA)
+    const max = Math.max(...v), min = Math.min(...v)
+    if (max > 0 && (max - min) / max > 0.25 && dd.circuits.length >= 3) warnings.push(`${dd.name}: phases are unbalanced (${v.map((a) => a.toFixed(1)).join(' / ')} A).`)
+  }
+  const phaseA: Record<Phase, number> = { L1: 0, L2: 0, L3: 0 }
+  distros.forEach((dd) => (['L1', 'L2', 'L3'] as Phase[]).forEach((ph) => (phaseA[ph] += dd.phaseA[ph])))
+  house.forEach((h) => (phaseA[h.phase] += h.used))
+  return { settings: s, loads, house, distros, unassigned, unknown, totals: { watts: totalW, amps: totalW / (s.voltage * s.pf), phaseA }, warnings }
+}
+
+/** Circuit name for each object id (first circuit it appears on). */
+export function circuitNames(plan: PowerPlan): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const d of plan.distros) d.circuits.forEach((c, i) => c.loads.forEach((l) => (out[l.id] ??= `${d.name}/${i + 1}`)))
+  for (const h of plan.house) h.loads.forEach((l) => (out[l.id] ??= h.name))
+  return out
+}

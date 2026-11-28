@@ -1,0 +1,331 @@
+import { SetPieceMesh } from './setMeshes'
+import { useStore } from '../lib/store'
+import { useMemo } from 'react'
+import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import type { BoxObj, FixtureObj, FixtureType, FocusObj, HoistObj, SpeakerArrayObj, SpeakerType, TrussObj, Vec3 } from '../lib/types'
+import { findHoist, findTruss } from '../library/builtin'
+import { arrayGeometry } from '../engine/analysis'
+import type { TierSettings } from '../engine/perf'
+import { rad } from '../engine/rigmath'
+import type { LiveLook } from '../lib/dmx'
+import { ScreenFace } from './media'
+
+const D2R = Math.PI / 180
+const SEL = '#f0a020'
+
+// ---------- shared materials ----------
+const mats = {
+  alu: new THREE.MeshStandardMaterial({ color: '#c9cdd2', metalness: 0.75, roughness: 0.35 }),
+  black: new THREE.MeshStandardMaterial({ color: '#1d1f23', metalness: 0.3, roughness: 0.6 }),
+  dark: new THREE.MeshStandardMaterial({ color: '#2b2e33', metalness: 0.2, roughness: 0.7 }),
+  chain: new THREE.MeshStandardMaterial({ color: '#8d8f93', metalness: 0.8, roughness: 0.4 }),
+  hoist: new THREE.MeshStandardMaterial({ color: '#2a2c30', metalness: 0.4, roughness: 0.5 }),
+  sel: new THREE.MeshStandardMaterial({ color: SEL, emissive: SEL, emissiveIntensity: 0.35 }),
+  lens: new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 1 })
+}
+
+function cyl(a: THREE.Vector3, b: THREE.Vector3, r: number, seg: number) {
+  const len = a.distanceTo(b)
+  const g = new THREE.CylinderGeometry(r, r, len, seg, 1, true)
+  g.translate(0, len / 2, 0)
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize())
+  g.applyQuaternion(q)
+  g.translate(a.x, a.y, a.z)
+  return g
+}
+
+const trussCache = new Map<string, THREE.BufferGeometry>()
+export function trussGeometry(typeId: string, L: number, detail: TierSettings['trussDetail'], seg: number) {
+  const key = `${typeId}|${L.toFixed(3)}|${detail}|${seg}`
+  const hit = trussCache.get(key)
+  if (hit) return hit
+  const t = findTruss(typeId)
+  const s = t.chordSpacing / 2
+  let g: THREE.BufferGeometry
+  if (detail === 'box') {
+    g = new THREE.BoxGeometry(L, t.depth, t.depth)
+    g.translate(L / 2, 0, 0)
+  } else {
+    const parts: THREE.BufferGeometry[] = []
+    const chords: [number, number][] =
+      t.shape === 'tri' ? [[-s, -s * 0.577], [s, -s * 0.577], [0, s * 1.155]] : t.shape === 'ladder' ? [[0, -s], [0, s]] : [[-s, -s], [s, -s], [s, s], [-s, s]]
+    for (const [y, z] of chords) parts.push(cyl(new THREE.Vector3(0, y, z), new THREE.Vector3(L, y, z), t.chordD / 2, seg))
+    if (detail === 'full') {
+      const bay = Math.max(t.chordSpacing, 0.25)
+      const n = Math.max(1, Math.round(L / bay))
+      const step = L / n
+      for (let f = 0; f < chords.length; f++) {
+        const [y1, z1] = chords[f]
+        const [y2, z2] = chords[(f + 1) % chords.length]
+        if (t.shape === 'ladder' && f === 1) break
+        for (let i = 0; i < n; i++) {
+          const x0 = i * step, x1 = (i + 1) * step
+          const flip = (i + f) % 2 === 0
+          parts.push(cyl(new THREE.Vector3(x0, flip ? y1 : y2, flip ? z1 : z2), new THREE.Vector3(x1, flip ? y2 : y1, flip ? z2 : z1), t.braceD / 2, Math.max(4, seg - 4)))
+        }
+      }
+    }
+    g = mergeGeometries(parts.map((p) => p.toNonIndexed()))!
+    parts.forEach((p) => p.dispose())
+  }
+  trussCache.set(key, g)
+  return g
+}
+
+export function eulerOf(o: { rot: Vec3 }) {
+  return new THREE.Euler(o.rot.x * D2R, o.rot.y * D2R, o.rot.z * D2R, 'XYZ')
+}
+
+// ---------- truss ----------
+const cubeCache = new Map<string, THREE.BufferGeometry>()
+/** Corner cube / junction block: chords on all 12 edges plus solid corner plates. */
+export function cubeGeometry(typeId: string, seg: number) {
+  const key = `${typeId}|${seg}`
+  const hit = cubeCache.get(key)
+  if (hit) return hit
+  const t = findTruss(typeId)
+  const h = t.chordSpacing / 2
+  const L = t.depth
+  const parts: THREE.BufferGeometry[] = []
+  const xs = [L / 2 - h, L / 2 + h]
+  const c = [-h, h]
+  for (const y of c) for (const z of c) parts.push(cyl(new THREE.Vector3(xs[0], y, z), new THREE.Vector3(xs[1], y, z), t.chordD / 2, seg))
+  for (const x of xs) for (const z of c) parts.push(cyl(new THREE.Vector3(x, -h, z), new THREE.Vector3(x, h, z), t.chordD / 2, seg))
+  for (const x of xs) for (const y of c) parts.push(cyl(new THREE.Vector3(x, y, -h), new THREE.Vector3(x, y, h), t.chordD / 2, seg))
+  for (const x of xs) for (const y of c) for (const z of c) {
+    const b = new THREE.BoxGeometry(t.chordD * 1.3, t.chordD * 1.3, t.chordD * 1.3)
+    b.translate(x, y, z)
+    parts.push(b)
+  }
+  const g = mergeGeometries(parts.map((p) => p.toNonIndexed()))!
+  parts.forEach((p) => p.dispose())
+  cubeCache.set(key, g)
+  return g
+}
+
+export function TrussMesh({ o, selected, tier }: { o: TrussObj; selected: boolean; tier: TierSettings }) {
+  const geo = useMemo(
+    () => (o.piece === 'cube' ? cubeGeometry(o.typeId, tier.segments) : trussGeometry(o.typeId, o.length, tier.trussDetail, tier.segments)),
+    [o.piece, o.typeId, o.length, tier.trussDetail, tier.segments]
+  )
+  return <mesh geometry={geo} material={selected ? mats.sel : mats.alu} castShadow receiveShadow />
+}
+
+// ---------- hoist ----------
+export function HoistMesh({ o, selected }: { o: HoistObj; selected: boolean }) {
+  const ht = findHoist(o.typeId)
+  if (o.suspension === 'ground') {
+    const h = Math.max(0.5, o.pos.z)
+    return (
+      <group>
+        <mesh position={[0, 0, -h / 2]} material={selected ? mats.sel : mats.alu}>
+          <boxGeometry args={[0.39, 0.39, h]} />
+        </mesh>
+        <mesh position={[0, 0, -h + 0.01]} material={mats.black}>
+          <boxGeometry args={[1.2, 1.2, 0.02]} />
+        </mesh>
+        <mesh position={[0, 0, 0.15]} material={mats.dark}>
+          <boxGeometry args={[0.5, 0.5, 0.3]} />
+        </mesh>
+      </group>
+    )
+  }
+  const top = (o.hookHeight ?? o.pos.z + 2) - o.pos.z
+  const isDead = ht.id === 'deadhang'
+  return (
+    <group>
+      <mesh position={[0, 0, top / 2]} rotation={[Math.PI / 2, 0, 0]} material={mats.chain}>
+        <cylinderGeometry args={[0.012, 0.012, Math.max(0.01, top), 6]} />
+      </mesh>
+      {!isDead && (
+        <mesh position={[0, 0, Math.min(top, 0.9) - 0.25]} material={selected ? mats.sel : mats.hoist} castShadow>
+          <boxGeometry args={[0.28, 0.32, 0.42]} />
+        </mesh>
+      )}
+      <mesh position={[0, 0, 0.03]} material={selected ? mats.sel : mats.chain}>
+        <torusGeometry args={[0.03, 0.008, 6, 12]} />
+      </mesh>
+    </group>
+  )
+}
+
+export function BridleLines({ o }: { o: HoistObj }) {
+  const geo = useMemo(() => {
+    if (o.suspension !== 'bridle2' || !o.legs.length) return null
+    const apex = new THREE.Vector3(o.pos.x, o.pos.y, o.apexZ ?? o.hookHeight ?? o.pos.z + 1)
+    const pts: THREE.Vector3[] = []
+    o.legs.forEach((l) => pts.push(apex, new THREE.Vector3(l.anchor.x, l.anchor.y, l.anchor.z)))
+    pts.push(apex, new THREE.Vector3(o.pos.x, o.pos.y, o.hookHeight ?? apex.z))
+    return new THREE.BufferGeometry().setFromPoints(pts)
+  }, [o])
+  if (!geo) return null
+  return (
+    <lineSegments geometry={geo}>
+      <lineBasicMaterial color="#d9a441" />
+    </lineSegments>
+  )
+}
+
+// ---------- fixture ----------
+export function aimFromFocus(f: FixtureObj, target: Vec3) {
+  const m = new THREE.Matrix4().makeRotationFromEuler(eulerOf(f)).invert()
+  const d = new THREE.Vector3(target.x - f.pos.x, target.y - f.pos.y, target.z - f.pos.z).applyMatrix4(m).normalize()
+  const tilt = Math.acos(Math.max(-1, Math.min(1, -d.z))) / D2R
+  const pan = Math.atan2(-d.x, d.y) / D2R
+  return { pan, tilt }
+}
+
+export function FixtureMesh({ o: base, ft, selected, tier, beams, realLight, focus, look }: {
+  o: FixtureObj; ft?: FixtureType; selected: boolean; tier: TierSettings; beams: boolean; realLight: boolean; focus?: FocusObj; look?: LiveLook | null
+}) {
+  const o = look ? { ...base, intensity: look.intensity, beamColor: look.color, pan: look.pan, tilt: look.tilt, zoom: look.zoom ?? base.zoom } : base
+  const w = ft?.dims.w ?? 0.35, d = ft?.dims.d ?? 0.3, h = ft?.dims.h ?? 0.45
+  const cls = ft?.cls ?? 'other'
+  const body = selected ? mats.sel : mats.black
+  let { pan, tilt } = o
+  if (focus && !look) ({ pan, tilt } = aimFromFocus(o, focus.pos))
+  const moving = cls === 'moving'
+  const baseH = moving ? h * 0.22 : 0.02
+  const headR = moving ? Math.min(w, d) * 0.38 : Math.min(w, d) * 0.45
+  const headZ = moving ? -h + headR * 1.05 : -h * 0.55
+  // beam geometry
+  const throwLen = Math.min(25, Math.max(2, o.pos.z * 1.6 + 1))
+  const radius = Math.tan((Math.max(1, o.zoom) / 2) * D2R) * throwLen
+  const color = new THREE.Color(o.beamColor)
+  return (
+    <group>
+      {/* clamp / base */}
+      {moving ? (
+        <mesh position={[0, 0, -baseH / 2]} material={body} castShadow>
+          <boxGeometry args={[w * 0.9, d, baseH]} />
+        </mesh>
+      ) : (
+        <mesh position={[0, 0, -0.04]} material={mats.dark}>
+          <boxGeometry args={[0.06, 0.06, 0.08]} />
+        </mesh>
+      )}
+      <group rotation={[0, 0, pan * D2R]} position={[0, 0, -baseH]}>
+        {/* yoke */}
+        {cls !== 'bar' && cls !== 'blinder' && cls !== 'strobe' && (
+          <>
+            <mesh position={[-(headR + 0.03), 0, (headZ + baseH) / 2]} material={body}>
+              <boxGeometry args={[0.03, 0.08, Math.abs(headZ + baseH) + 0.04]} />
+            </mesh>
+            <mesh position={[headR + 0.03, 0, (headZ + baseH) / 2]} material={body}>
+              <boxGeometry args={[0.03, 0.08, Math.abs(headZ + baseH) + 0.04]} />
+            </mesh>
+            <mesh position={[0, 0, -0.02]} material={body}>
+              <boxGeometry args={[headR * 2 + 0.09, 0.08, 0.03]} />
+            </mesh>
+          </>
+        )}
+        <group position={[0, 0, headZ + baseH]} rotation={[tilt * D2R, 0, 0]}>
+          {cls === 'bar' || cls === 'blinder' || cls === 'strobe' ? (
+            <mesh material={body} castShadow>
+              <boxGeometry args={[w, cls === 'bar' ? d : 0.15, cls === 'bar' ? 0.12 : h * 0.8]} />
+            </mesh>
+          ) : cls === 'profile' ? (
+            <mesh rotation={[Math.PI / 2, 0, 0]} material={body} castShadow>
+              <cylinderGeometry args={[headR * 0.7, headR * 0.9, d, tier.segments * 2]} />
+            </mesh>
+          ) : moving ? (
+            <mesh material={body} castShadow>
+              <sphereGeometry args={[headR, tier.segments * 2, tier.segments]} />
+            </mesh>
+          ) : (
+            <mesh rotation={[Math.PI / 2, 0, 0]} material={body} castShadow>
+              <cylinderGeometry args={[headR, headR * 0.85, Math.max(d, 0.18), tier.segments * 2]} />
+            </mesh>
+          )}
+          {/* lens */}
+          <mesh position={[0, 0, cls === 'profile' ? -d / 2 - 0.002 : cls === 'bar' ? -0.061 : -headR * 0.98]}>
+            <circleGeometry args={[headR * 0.7, tier.segments * 2]} />
+            <meshBasicMaterial color={color.clone().multiplyScalar(0.3 + o.intensity * 0.7)} side={THREE.DoubleSide} />
+          </mesh>
+          {beams && o.intensity > 0.01 && tier.beamCones && (
+            <mesh position={[0, 0, -throwLen / 2 - headR]} rotation={[Math.PI / 2, 0, 0]}>
+              <coneGeometry args={[radius, throwLen, tier.segments * 3, 1, true]} />
+              <meshBasicMaterial color={color} transparent opacity={0.07 * o.intensity} depthWrite={false} blending={THREE.AdditiveBlending} side={THREE.DoubleSide} />
+            </mesh>
+          )}
+          {realLight && o.intensity > 0.01 && <BeamLight color={o.beamColor} intensity={o.intensity} angle={o.zoom} shadows={tier.shadows} />}
+        </group>
+      </group>
+    </group>
+  )
+}
+
+function BeamLight({ color, intensity, angle, shadows }: { color: string; intensity: number; angle: number; shadows: boolean }) {
+  const target = useMemo(() => {
+    const t = new THREE.Object3D()
+    t.position.set(0, 0, -10)
+    return t
+  }, [])
+  return (
+    <>
+      <primitive object={target} />
+      <spotLight color={color} intensity={intensity * 400} distance={40} decay={1.6} angle={Math.min(1.2, (angle / 2) * D2R)} penumbra={0.4} target={target} castShadow={shadows} />
+    </>
+  )
+}
+
+// ---------- speaker array ----------
+export function SpeakerMesh({ o, selected, user }: { o: SpeakerArrayObj; selected: boolean; user: SpeakerType[] }) {
+  const g = useMemo(() => arrayGeometry(o, user), [o, user])
+  const cab = selected ? mats.sel : mats.dark
+  const bh = g.bumper?.dims.h ?? 0.1
+  const flip = o.stack ? -1 : 1
+  return (
+    <group scale={[1, 1, flip]}>
+      {!o.stack && (
+        <mesh position={[0, 0, -bh / 2]} material={mats.black}>
+          <boxGeometry args={[g.bumper?.dims.w ?? g.type.dims.w, g.bumper?.dims.d ?? g.type.dims.d, bh]} />
+        </mesh>
+      )}
+      {g.els.map((e, i) => (
+        <group key={i} position={[e.top.x, e.top.y, e.top.z]} rotation={[rad(e.angle), 0, 0]}>
+          <mesh position={[0, g.type.dims.d / 2, -g.type.dims.h / 2]} material={cab} castShadow>
+            <boxGeometry args={[g.type.dims.w, g.type.dims.d * 0.98, g.type.dims.h * 0.985]} />
+          </mesh>
+          <mesh position={[0, -0.002, -g.type.dims.h / 2]} rotation={[Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[g.type.dims.w * 0.96, g.type.dims.h * 0.9]} />
+            <meshStandardMaterial color="#111214" roughness={0.95} side={THREE.DoubleSide} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  )
+}
+
+export function BoxMesh({ o, selected }: { o: BoxObj; selected: boolean }) {
+  const realistic = useStore((s) => s.renderMode === 'real')
+  if (o.role !== 'screen') {
+    const mat = o.material ?? (realistic && o.role === 'deck' ? 'marley-black' : undefined)
+    return <SetPieceMesh o={{ ...o, material: mat }} selected={selected} realistic={realistic} selColor={SEL} />
+  }
+  return (
+    <group>
+      <mesh castShadow receiveShadow>
+        <boxGeometry args={[o.size.x, o.size.y, o.size.z]} />
+        <meshStandardMaterial color={selected ? SEL : o.role === 'screen' ? '#0b0c0e' : o.color} roughness={o.role === 'screen' ? 0.4 : 0.85} />
+      </mesh>
+      {o.role === 'screen' && <ScreenFace o={o} />}
+    </group>
+  )
+}
+
+export function FocusMesh({ selected }: { selected: boolean }) {
+  return (
+    <group>
+      <mesh>
+        <octahedronGeometry args={[0.12]} />
+        <meshBasicMaterial color={selected ? SEL : '#e05050'} wireframe />
+      </mesh>
+      <mesh position={[0, 0, -0.85]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[0.004, 0.004, 1.7, 4]} />
+        <meshBasicMaterial color="#e05050" />
+      </mesh>
+    </group>
+  )
+}

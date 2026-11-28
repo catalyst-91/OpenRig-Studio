@@ -1,0 +1,256 @@
+// LED wall engine: resolution, data runs (pixels per port by bit depth / frame rate), power runs
+// (manufacturer link-through limit and circuit rating), rigging bars and hang loads, weights.
+// All limits are planning figures – the wall's own manuals and processor software have the final say.
+import type { BoxObj, LedConfig, LedRun, Vec3 } from '../lib/types'
+import { findLedPanel } from '../library/power'
+import { defaultProcessor, findLedRig, findProcessor, portCapacity, rigFor, type LedPanel, type LedProcessor, type LedRigItem } from '../library/db/led'
+
+export interface LedElec { voltage: number; circuitA: number; derate: number; pf: number }
+export const DEFAULT_ELEC: LedElec = { voltage: 230, circuitA: 16, derate: 0.8, pf: 0.95 }
+
+export interface RunCheck {
+  run: LedRun
+  count: number
+  pixels: number
+  watts: number
+  amps: number
+  util: number // fraction of the run limit used
+  over: boolean
+  jumps: number // consecutive panels that aren't neighbours (needs a longer jumper)
+}
+export interface HangPoint { local: number; world: Vec3; kg: number; bar: number; label: string }
+export interface LedBuild {
+  panel: LedPanel
+  pw: number
+  ph: number
+  cols: number
+  rows: number
+  cells: number[] // active cell indices
+  n: number
+  resW: number
+  resH: number
+  pxPerPanel: number
+  bitDepth: 8 | 10 | 12
+  fps: number
+  proc: LedProcessor
+  portPx: number
+  dataLimit: number
+  dataWhy: string
+  powerLimit: number
+  powerWhy: string
+  maxPer: number
+  avgPer: number
+  maxW: number
+  avgW: number
+  ampsMax: number
+  ampsPerPhase: number
+  dataRuns: RunCheck[]
+  powerRuns: RunCheck[]
+  dataAuto: boolean
+  powerAuto: boolean
+  unassignedData: number[]
+  unassignedPower: number[]
+  ports: number
+  processors: number
+  mount: 'flown' | 'ground' | 'floor'
+  rig?: LedRigItem
+  rigOptions: LedRigItem[]
+  bars: { from: number; to: number; kg: number }[]
+  hang: HangPoint[]
+  maxHigh?: number
+  panelKg: number
+  rigKg: number
+  cableKg: number
+  totalKg: number
+  widthM: number
+  heightM: number
+  warnings: string[]
+}
+
+export const cellRC = (i: number, cols: number) => ({ r: Math.floor(i / cols), c: i % cols })
+const adjacent = (a: number, b: number, cols: number) => {
+  const A = cellRC(a, cols), B = cellRC(b, cols)
+  return Math.abs(A.r - B.r) + Math.abs(A.c - B.c) === 1
+}
+
+/** Serpentine path through the active cells, by columns or rows, from a chosen corner. */
+export function snakePath(cols: number, rows: number, active: Set<number>, by: 'col' | 'row' = 'col', start: 'tl' | 'bl' | 'tr' | 'br' = 'bl'): number[] {
+  const out: number[] = []
+  const fromRight = start === 'tr' || start === 'br'
+  const fromBottom = start === 'bl' || start === 'br'
+  if (by === 'col') {
+    for (let k = 0; k < cols; k++) {
+      const c = fromRight ? cols - 1 - k : k
+      const down = (k % 2 === 0) !== fromBottom // first column runs away from the start corner
+      for (let j = 0; j < rows; j++) {
+        const r = down ? j : rows - 1 - j
+        const i = r * cols + c
+        if (active.has(i)) out.push(i)
+      }
+    }
+  } else {
+    for (let k = 0; k < rows; k++) {
+      const r = fromBottom ? rows - 1 - k : k
+      const right = (k % 2 === 0) !== fromRight
+      for (let j = 0; j < cols; j++) {
+        const c = right ? j : cols - 1 - j
+        const i = r * cols + c
+        if (active.has(i)) out.push(i)
+      }
+    }
+  }
+  return out
+}
+
+/** Split a path into runs of at most `limit`, keeping whole columns (or rows) together where it can. */
+export function chunkRuns(path: number[], limit: number, line: number, prefix: string): LedRun[] {
+  // keep whole columns/rows when that wastes little of the run; otherwise fill each run to its limit
+  const aligned = limit >= line && line > 0 ? line * Math.floor(limit / line) : 0
+  const size = aligned >= limit * 0.75 ? aligned : Math.max(1, limit)
+  const runs: LedRun[] = []
+  for (let i = 0, k = 1; i < path.length; i += size, k++) runs.push({ id: `${prefix}${k}`, name: `${prefix}${k}`, cells: path.slice(i, i + size) })
+  return runs
+}
+
+export function autoRuns(b: Pick<LedBuild, 'cols' | 'rows' | 'cells' | 'mount'>, limit: number, kind: 'data' | 'power', by: 'col' | 'row' = 'col', start?: 'tl' | 'bl' | 'tr' | 'br') {
+  const s = start ?? (b.mount === 'flown' ? 'tl' : 'bl')
+  const path = snakePath(b.cols, b.rows, new Set(b.cells), by, s)
+  return chunkRuns(path, limit, by === 'col' ? b.rows : b.cols, kind === 'data' ? 'D' : 'P')
+}
+
+export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | null {
+  const led: LedConfig | undefined = o.led
+  if (!led) return null
+  const panel = findLedPanel(led.panelId)
+  const pw = led.panelW ?? panel.w, ph = led.panelH ?? panel.h
+  const cols = Math.max(1, Math.round(o.size.x / pw)), rows = Math.max(1, Math.round(o.size.z / ph))
+  const hidden = new Set(led.hidden ?? [])
+  const cells: number[] = []
+  for (let i = 0; i < cols * rows; i++) if (!hidden.has(i)) cells.push(i)
+  const n = cells.length
+  const warnings: string[] = []
+
+  // pixels & data
+  const pxW = Math.round(panel.pxW * (pw / panel.w)), pxH = Math.round(panel.pxH * (ph / panel.h))
+  const pxPerPanel = pxW * pxH
+  const bitDepth = led.bitDepth ?? 8
+  const fps = led.fps ?? 60
+  const proc = findProcessor(led.processorId) ?? defaultProcessor(panel.proc)
+  const portPx = portCapacity(proc, bitDepth, fps)
+  const byPx = Math.max(1, Math.floor(portPx / pxPerPanel))
+  let dataLimit = byPx
+  let dataWhy = `${portPx.toLocaleString('en-GB')} px per port (${proc.name}, ${bitDepth}-bit, ${fps} Hz) ÷ ${pxPerPanel.toLocaleString('en-GB')} px per panel`
+  if (panel.perData && panel.perData < dataLimit) { dataLimit = panel.perData; dataWhy = `${panel.maker} limit of ${panel.perData} panels per data chain` }
+  if (led.dataLimit) { dataLimit = led.dataLimit; dataWhy = 'set by hand' }
+
+  // power
+  const maxPer = led.maxW ?? panel.maxW, avgPer = led.avgW ?? panel.avgW
+  const circuitW = elec.circuitA * elec.derate * elec.voltage * elec.pf
+  const byCircuit = Math.max(1, Math.floor(circuitW / maxPer))
+  const mfr = elec.voltage < 160 ? panel.perPower120 : panel.perPower230
+  let powerLimit = byCircuit
+  let powerWhy = `${elec.circuitA} A circuit × ${Math.round(elec.derate * 100)} % at ${elec.voltage} V ÷ ${maxPer} W per panel (max)`
+  if (mfr && mfr < powerLimit) { powerLimit = mfr; powerWhy = `${panel.maker} link-through limit of ${mfr} panels at ${elec.voltage < 160 ? '110–120' : '230'} V (${panel.powerConn ?? 'power link'})` }
+  if (led.powerLimit) { powerLimit = led.powerLimit; powerWhy = 'set by hand' }
+
+  const bottom = o.pos.z - o.size.z / 2
+  const mount = led.mount ?? (panel.type === 'floor' ? 'floor' : bottom > 0.3 ? 'flown' : 'ground')
+  const base = { cols, rows, cells, mount } as const
+
+  const check = (runs: LedRun[], kind: 'data' | 'power'): RunCheck[] =>
+    runs.map((run) => {
+      const valid = run.cells.filter((c) => !hidden.has(c) && c < cols * rows)
+      const count = valid.length
+      const pixels = count * pxPerPanel
+      const watts = count * maxPer
+      const amps = watts / (elec.voltage * elec.pf)
+      const util = kind === 'data' ? Math.max(pixels / portPx, panel.perData ? count / panel.perData : 0, led.dataLimit ? count / led.dataLimit : 0) : count / powerLimit
+      let jumps = 0
+      for (let i = 1; i < valid.length; i++) if (!adjacent(valid[i - 1], valid[i], cols)) jumps++
+      return { run: { ...run, cells: valid }, count, pixels, watts, amps, util, over: util > 1 + 1e-9, jumps }
+    })
+  const dataAuto = !led.dataRuns?.length
+  const powerAuto = !led.powerRuns?.length
+  const dataRuns = check(dataAuto ? autoRuns(base, dataLimit, 'data') : led.dataRuns!, 'data')
+  const powerRuns = check(powerAuto ? autoRuns(base, powerLimit, 'power') : led.powerRuns!, 'power')
+  const used = (rs: RunCheck[]) => new Set(rs.flatMap((r) => r.run.cells))
+  const ud = used(dataRuns), up = used(powerRuns)
+  const unassignedData = cells.filter((c) => !ud.has(c))
+  const unassignedPower = cells.filter((c) => !up.has(c))
+
+  for (const r of dataRuns) if (r.over) warnings.push(`${o.name} data ${r.run.name}: ${r.count} panels / ${r.pixels.toLocaleString('en-GB')} px is ${Math.round(r.util * 100)} % of one port (max ${dataLimit} panels at ${bitDepth}-bit ${fps} Hz).`)
+  for (const r of powerRuns) if (r.over) warnings.push(`${o.name} power ${r.run.name}: ${r.count} panels is over the ${powerLimit}-panel limit (${powerWhy}).`)
+  for (const r of [...dataRuns, ...powerRuns]) if (r.jumps) warnings.push(`${o.name} ${r.run.name}: ${r.jumps} link${r.jumps > 1 ? 's' : ''} skip a panel – needs a longer jumper.`)
+  if (unassignedData.length) warnings.push(`${o.name}: ${unassignedData.length} panel${unassignedData.length > 1 ? 's have' : ' has'} no data run.`)
+  if (unassignedPower.length) warnings.push(`${o.name}: ${unassignedPower.length} panel${unassignedPower.length > 1 ? 's have' : ' has'} no power run.`)
+  const dup = (rs: RunCheck[]) => { const seen = new Set<number>(); let d = 0; for (const r of rs) for (const c of r.run.cells) { if (seen.has(c)) d++; seen.add(c) } return d }
+  if (dup(dataRuns)) warnings.push(`${o.name}: ${dup(dataRuns)} panel(s) are on two data runs.`)
+  if (dup(powerRuns)) warnings.push(`${o.name}: ${dup(powerRuns)} panel(s) are on two power runs.`)
+  if (bitDepth > 8 && proc.bitFactor[bitDepth] < 1) warnings.push(`${o.name}: ${bitDepth}-bit cuts port capacity to ${Math.round(proc.bitFactor[bitDepth] * 100)} % on ${proc.name}.`)
+
+  const ports = dataRuns.length * (led.redundant ? 2 : 1)
+  const processors = Math.max(1, Math.ceil(ports / proc.ports))
+
+  // rigging
+  const rigOptions = rigFor(panel)
+  const wantKind = mount === 'flown' ? ['hang-bar', 'flying-frame'] : mount === 'ground' ? ['ground-stack'] : ['floor-frame']
+  const chosen = findLedRig(led.rigId)
+  const rig = chosen && wantKind.includes(chosen.kind) ? chosen : rigOptions.find((r) => wantKind.includes(r.kind))
+  const panelKg = n * (led.kg ?? panel.kg)
+  const cableKg = n * 0.35
+  const bars: LedBuild['bars'] = []
+  const hang: HangPoint[] = []
+  let rigKg = 0
+  const pKg = led.kg ?? panel.kg
+  const colKg = (c: number) => cells.filter((i) => i % cols === c).length * (pKg + 0.35)
+  const limits = [panel.maxHigh || Infinity, rig?.maxHigh || Infinity]
+  const maxHigh = Math.min(...limits)
+  if (rig && (rig.kind === 'hang-bar' || rig.kind === 'flying-frame')) {
+    const wide = Math.max(1, rig.wide)
+    const top = o.pos.z + o.size.z / 2
+    const c = Math.cos((o.rot.z * Math.PI) / 180), s = Math.sin((o.rot.z * Math.PI) / 180)
+    for (let c0 = 0, b = 1; c0 < cols; c0 += wide, b++) {
+      const c1 = Math.min(cols, c0 + wide)
+      let kg = rig.kg + 0.5
+      for (let k = c0; k < c1; k++) kg += colKg(k)
+      bars.push({ from: c0, to: c1 - 1, kg })
+      rigKg += rig.kg + 0.5
+      const x0 = -cols * pw / 2 + c0 * pw, x1 = -cols * pw / 2 + c1 * pw
+      const xs = rig.picks === 2 ? [x0 + (x1 - x0) * 0.25, x0 + (x1 - x0) * 0.75] : [(x0 + x1) / 2]
+      for (const [j, x] of xs.entries())
+        hang.push({ local: x, world: { x: o.pos.x + x * c, y: o.pos.y + x * s, z: top }, kg: kg / xs.length, bar: b, label: `${o.name} bar ${b}${xs.length > 1 ? (j ? 'R' : 'L') : ''}` })
+      if (rig.wllKg && kg > rig.wllKg) warnings.push(`${o.name} bar ${b}: ${kg.toFixed(0)} kg is over the ${rig.name} WLL of ${rig.wllKg} kg.`)
+    }
+    if (rows > maxHigh) warnings.push(`${o.name}: ${rows} panels high – ${panel.name} on ${rig.name} is rated for ${maxHigh} high.`)
+  } else if (rig && rig.kind === 'ground-stack') {
+    const nb = Math.ceil(cols / Math.max(1, rig.wide))
+    rigKg = nb * rig.kg + (rows > 4 ? Math.ceil(cols / 2) * 6 : 0)
+    const sm = Math.min(panel.stackMax ?? Infinity, rig.maxHigh ?? Infinity)
+    if (rows > sm) warnings.push(`${o.name}: ${rows} panels ground-stacked – ${rig.name} allows ${sm}; fly it or add a rear structure.`)
+  } else if (rig && rig.kind === 'floor-frame') {
+    rigKg = n * rig.kg
+  } else if (mount === 'flown') {
+    warnings.push(`${o.name}: no hanging bar for ${panel.name} – pick one in the LED setup.`)
+  }
+
+  const maxW = n * maxPer, avgW = n * avgPer
+  const ampsMax = maxW / (elec.voltage * elec.pf)
+  return {
+    panel, pw, ph, cols, rows, cells, n, resW: cols * pxW, resH: rows * pxH, pxPerPanel, bitDepth, fps, proc, portPx,
+    dataLimit, dataWhy, powerLimit, powerWhy, maxPer, avgPer, maxW, avgW, ampsMax, ampsPerPhase: ampsMax / 3,
+    dataRuns, powerRuns, dataAuto, powerAuto, unassignedData, unassignedPower, ports, processors,
+    mount, rig, rigOptions, bars, hang, maxHigh: isFinite(maxHigh) ? maxHigh : undefined,
+    panelKg, rigKg, cableKg, totalKg: panelKg + rigKg + cableKg, widthM: cols * pw, heightM: rows * ph, warnings
+  }
+}
+
+/** Electrical settings from a project's power settings. */
+export const elecOf = (power?: Partial<{ voltage: number; circuitA: number; derate: number; pf: number }>): LedElec => ({ ...DEFAULT_ELEC, ...(power ?? {}) } as LedElec)
+
+/** Colour for run k (data blue/green family, power warm family). */
+export const runColour = (kind: 'data' | 'power', k: number) => {
+  const D = ['#3fb0dc', '#4cb782', '#a283e6', '#5aa0e8', '#2ec4b6', '#7bd389', '#8f9cf5', '#46c3e8']
+  const P = ['#f2b632', '#e8762b', '#e25555', '#f08bb4', '#d9a441', '#ff9f6b', '#c96d6d', '#e6c35c']
+  const a = kind === 'data' ? D : P
+  return a[k % a.length]
+}

@@ -1,0 +1,585 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useStore, makeTruss, makeHoist, makeFixture, makeArray, makeBox, uid } from '../lib/store'
+import type { HitchStyle, SceneObj, SlingMaterial, Underlay, Vec3 } from '../lib/types'
+import { GENERIC_FIXTURES, HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES, findSpeaker, findTruss } from '../library/builtin'
+import { HITCHES, SLING_MATERIALS, apexFromLegs, legTensionFactor, modeFactor, solveBridle, steelMakeUp } from '../engine/rigmath'
+import { SPAN_CASES, SPAN_SUPPORTS, aluminiumEI, allowableForSpan, solveBeam, type SpanLoadCase, type SpanSupport } from '../engine/beam'
+import { TIERS, type MachineProfile } from '../engine/perf'
+import { openPdf, pdfPageUnderlay, parseDxf, dxfUnderlay, type PdfInfo, type DxfInfo } from '../library/underlay'
+import { autoSplay } from '../engine/acoustics'
+import { balancedPickOffset } from '../engine/analysis'
+import { defaultRig } from '../library/hardware'
+import { Field, MM, Modal, Num, mmTxt } from './ui'
+
+// ======================= Rigging calculator =======================
+export function RigCalcModal() {
+  const set = useStore((s) => s.set)
+  const [tab, setTab] = useState<'bridle' | 'sling' | 'span' | 'steel'>('bridle')
+  return (
+    <Modal title="Rigging Calculator" wide onClose={() => set({ showRigCalc: false })}>
+      <div className="tabs">
+        {(['bridle', 'sling', 'span', 'steel'] as const).map((t) => (
+          <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{{ bridle: 'Bridle (2-leg)', sling: 'Slings & hitches', span: 'Truss span', steel: 'Steel make-up' }[t]}</button>
+        ))}
+      </div>
+      {tab === 'bridle' && <BridleCalc />}
+      {tab === 'sling' && <SlingCalc />}
+      {tab === 'span' && <SpanCalc />}
+      {tab === 'steel' && <SteelCalc />}
+      <p className="hint" style={{ marginTop: 12 }}>Planning tool. Results must be checked by a competent rigger against certified equipment data and venue limits.</p>
+    </Modal>
+  )
+}
+
+function BridleCalc() {
+  const [a, setA] = useState<Vec3>({ x: 0, y: 0, z: 20 })
+  const [b, setB] = useState<Vec3>({ x: 6, y: 0, z: 20 })
+  const [mode, setMode] = useState<'apex' | 'legs'>('apex')
+  const [apex, setApex] = useState<Vec3>({ x: 2.4, y: 0, z: 17 })
+  const [legs, setLegs] = useState({ la: 4, lb: 4.5 })
+  const [load, setLoad] = useState(500)
+  const [wll, setWll] = useState(2000)
+  const ap = mode === 'apex' ? apex : apexFromLegs(a, b, legs.la, legs.lb)
+  const r = ap ? solveBridle([a, b], ap, load) : null
+  const span = Math.hypot(b.x - a.x, b.y - a.y)
+  const P = (v: Vec3, s: (v: Vec3) => void) => (
+    <div className="xyz"><MM value={v.x} onChange={(x) => s({ ...v, x })} /><MM value={v.y} onChange={(y) => s({ ...v, y })} /><MM value={v.z} onChange={(z) => s({ ...v, z })} /></div>
+  )
+  return (
+    <div className="cols2">
+      <div>
+        <Field label="Anchor A (X Y Z)">{P(a, setA)}</Field>
+        <Field label="Anchor B (X Y Z)">{P(b, setB)}</Field>
+        <div className="kv" style={{ marginBottom: 8 }}><span>Beam spacing</span><span>{mmTxt(span)}</span></div>
+        <Field label="Solve for">
+          <div className="seg"><button className={mode === 'apex' ? 'on' : ''} onClick={() => setMode('apex')}>Leg lengths from apex</button><button className={mode === 'legs' ? 'on' : ''} onClick={() => setMode('legs')}>Apex from leg lengths</button></div>
+        </Field>
+        {mode === 'apex' ? <Field label="Apex (X Y Z)">{P(apex, setApex)}</Field> : (
+          <>
+            <Field label="Leg A length"><MM value={legs.la} onChange={(la) => setLegs({ ...legs, la })} /></Field>
+            <Field label="Leg B length"><MM value={legs.lb} onChange={(lb) => setLegs({ ...legs, lb })} /></Field>
+          </>
+        )}
+        <Field label="Load at apex"><Num value={load} unit="kg" onChange={setLoad} /></Field>
+        <Field label="Leg WLL"><Num value={wll} unit="kg" onChange={setWll} /></Field>
+      </div>
+      <div className="card result">
+        {!ap || !r ? <p className="bad">Those leg lengths can't reach. Check the anchor spacing.</p> : (
+          <>
+            <h5>Result</h5>
+            <svg width="100%" viewBox="-20 -10 340 200" style={{ background: '#101215', marginBottom: 8 }}>
+              {(() => {
+                const xs = [a.x, b.x, ap.x], zs = [a.z, b.z, ap.z]
+                const minX = Math.min(...xs) - 0.5, maxX = Math.max(...xs) + 0.5, maxZ = Math.max(...zs) + 0.3, minZ = Math.min(...zs) - 0.8
+                const s = Math.min(300 / (maxX - minX), 170 / (maxZ - minZ))
+                const X = (x: number) => (x - minX) * s, Z = (z: number) => (maxZ - z) * s
+                return (
+                  <>
+                    <line x1={X(a.x)} y1={Z(a.z)} x2={X(ap.x)} y2={Z(ap.z)} stroke="#d9a441" strokeWidth={2} />
+                    <line x1={X(b.x)} y1={Z(b.z)} x2={X(ap.x)} y2={Z(ap.z)} stroke="#d9a441" strokeWidth={2} />
+                    <line x1={X(ap.x)} y1={Z(ap.z)} x2={X(ap.x)} y2={Z(ap.z) + 30} stroke="#8b939e" strokeDasharray="3 2" />
+                    <rect x={X(a.x) - 12} y={Z(a.z) - 6} width={24} height={6} fill="#5a6270" />
+                    <rect x={X(b.x) - 12} y={Z(b.z) - 6} width={24} height={6} fill="#5a6270" />
+                    <circle cx={X(ap.x)} cy={Z(ap.z)} r={4} fill="#3d8bd9" />
+                    <text x={X(ap.x) + 6} y={Z(ap.z) + 4} fontSize={10} fill="#d5d9df">{r.includedAngle.toFixed(1)}°</text>
+                    <text x={X(ap.x) + 4} y={Z(ap.z) + 42} fontSize={10} fill="#8b939e">{load} kg</text>
+                  </>
+                )
+              })()}
+            </svg>
+            <table className="grid-table">
+              <thead><tr><th></th><th className="num">Leg A</th><th className="num">Leg B</th></tr></thead>
+              <tbody>
+                <tr><td>Length (pin–pin)</td><td className="num">{mmTxt(r.legs[0].length)}</td><td className="num">{mmTxt(r.legs[1].length)}</td></tr>
+                <tr><td>From vertical</td><td className="num">{r.legs[0].angleFromVertical.toFixed(2)}°</td><td className="num">{r.legs[1].angleFromVertical.toFixed(2)}°</td></tr>
+                <tr><td>From horizontal</td><td className="num">{r.legs[0].angleFromHorizontal.toFixed(2)}°</td><td className="num">{r.legs[1].angleFromHorizontal.toFixed(2)}°</td></tr>
+                <tr><td>Tension</td><td className={`num ${r.legs[0].tensionKg > wll ? 'bad' : ''}`}>{r.legs[0].tensionKg.toFixed(1)} kg</td><td className={`num ${r.legs[1].tensionKg > wll ? 'bad' : ''}`}>{r.legs[1].tensionKg.toFixed(1)} kg</td></tr>
+                <tr><td>Vertical on beam</td><td className="num">{r.legs[0].verticalKg.toFixed(1)} kg</td><td className="num">{r.legs[1].verticalKg.toFixed(1)} kg</td></tr>
+                <tr><td>Horizontal on beam</td><td className="num">{r.legs[0].horizontalKg.toFixed(1)} kg</td><td className="num">{r.legs[1].horizontalKg.toFixed(1)} kg</td></tr>
+                <tr><td>Apex</td><td className="num" colSpan={2}>X {Math.round(ap.x * 1000)}  Y {Math.round(ap.y * 1000)}  Z {Math.round(ap.z * 1000)}</td></tr>
+                <tr><td>Included angle</td><td className={`num ${r.includedAngle > 120 ? 'bad' : r.includedAngle > 90 ? 'warn' : ''}`} colSpan={2}>{r.includedAngle.toFixed(2)}°</td></tr>
+              </tbody>
+            </table>
+            {r.warnings.map((w, i) => <p key={i} className="warn" style={{ fontSize: 11.5 }}>{w}</p>)}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function SlingCalc() {
+  const [material, setMaterial] = useState<SlingMaterial>('roundsling')
+  const [style, setStyle] = useState<HitchStyle>('basket-wrap')
+  const [wll, setWll] = useState(1000)
+  const [angle, setAngle] = useState(30)
+  const [load, setLoad] = useState(600)
+  const legs = style === 'bridle2' || style === 'basket' || style === 'basket-wrap' ? 2 : style === 'bridle3' ? 3 : style === 'bridle4' ? 3 : 1
+  const mf = modeFactor(style, material, angle)
+  const assembly = wll * mf.factor
+  const legT = legs > 1 ? load * legTensionFactor(legs, angle) : load
+  return (
+    <div className="cols2">
+      <div>
+        <Field label="Material"><select value={material} onChange={(e) => setMaterial(e.target.value as SlingMaterial)}>{Object.entries(SLING_MATERIALS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+        <Field label="Hitch"><select value={style} onChange={(e) => setStyle(e.target.value as HitchStyle)}>{Object.entries(HITCHES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+        <Field label="Sling WLL (straight)"><Num value={wll} unit="kg" onChange={setWll} /></Field>
+        {(style.startsWith('basket') || style.startsWith('bridle')) && <Field label="Angle from vertical"><Num value={angle} unit="°" min={0} max={89} onChange={setAngle} /></Field>}
+        <Field label="Load"><Num value={load} unit="kg" onChange={setLoad} /></Field>
+        <div className="card" style={{ marginTop: 10 }}>
+          <h5>Notes</h5>
+          <p className="hint" style={{ margin: 0 }}>{mf.note}. Wrap round a truss chord at a node, never mid-bay on a brace. Protect round slings from sharp edges. Spanset/steel wrap: use the basket-with-wrap factor and a shackle at the bite.</p>
+        </div>
+      </div>
+      <div className="card result">
+        <h5>Result</h5>
+        <div className="kv">
+          <span>Mode factor</span><span className="big">{mf.factor.toFixed(2)}</span>
+          <span>Assembly WLL</span><span className="big">{assembly.toFixed(0)} kg</span>
+          <span>Load</span><span>{load} kg</span>
+          <span>Utilisation</span><span className={load > assembly ? 'bad' : load > assembly * 0.85 ? 'warn' : 'ok'}>{assembly ? `${Math.round((load / assembly) * 100)}%` : 'Not permitted'}</span>
+          {legs > 1 && <><span>Tension per leg ({legs} legs)</span><span>{legT.toFixed(1)} kg</span></>}
+          {legs > 1 && <><span>Tension multiplier</span><span>× {legTensionFactor(legs, angle).toFixed(3)}</span></>}
+        </div>
+        <table className="grid-table" style={{ marginTop: 10 }}>
+          <thead><tr><th>Angle β</th><th className="num">Leg tension per 1000 kg (2-leg)</th></tr></thead>
+          <tbody>{[0, 15, 30, 45, 60].map((b) => <tr key={b}><td>{b}°</td><td className="num">{(1000 * legTensionFactor(2, b)).toFixed(0)} kg</td></tr>)}</tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+function SpanCalc() {
+  const [typeId, setTypeId] = useState(TRUSS_TYPES[0].id)
+  const [span, setSpan] = useState(10)
+  const [lc, setLc] = useState<SpanLoadCase>('UDL')
+  const [support, setSupport] = useState<SpanSupport>('simple')
+  const [cant, setCant] = useState(1)
+  const [defl, setDefl] = useState(200)
+  const [applied, setApplied] = useState(300)
+  const t = findTruss(typeId)
+  const EI = aluminiumEI(t.chordD, t.chordT, t.chordSpacing, t.shape === 'box' ? 4 : t.shape === 'tri' ? 3 : 2, t.E)
+  const res = allowableForSpan(span, lc, t.allowMoment, t.allowShear, EI, t.weightPerM, defl, support, cant)
+  type Allow = ReturnType<typeof allowableForSpan>
+  const table = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20].map((L) => ({ L, ...(Object.fromEntries((['UDL', 'CPL', 'TPL', 'QPL'] as SpanLoadCase[]).map((c) => [c, allowableForSpan(L, c, t.allowMoment, t.allowShear, EI, t.weightPerM, defl, support, cant)])) as Record<'UDL' | 'CPL' | 'TPL' | 'QPL', Allow>) }))
+  const check = useMemo(() => {
+    const total = support === 'continuous2' ? 2 * span : span + (support === 'cantilever' ? cant : 0)
+    const sup = support === 'continuous2' ? [{ s: 0, id: 'A' }, { s: span, id: 'B' }, { s: 2 * span, id: 'C' }] : [{ s: 0, id: 'A' }, { s: span, id: 'B' }]
+    const fr = { UDL: [], CPL: [0.5], TPL: [1 / 3, 2 / 3], QPL: [0.25, 0.5, 0.75], FPL: [0.2, 0.4, 0.6, 0.8] }[lc]
+    const loads = fr.map((f, i) => ({ s: f * span, kg: applied / fr.length, id: `P${i}` }))
+    return solveBeam({ length: total, EI, udlKgPerM: t.weightPerM + (lc === 'UDL' ? applied / span : 0), supports: sup, loads })
+  }, [support, span, cant, lc, applied, EI, t.weightPerM])
+  return (
+    <div className="cols2">
+      <div>
+        <Field label="Truss"><select value={typeId} onChange={(e) => setTypeId(e.target.value)}>{TRUSS_TYPES.map((x) => <option key={x.id} value={x.id}>{x.maker} {x.model}</option>)}</select></Field>
+        <Field label="Supports"><select value={support} onChange={(e) => setSupport(e.target.value as SpanSupport)}>{Object.entries(SPAN_SUPPORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+        <Field label="Span"><MM value={span} onChange={setSpan} /></Field>
+        {support === 'cantilever' && <Field label="Cantilever"><MM value={cant} onChange={setCant} /></Field>}
+        <Field label="Load case"><select value={lc} onChange={(e) => setLc(e.target.value as SpanLoadCase)}>{Object.entries(SPAN_CASES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+        <Field label="Deflection limit"><Num value={defl} unit="L/" onChange={setDefl} /></Field>
+        <div className="card result" style={{ marginTop: 8 }}>
+          <div className="kv">
+            <span>Allowable {lc === 'UDL' ? 'UDL' : 'per point'}</span><span className="big">{lc === 'UDL' ? `${res.perPointKg.toFixed(1)} kg/m` : `${res.perPointKg.toFixed(0)} kg`}</span>
+            <span>Allowable total</span><span>{res.totalKg.toFixed(0)} kg</span>
+            <span>Governed by</span><span>{res.governing}</span>
+            <span>Deflection limit</span><span>{(res.defl * 1000).toFixed(1)} mm</span>
+          </div>
+        </div>
+        <div className="card result" style={{ marginTop: 8 }}>
+          <h5>Check an applied load</h5>
+          <Field label="Total applied"><Num value={applied} unit="kg" onChange={setApplied} /></Field>
+          {check.ok && (
+            <div className="kv">
+              <span>Max moment</span><span className={check.maxMomentKNm > t.allowMoment ? 'bad' : ''}>{check.maxMomentKNm.toFixed(2)} / {t.allowMoment} kNm</span>
+              <span>Max shear</span><span className={check.maxShearKN > t.allowShear ? 'bad' : ''}>{check.maxShearKN.toFixed(2)} / {t.allowShear} kN</span>
+              <span>Deflection</span><span className={check.maxDeflection > res.defl ? 'warn' : ''}>{(check.maxDeflection * 1000).toFixed(1)} mm</span>
+              {check.reactions.map((r) => <span key={r.id} style={{ display: 'contents' }}><span>Reaction {r.id}</span><span className={r.kg < 0 ? 'bad' : ''}>{r.kg.toFixed(1)} kg</span></span>)}
+            </div>
+          )}
+        </div>
+      </div>
+      <div>
+        <table className="grid-table">
+          <thead><tr><th>Span</th><th className="num">UDL kg/m</th><th className="num">CPL kg</th><th className="num">TPL kg</th><th className="num">QPL kg</th></tr></thead>
+          <tbody>
+            {table.map((r) => (
+              <tr key={r.L} className={Math.abs(r.L - span) < 0.01 ? 'on' : ''}>
+                <td>{r.L} m</td>
+                <td className="num">{(r.UDL as ReturnType<typeof allowableForSpan>).perPointKg.toFixed(1)}</td>
+                <td className="num">{(r.CPL as ReturnType<typeof allowableForSpan>).perPointKg.toFixed(0)}</td>
+                <td className="num">{(r.TPL as ReturnType<typeof allowableForSpan>).perPointKg.toFixed(0)}</td>
+                <td className="num">{(r.QPL as ReturnType<typeof allowableForSpan>).perPointKg.toFixed(0)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="hint" style={{ marginTop: 6 }}>Calculated from indicative section values, self weight included. Use the manufacturer's certified load table for sign-off.</p>
+      </div>
+    </div>
+  )
+}
+
+function SteelCalc() {
+  const [len, setLen] = useState(7.937)
+  const [hw, setHw] = useState(0.1)
+  const [stockTxt, setStockTxt] = useState('20, 10, 5, 3, 2.5, 2, 1, 0.5')
+  const stock = stockTxt.split(',').map((x) => Number(x.trim())).filter((x) => x > 0)
+  const mu = steelMakeUp(len, stock, hw)
+  return (
+    <div className="cols2">
+      <div>
+        <Field label="Leg length (pin–pin)"><MM value={len} onChange={setLen} /></Field>
+        <Field label="Hardware allowance"><MM value={hw} onChange={setHw} /></Field>
+        <Field label="Steel stock (m)"><input type="text" value={stockTxt} onChange={(e) => setStockTxt(e.target.value)} /></Field>
+      </div>
+      <div className="card result">
+        <h5>Make-up</h5>
+        <table className="grid-table">
+          <tbody>
+            {mu.parts.map((p, i) => <tr key={i}><td>{p.label}</td><td className="num">{mmTxt(p.length)}</td></tr>)}
+            <tr><td>Deck chain / adjustment</td><td className="num" style={{ fontWeight: 600 }}>{mmTxt(mu.deckChain)}</td></tr>
+            <tr><td><b>Total</b></td><td className="num"><b>{mmTxt(mu.total + mu.deckChain)}</b></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+// ======================= Layout assistant =======================
+export function AssistantModal() {
+  const set = useStore((s) => s.set)
+  const project = useStore((s) => s.project)
+  const [step, setStep] = useState(0)
+  const [c, setC] = useState({
+    stageW: 12, stageD: 8, stageH: 1.2, trim: 7,
+    trussType: 'prolyte-h30v', lines: 3, lineLen: 12, sideTrusses: false,
+    hoistType: 'h500-d8p', maxSpacing: 0, ground: false,
+    fixtureType: 'generic:spot', perBar: 6, washType: 'generic:washmh', washPerBar: 4, frontLight: true,
+    pa: true, paType: 'la-k2', paCount: 10, paTrim: 9, subs: true, subType: 'la-ks28', subCount: 4,
+    screen: false
+  })
+  const tt = findTruss(c.trussType)
+  const EI = aluminiumEI(tt.chordD, tt.chordT, tt.chordSpacing, tt.shape === 'box' ? 4 : 3, tt.E)
+  // suggest hoist spacing: largest span where per-bar load passes as UDL
+  const fxW = (project.fixtureTypes[c.fixtureType]?.weightKg ?? 20) + 2
+  const barKgPerM = ((c.perBar + c.washPerBar) * fxW) / Math.max(1, c.lineLen)
+  const suggested = useMemo(() => {
+    let best = 2
+    for (let L = 2; L <= 16; L += 0.5) {
+      const r = allowableForSpan(L, 'UDL', tt.allowMoment, tt.allowShear, EI, tt.weightPerM, 200)
+      if (r.perPointKg >= barKgPerM * 1.1) best = L
+    }
+    return best
+  }, [tt, EI, barKgPerM])
+  const spacing = c.maxSpacing || suggested
+  const steps = ['Stage', 'Truss', 'Hoists', 'Lighting', 'Audio', 'Build']
+  const build = () => {
+    const objs: SceneObj[] = []
+    const p = JSON.parse(JSON.stringify(useStore.getState().project))
+    objs.push(makeBox('Stage', { x: 0, y: c.stageD / 2, z: c.stageH / 2 }, { x: c.stageW, y: c.stageD, z: c.stageH }, 'deck', '#2e3238'))
+    if (c.screen) { const s = makeBox('LED screen', { x: 0, y: c.stageD - 0.4, z: c.stageH + 3 }, { x: Math.min(10, c.stageW - 2), y: 0.15, z: 4.5 }, 'screen'); s.media = { kind: 'none', brightness: 1 }; objs.push(s) }
+    const ys = c.lines === 1 ? [c.stageD / 2] : Array.from({ length: c.lines }, (_, i) => (i === 0 ? -0.5 : (c.stageD - 0.5) * (i / (c.lines - 1))))
+    let hn = 1, fid = 101
+    const names = c.lines === 1 ? ['LX1'] : ys.map((_, i) => (i === 0 ? 'FOH truss' : `LX${i}`))
+    ys.forEach((y, li) => {
+      const t = makeTruss(c.trussType, { x: -c.lineLen / 2, y, z: c.trim }, c.lineLen, names[li])
+      objs.push(t)
+      const nH = Math.max(2, Math.ceil(c.lineLen / spacing) + 1)
+      const inset = Math.min(0.5, c.lineLen * 0.05)
+      for (let i = 0; i < nH; i++) {
+        const s = inset + ((c.lineLen - 2 * inset) * i) / (nH - 1)
+        const h = c.ground ? makeHoist('tower-gs', { x: -c.lineLen / 2 + s, y, z: c.trim + tt.depth / 2 }, `T${hn++}`) : makeHoist(c.hoistType, { x: -c.lineLen / 2 + s, y, z: c.trim + tt.depth / 2 }, `H${hn++}`, c.trim + 4)
+        objs.push(h)
+      }
+      const place = (typeId: string, n: number, offset: number) => {
+        for (let i = 0; i < n; i++) {
+          const x = -c.lineLen / 2 + ((i + 0.5 + offset) * c.lineLen) / (n + offset * 2 > 0 ? n : 1)
+          const f = makeFixture(p, typeId, { x: Math.max(-c.lineLen / 2 + 0.2, Math.min(c.lineLen / 2 - 0.2, x)), y, z: c.trim - tt.depth / 2 }, { fid: fid++, position: names[li], unit: i + 1 })
+          if (li === 0 && c.frontLight) f.tilt = 35
+          objs.push(f)
+          p.objects.push(f)
+        }
+      }
+      if (li === 0 && c.frontLight && c.lines > 1) place('generic:profile', c.perBar, 0)
+      else {
+        place(c.fixtureType, c.perBar, 0)
+        if (c.washPerBar) place(c.washType, c.washPerBar, 0.25)
+      }
+    })
+    if (c.pa) {
+      const sp = findSpeaker(c.paType)
+      const bump = sp.bumperId ? findSpeaker(sp.bumperId) : undefined
+      for (const side of [-1, 1]) {
+        const a = makeArray(c.paType, { x: side * (c.stageW / 2 + 1.5), y: -0.5, z: c.paTrim }, c.paCount, bump?.weightKg ?? 60, side < 0 ? 'PA L' : 'PA R')
+        a.role = 'main'
+        const as = autoSplay(a, [], 4, 40, 1.6)
+        a.siteAngle = as.siteAngle
+        a.splays = as.splays
+        a.pickOffset = balancedPickOffset(a)
+        objs.push(a)
+        for (const off of [a.pickOffset - a.pickSpacing / 2, a.pickOffset + a.pickSpacing / 2]) objs.push(makeHoist('h1000-d8p', { x: a.pos.x, y: a.pos.y + off, z: c.paTrim }, `PA${side < 0 ? 'L' : 'R'}${off < 0 ? 'F' : 'R'}`, c.paTrim + 4))
+      }
+      if (c.subs) {
+        for (let i = 0; i < c.subCount; i++) {
+          const s = makeArray(c.subType, { x: -c.stageW / 2 + ((i + 0.5) * c.stageW) / c.subCount, y: -1.2, z: 0 }, 1, 0, `SUB ${i + 1}`)
+          s.stack = true
+          s.splays = []
+          s.role = 'sub'
+          objs.push(s)
+        }
+      }
+    }
+    // every motor gets a default rig stack (round sling basket on steel, 1 m choke on truss)
+    for (const o of objs) if (o.kind === 'hoist' && o.suspension !== 'ground' && o.typeId !== 'tower-gs') o.rig = defaultRig(o)
+    useStore.getState().addObjects(objs)
+    set({ showAssistant: false, step: 'structural', status: `Layout built: ${objs.length} objects. Check the structural results.` })
+  }
+  return (
+    <Modal
+      title="Layout Assistant"
+      onClose={() => set({ showAssistant: false })}
+      footer={
+        <>
+          <span className="hint" style={{ margin: 0 }}>Step {step + 1} of {steps.length}: {steps[step]}</span>
+          <div className="row" style={{ flex: 'none' }}>
+            <button className="btn" disabled={step === 0} onClick={() => setStep(step - 1)}>Back</button>
+            {step < steps.length - 1 ? <button className="btn primary" onClick={() => setStep(step + 1)}>Next</button> : <button className="btn primary" onClick={build}>Build layout</button>}
+          </div>
+        </>
+      }
+    >
+      <div className="wiz-steps">{steps.map((s, i) => <div key={s} className={i <= step ? 'on' : ''} />)}</div>
+      {step === 0 && (
+        <>
+          <p className="hint">Start with the stage. All sizes are in millimetres. You can type maths like 12000-600.</p>
+          <Field label="Stage width"><MM value={c.stageW} onChange={(stageW) => setC({ ...c, stageW, lineLen: Math.max(c.lineLen, stageW) })} /></Field>
+          <Field label="Stage depth"><MM value={c.stageD} onChange={(stageD) => setC({ ...c, stageD })} /></Field>
+          <Field label="Stage height"><MM value={c.stageH} onChange={(stageH) => setC({ ...c, stageH })} /></Field>
+          <label className="chk"><input type="checkbox" checked={c.screen} onChange={(e) => setC({ ...c, screen: e.target.checked })} /> Add an upstage LED screen</label>
+        </>
+      )}
+      {step === 1 && (
+        <>
+          <p className="hint">How many straight truss lines across the stage? The first is placed just downstage (front light), the rest spread upstage.</p>
+          <Field label="Truss type"><select value={c.trussType} onChange={(e) => setC({ ...c, trussType: e.target.value })}>{TRUSS_TYPES.map((t) => <option key={t.id} value={t.id}>{t.maker} {t.model}</option>)}</select></Field>
+          <Field label="Number of lines"><Num value={c.lines} min={1} max={8} onChange={(lines) => setC({ ...c, lines })} /></Field>
+          <Field label="Line length"><MM value={c.lineLen} onChange={(lineLen) => setC({ ...c, lineLen })} /></Field>
+          <Field label="Trim height"><MM value={c.trim} onChange={(trim) => setC({ ...c, trim })} /></Field>
+        </>
+      )}
+      {step === 2 && (
+        <>
+          <p className="hint">Each line gets hoists spaced so the truss passes the span check with the fixtures from the next step. Suggested spacing for {tt.model}: <b>{mmTxt(suggested)}</b>.</p>
+          <label className="chk"><input type="checkbox" checked={c.ground} onChange={(e) => setC({ ...c, ground: e.target.checked })} /> Ground support towers instead of chain hoists</label>
+          {!c.ground && <Field label="Hoist"><select value={c.hoistType} onChange={(e) => setC({ ...c, hoistType: e.target.value })}>{HOIST_TYPES.filter((h) => h.id !== 'tower-gs').map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}</select></Field>}
+          <Field label="Max spacing"><MM value={spacing} onChange={(maxSpacing) => setC({ ...c, maxSpacing })} /></Field>
+          <div className="kv"><span>Hoists per line</span><span>{Math.max(2, Math.ceil(c.lineLen / spacing) + 1)}</span></div>
+        </>
+      )}
+      {step === 3 && (
+        <>
+          <Field label="Main fixture"><select value={c.fixtureType} onChange={(e) => setC({ ...c, fixtureType: e.target.value })}>{GENERIC_FIXTURES.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>
+          <Field label="Per line"><Num value={c.perBar} min={0} max={40} onChange={(perBar) => setC({ ...c, perBar })} /></Field>
+          <Field label="Second fixture"><select value={c.washType} onChange={(e) => setC({ ...c, washType: e.target.value })}>{GENERIC_FIXTURES.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>
+          <Field label="Per line"><Num value={c.washPerBar} min={0} max={40} onChange={(washPerBar) => setC({ ...c, washPerBar })} /></Field>
+          <label className="chk"><input type="checkbox" checked={c.frontLight} onChange={(e) => setC({ ...c, frontLight: e.target.checked })} /> Front truss gets profiles for front light</label>
+          <p className="hint">Swap in real GDTF fixtures later from the Lighting step.</p>
+        </>
+      )}
+      {step === 4 && (
+        <>
+          <label className="chk"><input type="checkbox" checked={c.pa} onChange={(e) => setC({ ...c, pa: e.target.checked })} /> Left/right flown PA (angles worked out automatically)</label>
+          {c.pa && (
+            <>
+              <Field label="Element"><select value={c.paType} onChange={(e) => setC({ ...c, paType: e.target.value })}>{SPEAKER_TYPES.filter((s) => s.kind === 'line-array').map((s) => <option key={s.id} value={s.id}>{s.maker} {s.model}</option>)}</select></Field>
+              <Field label="Per side"><Num value={c.paCount} min={1} max={24} onChange={(paCount) => setC({ ...c, paCount })} /></Field>
+              <Field label="Pick height"><MM value={c.paTrim} onChange={(paTrim) => setC({ ...c, paTrim })} /></Field>
+              <label className="chk"><input type="checkbox" checked={c.subs} onChange={(e) => setC({ ...c, subs: e.target.checked })} /> Ground subs along the stage front</label>
+              {c.subs && (
+                <>
+                  <Field label="Sub"><select value={c.subType} onChange={(e) => setC({ ...c, subType: e.target.value })}>{SPEAKER_TYPES.filter((s) => s.kind === 'sub').map((s) => <option key={s.id} value={s.id}>{s.maker} {s.model}</option>)}</select></Field>
+                  <Field label="Quantity"><Num value={c.subCount} min={1} max={24} onChange={(subCount) => setC({ ...c, subCount })} /></Field>
+                </>
+              )}
+            </>
+          )}
+        </>
+      )}
+      {step === 5 && (
+        <>
+          <p className="hint">Ready to build. This adds to the current project. You can undo with Cmd/Ctrl+Z.</p>
+          <div className="kv">
+            <span>Stage</span><span>{mmTxt(c.stageW)} × {mmTxt(c.stageD)} × {mmTxt(c.stageH)}</span>
+            <span>Truss</span><span>{c.lines} × {mmTxt(c.lineLen)} {tt.model} @ {mmTxt(c.trim)}</span>
+            <span>Supports</span><span>{c.lines * Math.max(2, Math.ceil(c.lineLen / spacing) + 1)} {c.ground ? 'towers' : 'hoists'} @ ≤ {mmTxt(spacing)}</span>
+            <span>Fixtures</span><span>{c.lines * (c.perBar + c.washPerBar)}</span>
+            <span>PA</span><span>{c.pa ? `2 × ${c.paCount} ${findSpeaker(c.paType).model}${c.subs ? ` + ${c.subCount} subs` : ''}` : 'none'}</span>
+          </div>
+        </>
+      )}
+    </Modal>
+  )
+}
+
+// ======================= Settings =======================
+export function SettingsModal() {
+  const s = useStore()
+  const m: MachineProfile | undefined = s.machine
+  const [ver, setVer] = useState('')
+  const [upd, setUpd] = useState('')
+  useEffect(() => {
+    window.api.appVersion().then(setVer)
+  }, [])
+  return (
+    <Modal title="Settings" onClose={() => s.set({ showSettings: false })}>
+      <div className="cols2">
+        <div>
+          <div className="section">
+            <h4>Performance (auto-optimise)</h4>
+            <label className="chk"><input type="checkbox" checked={s.tierAuto} onChange={(e) => s.set({ tierAuto: e.target.checked, tier: e.target.checked && m ? m.tier : s.tier })} /> Optimise automatically for this computer</label>
+            <Field label="Quality">
+              <select value={s.tier} disabled={s.tierAuto} onChange={(e) => s.set({ tier: e.target.value as typeof s.tier })}>
+                <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option>
+              </select>
+            </Field>
+            <div className="kv">
+              <span>Resolution scale</span><span>{TIERS[s.tier].dpr.join('–')}×</span>
+              <span>Real light sources</span><span>{TIERS[s.tier].maxSpotLights}</span>
+              <span>Shadows</span><span>{TIERS[s.tier].shadows ? 'on' : 'off'}</span>
+              <span>Truss detail</span><span>{TIERS[s.tier].trussDetail}</span>
+            </div>
+          </div>
+          <div className="section">
+            <h4>Autosave</h4>
+            <label className="chk"><input type="checkbox" checked={s.autosave.enabled} onChange={(e) => s.set({ autosave: { ...s.autosave, enabled: e.target.checked } })} /> Autosave backups</label>
+            <Field label="Every"><Num value={s.autosave.minutes} unit="min" min={0.5} max={60} step={0.5} onChange={(minutes) => s.set({ autosave: { ...s.autosave, minutes } })} /></Field>
+            <label className="chk"><input type="checkbox" checked={s.autosave.toFile} onChange={(e) => s.set({ autosave: { ...s.autosave, toFile: e.target.checked } })} /> Also save to the project file</label>
+            <p className="hint">The last 10 backups are kept. After a crash you'll be offered the latest one.</p>
+            <div className="btns"><button className="btn small" onClick={() => window.api.autosaveOpenFolder()}>Open autosave folder</button></div>
+          </div>
+          <div className="section">
+            <h4>Grid</h4>
+            <Field label="Snap"><MM value={s.snap} onChange={(snap) => s.set({ snap })} /></Field>
+          </div>
+        </div>
+        <div>
+          <div className="section">
+            <h4>This computer</h4>
+            {m ? (
+              <div className="kv">
+                <span>CPU</span><span title={m.cpuModel}>{m.cpuModel.slice(0, 28)}</span>
+                <span>Threads</span><span>{m.cpuCores}</span>
+                <span>Memory</span><span>{m.totalMemGB.toFixed(0)} GB</span>
+                <span>GPU</span><span title={m.gpuRenderer}>{m.gpuRenderer.replace(/ANGLE \(|\)$/g, '').slice(0, 28)}</span>
+                <span>Max texture</span><span>{m.maxTexture}</span>
+                <span>Score</span><span>{m.score.toFixed(0)}</span>
+                <span>Recommended</span><span>{m.tier}</span>
+              </div>
+            ) : <p className="hint">Profiling…</p>}
+          </div>
+          <div className="section">
+            <h4>Updates</h4>
+            <div className="kv"><span>Version</span><span>{ver}</span></div>
+            <div className="btns"><button className="btn" onClick={async () => { setUpd('Checking…'); const r = await window.api.updateCheck(); setUpd(r.state === 'dev' ? 'Updates are checked in installed builds only.' : r.state === 'error' ? `Error: ${r.message}` : 'Checked – you will be notified if an update is available.') }}>Check for updates</button></div>
+            {upd && <p className="hint">{upd}</p>}
+          </div>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+// ======================= Import PDF / DXF underlay =======================
+export function UnderlayImportModal() {
+  const set = useStore((s) => s.set)
+  const commit = useStore((s) => s.commit)
+  const [file, setFile] = useState<{ name: string; kind: 'pdf' | 'dxf' } | null>(null)
+  const [pdf, setPdf] = useState<PdfInfo | null>(null)
+  const [dxf, setDxf] = useState<DxfInfo | null>(null)
+  const [pages, setPages] = useState<Set<number>>(new Set([1]))
+  const [layers, setLayers] = useState<Set<string>>(new Set())
+  const [scale, setScale] = useState(100)
+  const [unitScale, setUnitScale] = useState(0.001)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const pick = async () => {
+    setErr('')
+    const f = await window.api.openFiles([{ name: 'Drawings', extensions: ['pdf', 'dxf'] }, { name: 'Vectorworks / DWG (export DXF first)', extensions: ['vwx', 'dwg'] }])
+    if (!f[0]) return
+    const ext = f[0].name.split('.').pop()!.toLowerCase()
+    if (ext === 'vwx' || ext === 'dwg') return setErr(`${ext.toUpperCase()} is a closed format. In ${ext === 'vwx' ? 'Vectorworks use File › Export › DXF/DWG, PDF or MVR' : 'AutoCAD use Save As › DXF'}, then import that file here (MVR goes through File › Import MVR).`)
+    setBusy(true)
+    try {
+      if (ext === 'pdf') {
+        setPdf(await openPdf(f[0].data))
+        setFile({ name: f[0].name, kind: 'pdf' })
+      } else {
+        const info = parseDxf(new TextDecoder().decode(f[0].data))
+        setDxf(info)
+        setUnitScale(info.unitScale)
+        setLayers(new Set(info.layers.map((l) => l.name)))
+        setFile({ name: f[0].name, kind: 'dxf' })
+      }
+    } catch (e) {
+      setErr(String(e))
+    }
+    setBusy(false)
+  }
+  const doImport = async () => {
+    setBusy(true)
+    const out: Underlay[] = []
+    if (file?.kind === 'pdf' && pdf) for (const i of [...pages].sort()) out.push(await pdfPageUnderlay(pdf, i, scale, file.name))
+    if (file?.kind === 'dxf' && dxf) out.push(dxfUnderlay(dxf, file.name, [...layers], unitScale, true))
+    commit((p) => { p.underlays.push(...out) })
+    setBusy(false)
+    set({ status: `Imported ${out.length} underlay${out.length === 1 ? '' : 's'}` })
+    close()
+  }
+  const close = () => set({ showUnderlay: false })
+  return (
+    <Modal
+      title="Import drawing as underlay"
+      wide
+      onClose={close}
+      footer={<><span className="hint" style={{ margin: 0 }}>{file?.name ?? 'PDF pages or DXF layers'}</span><div className="row" style={{ flex: 'none' }}><button className="btn" onClick={close}>Cancel</button><button className="btn primary" disabled={!file || busy} onClick={doImport}>{busy ? 'Working…' : 'Import'}</button></div></>}
+    >
+      <div className="btns"><button className="btn primary" onClick={pick}>Choose PDF or DXF…</button></div>
+      {err && <p className="warn">{err}</p>}
+      {file?.kind === 'pdf' && pdf && (
+        <>
+          <Field label="Drawing scale"><div className="row"><span style={{ flex: 'none' }}>1 :</span><Num value={scale} min={1} onChange={setScale} /></div></Field>
+          <p className="hint">Choose the sheets to bring in. Each becomes its own underlay you can move and rotate.</p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 8 }}>
+            {pdf.pages.map((pg) => (
+              <label key={pg.index} className="card" style={{ cursor: 'default', outline: pages.has(pg.index) ? '1px solid var(--accent)' : 'none' }}>
+                <img src={pg.thumb} style={{ width: '100%', background: '#fff' }} />
+                <div className="chk"><input type="checkbox" checked={pages.has(pg.index)} onChange={() => setPages((s) => { const n = new Set(s); n.has(pg.index) ? n.delete(pg.index) : n.add(pg.index); return n })} /> Page {pg.index} · {mmTxt((pg.widthPt / 72) * 0.0254 * scale)} wide</div>
+              </label>
+            ))}
+          </div>
+        </>
+      )}
+      {file?.kind === 'dxf' && dxf && (
+        <>
+          <Field label="Units">
+            <select value={unitScale} onChange={(e) => setUnitScale(Number(e.target.value))}>
+              <option value={0.001}>Millimetres</option><option value={0.01}>Centimetres</option><option value={1}>Metres</option><option value={0.0254}>Inches</option><option value={0.3048}>Feet</option>
+            </select>
+          </Field>
+          <p className="hint">File says: {dxf.unitName}. Size: {((dxf.bounds.maxX - dxf.bounds.minX) * unitScale).toFixed(2)} × {((dxf.bounds.maxY - dxf.bounds.minY) * unitScale).toFixed(2)} m. Drawing is centred on X with its lowest Y at the downstage edge.</p>
+          <div className="btns"><button className="btn small" onClick={() => setLayers(new Set(dxf.layers.map((l) => l.name)))}>All</button><button className="btn small" onClick={() => setLayers(new Set())}>None</button></div>
+          <div className="list" style={{ maxHeight: 320 }}>
+            {dxf.layers.map((l) => (
+              <label key={l.name} className="li"><input type="checkbox" checked={layers.has(l.name)} onChange={() => setLayers((s) => { const n = new Set(s); n.has(l.name) ? n.delete(l.name) : n.add(l.name); return n })} /><div className="t"><div className="a">{l.name}</div></div><span className="tag">{l.count}</span></label>
+            ))}
+          </div>
+        </>
+      )}
+    </Modal>
+  )
+}
+
+export { uid }

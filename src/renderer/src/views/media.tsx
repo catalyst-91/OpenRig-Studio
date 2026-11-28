@@ -1,0 +1,128 @@
+import { useEffect, useMemo, useState } from 'react'
+import * as THREE from 'three'
+import type { BoxObj, Underlay } from '../lib/types'
+
+// ---------- media sources (cached per key so several screens can share one feed) ----------
+const cache = new Map<string, Promise<THREE.Texture | null>>()
+
+async function fileUrl(path: string, mime: string) {
+  const data: Uint8Array = await window.api.readFile(path)
+  return URL.createObjectURL(new Blob([data.slice().buffer as ArrayBuffer], { type: mime }))
+}
+
+function videoTexture(v: HTMLVideoElement) {
+  const t = new THREE.VideoTexture(v)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+export function mediaTexture(m: NonNullable<BoxObj['media']>): Promise<THREE.Texture | null> {
+  const key = `${m.kind}|${m.path ?? ''}|${m.deviceId ?? ''}|${m.sourceId ?? ''}`
+  if (cache.has(key)) return cache.get(key)!
+  const p = (async () => {
+    try {
+      if (m.kind === 'image' && m.path) {
+        const ext = m.path.split('.').pop()?.toLowerCase()
+        const url = await fileUrl(m.path, ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg')
+        const t = await new THREE.TextureLoader().loadAsync(url)
+        t.colorSpace = THREE.SRGBColorSpace
+        return t
+      }
+      const v = document.createElement('video')
+      v.muted = true
+      v.loop = true
+      v.playsInline = true
+      if (m.kind === 'video' && m.path) {
+        const ext = m.path.split('.').pop()?.toLowerCase()
+        v.src = await fileUrl(m.path, ext === 'webm' ? 'video/webm' : ext === 'mov' ? 'video/quicktime' : 'video/mp4')
+      } else if (m.kind === 'camera') {
+        await window.api.askCamera()
+        v.srcObject = await navigator.mediaDevices.getUserMedia({ video: m.deviceId ? { deviceId: { exact: m.deviceId }, width: 1920, height: 1080 } : true, audio: false })
+      } else if (m.kind === 'window' && m.sourceId) {
+        v.srcObject = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: m.sourceId, maxWidth: 1920, maxHeight: 1080 } } as unknown as MediaTrackConstraints
+        })
+      } else return null
+      await v.play()
+      return videoTexture(v)
+    } catch (e) {
+      console.warn('media failed', e)
+      cache.delete(key)
+      return null
+    }
+  })()
+  cache.set(key, p)
+  return p
+}
+
+export async function listCameras() {
+  try {
+    await window.api.askCamera()
+    const tmp = await navigator.mediaDevices.getUserMedia({ video: true }).catch(() => null)
+    tmp?.getTracks().forEach((t) => t.stop())
+  } catch {
+    /* permission denied */
+  }
+  const devs = await navigator.mediaDevices.enumerateDevices()
+  return devs.filter((d) => d.kind === 'videoinput').map((d) => ({ id: d.deviceId, label: d.label || 'Camera' }))
+}
+
+/** Front face (−Y) of a screen box shows the media. */
+export function ScreenFace({ o }: { o: BoxObj }) {
+  const [tex, setTex] = useState<THREE.Texture | null>(null)
+  const m = o.media
+  useEffect(() => {
+    let live = true
+    if (!m || m.kind === 'none') return setTex(null)
+    mediaTexture(m).then((t) => live && setTex(t))
+    return () => {
+      live = false
+    }
+  }, [m?.kind, m?.path, m?.deviceId, m?.sourceId]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!tex) return null
+  const b = m?.brightness ?? 1
+  return (
+    <mesh position={[0, -o.size.y / 2 - 0.002, 0]} rotation={[Math.PI / 2, 0, 0]}>
+      <planeGeometry args={[o.size.x, o.size.z]} />
+      <meshBasicMaterial map={tex} color={new THREE.Color(b, b, b)} toneMapped={false} side={THREE.DoubleSide} />
+    </mesh>
+  )
+}
+
+// ---------- underlays ----------
+export function UnderlayMesh({ u }: { u: Underlay }) {
+  const tex = useMemo(() => {
+    if (!u.image) return null
+    const t = new THREE.TextureLoader().load(u.image)
+    t.colorSpace = THREE.SRGBColorSpace
+    return t
+  }, [u.image])
+  const lines = useMemo(() => {
+    if (u.kind !== 'dxf' || !u.segments) return null
+    const pts: number[] = []
+    for (const l of u.layersOn ?? Object.keys(u.segments)) {
+      const s = u.segments[l] ?? []
+      for (let i = 0; i < s.length; i += 4) pts.push(s[i], s[i + 1], 0, s[i + 2], s[i + 3], 0)
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
+    return g
+  }, [u.kind, u.segments, u.layersOn])
+  if (!u.visible) return null
+  return (
+    <group position={[u.offset.x, u.offset.y, u.z]} rotation={[0, 0, (u.rotation * Math.PI) / 180]}>
+      {tex && u.widthM && u.heightM && (
+        <mesh>
+          <planeGeometry args={[u.widthM, u.heightM]} />
+          <meshBasicMaterial map={tex} transparent opacity={u.opacity} depthWrite={false} toneMapped={false} />
+        </mesh>
+      )}
+      {lines && (
+        <lineSegments geometry={lines}>
+          <lineBasicMaterial color={u.color} transparent opacity={u.opacity} />
+        </lineSegments>
+      )}
+    </group>
+  )
+}
