@@ -483,7 +483,7 @@ export function SettingsModal() {
           <div className="section">
             <h4>Updates</h4>
             <div className="kv"><span>Version</span><span>{ver}</span></div>
-            <div className="btns"><button className="btn" onClick={async () => { setUpd('Checking…'); const r = await window.api.updateCheck(); setUpd(r.state === 'dev' ? 'Updates are checked in installed builds only.' : r.state === 'error' ? `Error: ${r.message}` : 'Checked – you will be notified if an update is available.') }}>Check for updates</button></div>
+            <div className="btns"><button className="btn" onClick={async () => { setUpd('Checking…'); const r = await window.api.updateCheck(); setUpd(r.state === 'dev' ? 'Updates are checked in installed builds only.' : r.state === 'unconfigured' ? 'This build has no update feed. Download the latest installer from GitHub Releases.' : r.state === 'error' ? `Error: ${r.message}` : 'Checked – you will be notified if an update is available.') }}>Check for updates</button></div>
             {upd && <p className="hint">{upd}</p>}
           </div>
         </div>

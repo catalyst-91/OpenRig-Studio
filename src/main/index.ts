@@ -333,8 +333,11 @@ ipcMain.handle('media:askCamera', async () => {
 })
 
 // ---------- auto update (GitHub Releases) ----------
+function hasUpdateConfig(): boolean {
+  return app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml'))
+}
 function setupUpdater() {
-  if (!app.isPackaged) return
+  if (!hasUpdateConfig()) return
   autoUpdater.autoDownload = true
   autoUpdater.on('update-available', (i) => win?.webContents.send('update:status', { state: 'available', version: i.version }))
   autoUpdater.on('download-progress', (p) => win?.webContents.send('update:status', { state: 'downloading', percent: p.percent }))
@@ -345,6 +348,7 @@ function setupUpdater() {
 }
 ipcMain.handle('update:check', async () => {
   if (!app.isPackaged) return { state: 'dev' }
+  if (!hasUpdateConfig()) return { state: 'unconfigured' }
   const r = await autoUpdater.checkForUpdates().catch((e) => ({ error: String(e) }))
   return r && 'error' in r ? { state: 'error', message: r.error } : { state: 'checked' }
 })
