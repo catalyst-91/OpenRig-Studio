@@ -5,6 +5,7 @@ import type { FixtureClass, SceneObj } from '../lib/types'
 
 /** Colour code used everywhere: steps, list tiles, tags, 3D labels, plots. */
 export const CAT = {
+  projection: '#6fa5e8',
   venue: '#8f9aa8',
   rigging: '#e8762b',
   truss: '#b9c2ce',

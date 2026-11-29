@@ -9,6 +9,7 @@ import { arrayGeometry } from '../engine/analysis'
 import type { TierSettings } from '../engine/perf'
 import { rad } from '../engine/rigmath'
 import type { LiveLook } from '../lib/dmx'
+import { ProjectionMesh } from './ProjectionMesh'
 import { ScreenFace } from './media'
 
 const D2R = Math.PI / 180
@@ -339,9 +340,10 @@ export function BoxMesh({ o, selected }: { o: BoxObj; selected: boolean }) {
     <group>
       <mesh castShadow receiveShadow>
         <boxGeometry args={[o.size.x, o.size.y, o.size.z]} />
-        <meshStandardMaterial color={selected ? SEL : o.role === 'screen' ? '#0b0c0e' : o.color} roughness={o.role === 'screen' ? 0.4 : 0.85} />
+        <meshStandardMaterial color={selected ? SEL : o.projection ? '#d9e2eb' : '#0b0c0e'} roughness={o.projection ? 0.85 : 0.4} />
       </mesh>
-      {o.role === 'screen' && <ScreenFace o={o} />}
+      {!o.projection?.surface && <ScreenFace o={o} />}
+      {o.projection && <ProjectionMesh screen={o} />}
     </group>
   )
 }

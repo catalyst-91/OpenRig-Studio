@@ -21,7 +21,7 @@ export function LedSetupModal() {
   const objects = useStore((s) => s.project.objects)
   const power = useStore((s) => s.project.power)
   const update = useStore((s) => s.updateObj)
-  const walls = useMemo(() => objects.filter((o): o is BoxObj => o.kind === 'box' && o.role === 'screen'), [objects])
+  const walls = useMemo(() => objects.filter((o): o is BoxObj => o.kind === 'box' && o.role === 'screen' && !o.projection), [objects])
   const o = walls.find((w) => w.id === id) ?? walls[0]
   const [mode, setMode] = useState<Mode>('data')
   const [copyFrom, setCopyFrom] = useState('')

@@ -17,13 +17,13 @@ function videoTexture(v: HTMLVideoElement) {
 }
 
 export function mediaTexture(m: NonNullable<BoxObj['media']>): Promise<THREE.Texture | null> {
-  const key = `${m.kind}|${m.path ?? ''}|${m.deviceId ?? ''}|${m.sourceId ?? ''}`
+  const key = m.kind === 'image' && m.imageData ? m.imageData : `${m.kind}|${m.path ?? ''}|${m.deviceId ?? ''}|${m.sourceId ?? ''}`
   if (cache.has(key)) return cache.get(key)!
   const p = (async () => {
     try {
-      if (m.kind === 'image' && m.path) {
-        const ext = m.path.split('.').pop()?.toLowerCase()
-        const url = await fileUrl(m.path, ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg')
+      if (m.kind === 'image' && (m.imageData || m.path)) {
+        const ext = m.path?.split('.').pop()?.toLowerCase()
+        const url = m.imageData ?? await fileUrl(m.path!, ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg')
         const t = await new THREE.TextureLoader().loadAsync(url)
         t.colorSpace = THREE.SRGBColorSpace
         return t
@@ -75,11 +75,12 @@ export function ScreenFace({ o }: { o: BoxObj }) {
   useEffect(() => {
     let live = true
     if (!m || m.kind === 'none') return setTex(null)
+    setTex(null)
     mediaTexture(m).then((t) => live && setTex(t))
     return () => {
       live = false
     }
-  }, [m?.kind, m?.path, m?.deviceId, m?.sourceId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [m?.kind, m?.path, m?.imageData, m?.deviceId, m?.sourceId]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!tex) return null
   const b = m?.brightness ?? 1
   return (

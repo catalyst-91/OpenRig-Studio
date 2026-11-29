@@ -44,11 +44,12 @@ The step bar runs in the order a show is built:
 | 4 | **Lighting** | GDTF files from Downloads or manual import, plus GDTF Share search and download |
 | 5 | **Audio / PA** | ~150 speakers and flying frames with frame limits, auto-splay, CoG-balanced picks, delays, SPL map |
 | 6 | **LED Walls** | Flown wall support planning, wall rigging, processor and cabling setup |
-| 7 | **Structural Check** | Beam analysis of every truss, hoist loads × dynamic factor, 3D heat map, connection check |
-| 8 | **Patch & Power** | DMX auto-patch and checker; power plan across house circuits and 3-phase distros |
-| 9 | **Visualise & DMX** | Art-Net / sACN input and output, built-in faders, media on LED walls |
-| 10 | **Plot & Paperwork** | Plots, elevations, schedules, reports and a titled PDF set with your logo |
-| 11 | **Console Export** | grandMA3, grandMA2 / MA 3D, ETC Eos, ChamSys, any MVR app, Vectorworks/Lightwright, CSV, DXF, array sheets |
+| 7 | **Projection** | Projector and lens library, throw and edge blends, mapping previews for walls, tables and set pieces |
+| 8 | **Structural Check** | Beam analysis of every truss, hoist loads × dynamic factor, 3D heat map, connection check |
+| 9 | **Patch & Power** | DMX auto-patch and checker; power plan across house circuits and 3-phase distros |
+| 10 | **Visualise & DMX** | Art-Net / sACN input and output, built-in faders, media on LED walls |
+| 11 | **Plot & Paperwork** | Plots, elevations, schedules, reports and a titled PDF set with your logo |
+| 12 | **Console Export** | grandMA3, grandMA2 / MA 3D, ETC Eos, ChamSys, any MVR app, Vectorworks/Lightwright, CSV, DXF, array sheets |
 
 Not sure where to start? **Layout Assistant** asks about the stage, truss, hoists, lights and PA, then builds a working rig.
 

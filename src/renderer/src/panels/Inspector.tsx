@@ -1,3 +1,4 @@
+import { ProjectionFields } from './Projection'
 import { offerLedSupport } from './VenueRigging'
 import { housePoints, reviewedHousePoint } from '../engine/houseRigging'
 import { Fragment, useMemo } from 'react'
@@ -10,7 +11,8 @@ import { cubeKg, isVertical } from '../engine/joints'
 import { Globe } from 'lucide-react'
 import { LED_PANELS, specSearchUrl } from '../library/power'
 import { ledBuild, elecOf } from '../engine/led'
-import { MATERIALS, loadSetImage } from '../views/setMeshes'
+import { ObjectArtwork } from './ImagePicker'
+import { MATERIALS } from '../views/setMeshes'
 import { ROOF_ATTACH, TRUSS_ATTACH, defaultRig, motorSpec, rigStack, type RigSettings } from '../library/hardware'
 import { SLING_MATERIALS, steelMakeUp } from '../engine/rigmath'
 import { Field, MM, Num, Txt, Util, UtilBar, mmTxt } from './ui'
@@ -584,20 +586,15 @@ function BoxFields({ o }: { o: BoxObj }) {
       </Field>
       <Field label="Weight"><Num value={o.weightKg} unit="kg" onChange={(weightKg) => update(o.id, { weightKg })} /></Field>
       <Field label="Colour"><input type="color" value={o.color} onChange={(e) => update(o.id, { color: e.target.value })} /></Field>
+      {o.role === 'screen' && !o.projection && <ObjectArtwork object={o} kind="media" />}
       {o.role !== 'screen' && <SetFields o={o} />}
-      {o.role === 'screen' ? <LedWallFields o={o} /> : <PowerField o={o} />}
+      {o.projection ? <ProjectionFields screen={o} /> : o.role === 'screen' ? <LedWallFields o={o} /> : <PowerField o={o} />}
     </div>
   )
 }
 
 function SetFields({ o }: { o: BoxObj }) {
   const update = useStore((s) => s.updateObj)
-  const pick = async () => {
-    const files = await window.api.openFiles([{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'svg'] }])
-    if (!files.length) return
-    const { url } = await loadSetImage(files[0].data, files[0].name)
-    update(o.id, { image: url })
-  }
   return (
     <>
       <Field label="Shape">
@@ -619,12 +616,7 @@ function SetFields({ o }: { o: BoxObj }) {
         </select>
       </Field>
       <Field label="Opacity"><input type="range" min={0.05} max={1} step={0.05} value={o.opacity ?? 1} onChange={(e) => update(o.id, { opacity: Number(e.target.value) })} /></Field>
-      <Field label="Picture">
-        <div className="row">
-          <button className="btn small" onClick={pick}>{o.image ? 'Replace…' : 'Add picture…'}</button>
-          {o.image && <button className="btn small" onClick={() => update(o.id, { image: undefined })}>Remove</button>}
-        </div>
-      </Field>
+      {!o.projection && <ObjectArtwork object={o} kind="surface" />}
       {o.image && (
         <Field label="On faces">
           <select value={o.imageFaces ?? 'front'} onChange={(e) => update(o.id, { imageFaces: e.target.value as BoxObj['imageFaces'] })}>

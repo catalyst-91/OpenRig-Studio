@@ -1,4 +1,6 @@
+import { ImagePickerButton, ObjectArtwork } from './ImagePicker'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ProjectionSide } from './Projection'
 import { offerLedSupport } from './VenueRigging'
 import { housePoints, reviewedHousePoint } from '../engine/houseRigging'
 import { ledBuild, elecOf } from '../engine/led'
@@ -20,6 +22,7 @@ const hintFor: Record<string, string> = {
   rigging: 'Add rig points and chain hoists. Click a hoist type, then click in the view. Hoists snap onto the nearest truss. Use the Rigging Calculator for bridles, slings and steel.',
   truss: 'Click a truss type, then click in the view to place it. Set length and trim height in the Inspector. Each truss needs at least two hoists or towers. Switch to Upright to stand truss vertically; where trusses meet you will be offered a corner cube.',
   lighting: 'Choose a local .gdtf file or download a fixture from GDTF Share. Click in the view to place it.',
+  projection: 'Plan projector positions and edge blends. Preview mapped artwork on walls, tables and set pieces.',
   led: 'Build LED walls, set up data and power runs, and plan flown support.',
   audio: 'Place line arrays, subs and point sources. Set quantity, splay angles and pick points in the Inspector. Picks attach to a hoist directly above them.',
   structural: 'Live check of every truss span, hoist and bridle. Red means over the limit. Turn on the heat map to see utilisation in 3D.',
@@ -42,6 +45,7 @@ export function StepPanel({ analysis }: { analysis: Analysis }) {
         {step === 'lighting' && <LightingStep />}
         {step === 'audio' && <AudioStep />}
         {step === 'led' && <LedSide />}
+        {step === 'projection' && <ProjectionSide />}
         {step === 'structural' && <StructuralStep analysis={analysis} />}
         {step === 'patch' && <PatchPowerSide />}
         {step === 'visualise' && <VisualiseSide />}
@@ -53,7 +57,7 @@ export function StepPanel({ analysis }: { analysis: Analysis }) {
 }
 
 function stepTitle(s: string) {
-  return { venue: 'Venue & Stage', rigging: 'Rig Points & Hoists', truss: 'Truss', lighting: 'Lighting', audio: 'Audio / PA', led: 'LED Walls', structural: 'Structural Check', patch: 'Patch & Power', visualise: 'Visualise & DMX', plot: 'Plot & Paperwork', export: 'Console Export' }[s] ?? s
+  return { venue: 'Venue & Stage', rigging: 'Rig Points & Hoists', truss: 'Truss', lighting: 'Lighting', audio: 'Audio / PA', led: 'LED Walls', projection: 'Projection', structural: 'Structural Check', patch: 'Patch & Power', visualise: 'Visualise & DMX', plot: 'Plot & Paperwork', export: 'Console Export' }[s] ?? s
 }
 
 // ---------------- 1 venue ----------------
@@ -231,22 +235,30 @@ function SetDesign() {
   const addObjects = useStore((s) => s.addObjects)
   const objects = useStore((s) => s.project.objects)
   const selection = useStore((s) => s.selection)
-  const update = useStore((s) => s.updateObj)
   const set = useStore((s) => s.set)
   const [opt, setOpt] = useState({ as: 'cutout' as 'cutout' | 'flat' | 'backdrop' | 'selected', removeBg: true, height: 3 })
   const target = objects.find((o) => o.kind === 'box' && selection.includes(o.id)) as BoxObj | undefined
-  const importImage = async () => {
-    const files = await window.api.openFiles([{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'svg'] }])
-    if (!files.length) return
-    const f = files[0]
-    const { url, aspect } = await loadSetImage(f.data, f.name, { removeBg: opt.as === 'cutout' && opt.removeBg })
-    const top = stageTop(objects)
-    const name = f.name.replace(/\.[^.]+$/, '')
-    if (opt.as === 'selected' && target) {
-      update(target.id, { image: url, imageFaces: target.imageFaces ?? 'front' })
-      set({ status: `Applied ${f.name} to ${target.name}` })
+  const importImage = async (art: { url: string; name: string }) => {
+    let url = art.url
+    let aspect: number
+    try {
+      if (opt.as === 'cutout' && opt.removeBg) {
+        const data = new Uint8Array(await (await fetch(art.url)).arrayBuffer())
+        const image = await loadSetImage(data, art.url.startsWith('data:image/jpeg') ? 'artwork.jpg' : 'artwork.png', { removeBg: true })
+        url = image.url
+        aspect = image.aspect
+      } else {
+        const image = new Image()
+        image.src = art.url
+        await image.decode()
+        aspect = image.naturalWidth / image.naturalHeight
+      }
+    } catch {
+      set({ status: 'Could not load the selected set picture.' })
       return
     }
+    const top = stageTop(objects)
+    const name = art.name.replace(/\.[^.]+$/, '')
     const h = opt.as === 'backdrop' ? 7 : opt.height
     const w = Math.round(h * aspect * 1000) / 1000
     const b = makeBox(name, { x: 0, y: opt.as === 'backdrop' ? 7.8 : 5, z: top + h / 2 }, { x: w, y: opt.as === 'cutout' ? 0.02 : 0.08, z: h }, 'set', '#7a7f88', 'Set')
@@ -277,7 +289,9 @@ function SetDesign() {
       </Field>
       {(opt.as === 'cutout' || opt.as === 'flat') && <Field label="Height"><MM value={opt.height} onChange={(height) => setOpt({ ...opt, height })} /></Field>}
       {opt.as === 'cutout' && <Field label="Remove background"><input type="checkbox" checked={opt.removeBg} onChange={(e) => setOpt({ ...opt, removeBg: e.target.checked })} /></Field>}
-      <div className="btns"><button className="btn" onClick={importImage}>Import picture…</button></div>
+      {opt.as === 'selected'
+        ? target && <ObjectArtwork object={target} kind={target.role === 'screen' || target.projection ? 'media' : 'surface'} />
+        : <ImagePickerButton label="Choose set picture…" onApply={(art) => void importImage(art)} />}
     </div>
   )
 }
@@ -816,7 +830,7 @@ function LedSide() {
   const power = useStore((s) => s.project.power)
   const set = useStore((s) => s.set)
   const update = useStore((s) => s.updateObj)
-  const walls = useMemo(() => objects.filter((o): o is BoxObj => o.kind === 'box' && o.role === 'screen'), [objects])
+  const walls = useMemo(() => objects.filter((o): o is BoxObj => o.kind === 'box' && o.role === 'screen' && !o.projection), [objects])
   const addWall = (mount: 'flown' | 'ground') => {
     const stage = objects.find((o): o is BoxObj => o.kind === 'box' && o.role === 'deck')
     const wall = makeBox(`LED wall ${walls.length + 1}`, {

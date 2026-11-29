@@ -18,7 +18,7 @@ import { LedSetupModal } from './panels/LedSetup'
 import { CommandPalette, JoinPrompt, ShortcutsModal, Welcome, pushRecent } from './panels/Extras'
 import { useMeasure } from './views/Viewport3D'
 import { CAT, Glyph, type Cat } from './panels/icons'
-import { Box, Cable, Calculator, ChevronRight, Copy, FilePlus2, FileText, FolderOpen, Grid3x3, HelpCircle, Import, Keyboard, LayoutTemplate, Lightbulb, Move3d, Redo2, RotateCw, Ruler, Save, Scan, Search, Send, Settings, ShieldCheck, SlidersHorizontal, Sun, Trash2, Undo2 } from 'lucide-react'
+import { Box, Cable, Calculator, ChevronRight, Copy, FilePlus2, FileText, FolderOpen, Grid3x3, HelpCircle, Import, Keyboard, LayoutTemplate, Lightbulb, Move3d, Projector, Redo2, RotateCw, Ruler, Save, Scan, Search, Send, Settings, ShieldCheck, SlidersHorizontal, Sun, Trash2, Undo2 } from 'lucide-react'
 
 const STEP_ICON: Record<string, () => React.ReactElement> = {
   venue: () => <Glyph.deck size={15} />,
@@ -27,6 +27,7 @@ const STEP_ICON: Record<string, () => React.ReactElement> = {
   lighting: () => <Glyph.moving size={15} />,
   audio: () => <Glyph.array size={15} />,
   led: () => <Grid3x3 size={15} strokeWidth={1.6} />,
+  projection: () => <Projector size={15} strokeWidth={1.6} />,
   structural: () => <ShieldCheck size={15} strokeWidth={1.6} />,
   patch: () => <Cable size={15} strokeWidth={1.6} />,
   visualise: () => <SlidersHorizontal size={15} strokeWidth={1.6} />,
@@ -208,6 +209,7 @@ export function App() {
       lighting: fx.length > 0,
       audio: has('speaker'),
       led: project.objects.some((o) => o.kind === 'box' && o.role === 'screen' && !!o.led),
+      projection: project.objects.some((o) => o.kind === 'box' && !!o.projection),
       structural: project.objects.length > 0 && !aErr,
       patch: fx.length > 0 && fx.every((f) => (f as { address: number }).address > 0) && !patch.issues.some((i) => i.level === 'error')
     } as Record<string, boolean>

@@ -1,3 +1,4 @@
+import { ObjectArtwork } from './ImagePicker'
 import { useEffect, useState, useMemo } from 'react'
 import { useStore } from '../lib/store'
 import type { BoxObj, FixtureObj, ScreenMedia } from '../lib/types'
@@ -171,10 +172,11 @@ function ScreenSetup() {
           <option value="window">Window or screen capture</option>
         </select>
       </Field>
-      {(m.kind === 'image' || m.kind === 'video') && (
+      <ObjectArtwork object={scr} kind="media" />
+      {m.kind === 'video' && (
         <div className="btns">
           <button className="btn" onClick={async () => {
-            const f = await window.api.openFiles(m.kind === 'image' ? [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] : [{ name: 'Video', extensions: ['mp4', 'mov', 'webm', 'm4v'] }])
+            const f = await window.api.openFiles([{ name: 'Video', extensions: ['mp4', 'mov', 'webm', 'm4v'] }])
             if (f[0]) setM({ path: f[0].path, label: f[0].name })
           }}>Choose file…</button>
           <span className="hint" style={{ margin: 0 }}>{m.label}</span>

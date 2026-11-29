@@ -1,6 +1,7 @@
 // Set and stage pieces: shapes (riser, round riser, ramp, stairs, arch, flat, drape), surface
 // materials with procedural textures, and imported pictures for scenic art and cut-outs.
 // Geometry is built in the scene's Z-up frame, centred on the object position, front facing −Y.
+import { ProjectionMesh } from './ProjectionMesh'
 import { useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
 import type { BoxObj, SetMaterial } from '../lib/types'
@@ -198,6 +199,7 @@ export function SetPieceMesh({ o, selected, realistic, selColor }: { o: BoxObj; 
   const cutout = !!img && o.shape === 'flat'
   return (
     <group>
+      {o.projection && <ProjectionMesh screen={o} geometry={geos} />}
       {!cutout && geos.map((g, i) => <mesh key={i} geometry={g} material={m} castShadow receiveShadow />)}
       {imgMat && (
         <>
@@ -249,7 +251,7 @@ export async function loadSetImage(data: Uint8Array, name: string, opts: { max?:
       }
       g.putImageData(px, 0, 0)
     }
-    const png = opts.removeBg || type === 'image/png' || type === 'image/svg+xml'
+    const png = opts.removeBg || type !== 'image/jpeg'
     return { url: c.toDataURL(png ? 'image/png' : 'image/jpeg', 0.9), aspect: c.width / c.height }
   } finally {
     URL.revokeObjectURL(url)

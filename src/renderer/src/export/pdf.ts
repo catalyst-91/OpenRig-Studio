@@ -1,6 +1,7 @@
 import type { Project, SpeakerType } from '../lib/types'
 import type { Analysis } from '../engine/analysis'
 import { plotSvg } from './plot'
+import { projectionReport } from './projectionReport'
 import { ledBuildReport, ledCablingReport } from './ledReports'
 import {
   PRINT_CSS, bridleReport, hoistReport, powerPlanReport, rigHardwareReport, instrumentSchedule, patchReport, speakerReport, titleBlockHtml, trussReport, warningsReport, weightSummary
@@ -9,9 +10,9 @@ import {
 export type PageId =
   | 'lighting' | 'rigging' | 'audio' | 'front' | 'side'
   | '3d-current' | '3d-iso' | '3d-front' | '3d-top'
-  | 'schedule' | 'hoists' | 'rigstack' | 'truss' | 'bridles' | 'speakers' | 'patch' | 'weights' | 'power' | 'led-build' | 'led-data' | 'led-power' | 'warnings'
+  | 'schedule' | 'hoists' | 'rigstack' | 'truss' | 'bridles' | 'speakers' | 'patch' | 'weights' | 'power' | 'led-build' | 'led-data' | 'led-power' | 'projection' | 'warnings'
 
-export const PAGES: { id: PageId; title: string; group: 'Drawings' | '3D views' | 'Paperwork'; needs?: 'led' }[] = [
+export const PAGES: { id: PageId; title: string; group: 'Drawings' | '3D views' | 'Paperwork'; needs?: 'led' | 'projection' }[] = [
   { id: 'lighting', title: 'Lighting Plot', group: 'Drawings' },
   { id: 'rigging', title: 'Rigging Plot', group: 'Drawings' },
   { id: 'audio', title: 'Audio / PA Plan', group: 'Drawings' },
@@ -33,6 +34,7 @@ export const PAGES: { id: PageId; title: string; group: 'Drawings' | '3D views' 
   { id: 'led-build', title: 'LED Wall Build & Rigging', group: 'Paperwork', needs: 'led' },
   { id: 'led-data', title: 'LED Data Cabling', group: 'Paperwork', needs: 'led' },
   { id: 'led-power', title: 'LED Power Cabling', group: 'Paperwork', needs: 'led' },
+  { id: 'projection', title: 'Projection Plan', group: 'Paperwork', needs: 'projection' },
   { id: 'warnings', title: 'Checks & Warnings', group: 'Paperwork' }
 ]
 
@@ -71,6 +73,8 @@ export function buildPdfHtml(p: Project, a: Analysis, pages: PageId[], images: P
         return powerPlanReport(p)
       case 'rigstack':
         return rigHardwareReport(p, a)
+      case 'projection':
+        return projectionReport(p)
       case 'led-build':
         return ledBuildReport(p)
       case 'led-data':

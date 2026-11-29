@@ -72,11 +72,12 @@ The tabs along the top run in the order a show is built. Each tab is colour-code
 | 4 Lighting | Search local GDTF files or sign in to GDTF Share to download profiles. Select a fixture, then click in the view. |
 | 5 Audio / PA | About 150 speakers and flying frames from L-Acoustics, d&b, Meyer, JBL, Martin Audio, Adamson, NEXO, RCF, Coda, EV, Outline and others, with frame limits (max boxes, extension bars, stack height, WLL). Line arrays with auto-splay, front/rear picks balanced to the centre of gravity, delay times from measured positions, and an approximate SPL map. |
 | 6 LED Walls | Add walls, plan a dedicated truss and motors, and configure data and power runs. |
-| 7 Structural Check | Beam analysis of every truss (bending, shear, deflection, reactions), hoist loads × dynamic factor, a 3D heat map, and a check for anything in the air that isn't connected. |
-| 8 Patch & Power | DMX auto-populate and a checker that warns before a universe overflows. The power plan works from house circuits and/or 3-phase distros, adding distros as each fills. |
-| 9 Visualise & DMX | Drive the rig from Art-Net/sACN (external or same-computer consoles), or from the built-in faders. Show an image, video, camera, NDI/Syphon (via virtual camera) or a window on LED walls. |
-| 10 Plot & Paperwork | Lighting, rigging, audio plots and elevations. Editable or template title blocks with your logo. Pick pages from a checklist (3D views included) and export a PDF set. |
-| 11 Console Export | grandMA3, grandMA2 / MA 3D, ETC Eos, ChamSys MagicQ, any MVR app, Vectorworks/Lightwright, CSV. DXF and array sheets for Soundvision, ArrayCalc, MAPP and EASE Focus. |
+| 7 Projection | Place projection screens and calculate lens fit, throw distance and projector overlaps. |
+| 8 Structural Check | Beam analysis of every truss (bending, shear, deflection, reactions), hoist loads × dynamic factor, a 3D heat map, and a check for anything in the air that isn't connected. |
+| 9 Patch & Power | DMX auto-populate and a checker that warns before a universe overflows. The power plan works from house circuits and/or 3-phase distros, adding distros as each fills. |
+| 10 Visualise & DMX | Drive the rig from Art-Net/sACN (external or same-computer consoles), or from the built-in faders. Show an image, video, camera, NDI/Syphon (via virtual camera) or a window on LED walls. |
+| 11 Plot & Paperwork | Lighting, rigging, audio plots and elevations. Editable or template title blocks with your logo. Pick pages from a checklist (3D views included) and export a PDF set. |
+| 12 Console Export | grandMA3, grandMA2 / MA 3D, ETC Eos, ChamSys MagicQ, any MVR app, Vectorworks/Lightwright, CSV. DXF and array sheets for Soundvision, ArrayCalc, MAPP and EASE Focus. |
 
 New to it? Use **Layout Assistant**. It asks about the stage, truss, hoists, lights and PA, then builds a working rig with balanced PA picks and rig stacks on every motor.
 
@@ -100,6 +101,23 @@ New to it? Use **Layout Assistant**. It asks about the stage, truss, hoists, lig
 - **PDF:** *LED Wall Build & Rigging*, *LED Data Cabling* and *LED Power Cabling* pages appear in the export list once a screen has panel data.
 
 ![LED setup window](images/led-setup.jpg)
+
+## Projection
+
+1. Open **Projection** and select **Add projection screen**. Set the screen width and height in the Inspector.
+2. Select a projector and lens, or choose **Custom projector** and enter the native raster and the lens’s throw ratio range. Enter the lens-to-screen distance and choose front or rear projection.
+3. Set the projector rows and columns. Enter overlap as a percentage of one projected image. The calculator shows the throw range, which lenses fit, spacing, overlaps in metres and pixels, and the canvas before cropping.
+4. Turn on **Beams** to see the planned coverage in 3D. Select **Projection Plan** in the PDF export to include the schedule.
+
+For mapping, select an existing wall, deck, or set piece and choose **Map front** or **Map from above**. **Add overhead table** creates a tabletop target with the projector pointing down. Use **Choose image** or **Load video** for the 3D preview, or **Test grid** to check coverage. Horizontal and depth/vertical offsets move the whole projector layout relative to the target.
+
+Throw and blend calculations use a flat reference plane with matching, perpendicular projectors. The preview projects onto the target's geometry, so the image changes with surface depth. For show setup, calibrate masks, warp and edge blends on the projector or media server. Check the manufacturer's lens tables for exact focus and placement limits.
+
+## Images for renders
+
+Select a screen, projection target, or set piece and click **Choose image** in the Inspector. Drop an image into the preview, browse for a file, or reuse an image shown under **Project and recent images**. Click **Apply image** when the preview shows the artwork you want. New still images are saved inside the project so they travel with the file. Video sources still use their original files.
+
+In **Venue & Stage**, **Choose set picture** uses the same picker to make a cut-out, flat, or backdrop from artwork.
 
 ## Power planning
 

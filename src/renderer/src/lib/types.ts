@@ -190,6 +190,7 @@ export interface FocusObj extends BaseObj {
 }
 
 export interface BoxObj extends BaseObj {
+  projection?: import('../engine/projection').ProjectionConfig
   kind: 'box'
   size: Vec3
   color: string
@@ -240,6 +241,7 @@ export interface LedRun { id: string; name: string; cells: number[] }
 export interface ScreenMedia {
   kind: 'image' | 'video' | 'camera' | 'window' | 'none'
   path?: string // image / video file
+  imageData?: string // embedded artwork for project portability
   deviceId?: string // camera (NDI Webcam, Syphon virtual camera, OBS virtual cam, capture card)
   sourceId?: string // desktopCapturer window/screen id
   label?: string

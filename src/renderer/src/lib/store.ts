@@ -14,6 +14,7 @@ export const WORKFLOW = [
   { id: 'lighting', label: 'Lighting' },
   { id: 'audio', label: 'Audio / PA' },
   { id: 'led', label: 'LED Walls' },
+  { id: 'projection', label: 'Projection' },
   { id: 'structural', label: 'Structural Check' },
   { id: 'patch', label: 'Patch & Power' },
   { id: 'visualise', label: 'Visualise & DMX' },

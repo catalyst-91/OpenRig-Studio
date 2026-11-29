@@ -5,6 +5,7 @@ import type { Analysis } from '../engine/analysis'
 import { plotSvg, type PlotKind } from '../export/plot'
 import { TITLE_FIELDS, titleBlockHtml, instrumentSchedule, hoistReport, trussReport, bridleReport, speakerReport, patchReport, weightSummary, powerSummary } from '../export/reports'
 import { PAGES, buildPdfHtml, type PageId } from '../export/pdf'
+import { projectionScreens } from '../export/projectionReport'
 import { hasLedData } from '../export/ledReports'
 import { captureViewport } from '../views/Viewport3D'
 import { Field, Modal, Num, Txt } from './ui'
@@ -193,6 +194,7 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
   const toggle = (id: PageId) => setPages((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const groups = ['Drawings', '3D views', 'Paperwork'] as const
   const led = hasLedData(p)
+  const available = (page: (typeof PAGES)[number]) => page.needs === 'led' ? led : page.needs === 'projection' ? projectionScreens(p).length > 0 : true
   const [error, setError] = useState('')
   const run = async () => {
     setBusy(true)
@@ -244,9 +246,9 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
           <div key={g}>
             <div className="row" style={{ marginBottom: 4 }}>
               <h4 style={{ margin: 0, fontSize: 11, color: 'var(--text-dim)', textTransform: 'uppercase' }}>{g}</h4>
-              <button className="btn small" style={{ flex: 'none' }} onClick={() => setPages((s) => { const n = new Set(s); const ids = PAGES.filter((x) => x.group === g && (!x.needs || led)).map((x) => x.id); const all = ids.every((i) => n.has(i)); ids.forEach((i) => (all ? n.delete(i) : n.add(i))); return n })}>All / none</button>
+              <button className="btn small" style={{ flex: 'none' }} onClick={() => setPages((s) => { const n = new Set(s); const ids = PAGES.filter((x) => x.group === g && available(x)).map((x) => x.id); const all = ids.every((i) => n.has(i)); ids.forEach((i) => (all ? n.delete(i) : n.add(i))); return n })}>All / none</button>
             </div>
-            {PAGES.filter((x) => x.group === g && (!x.needs || led)).map((x) => (
+            {PAGES.filter((x) => x.group === g && available(x)).map((x) => (
               <label key={x.id} className="chk"><input type="checkbox" checked={pages.has(x.id)} onChange={() => toggle(x.id)} /> {x.title}</label>
             ))}
             {g === 'Paperwork' && !led && <p className="hint">LED build, data and power cabling pages appear once a screen is built as an LED wall.</p>}
