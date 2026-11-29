@@ -327,8 +327,13 @@ function setupUpdater() {
 ipcMain.handle('update:check', async () => {
   if (!app.isPackaged) return { state: 'dev' }
   if (!hasUpdateConfig()) return { state: 'unconfigured' }
-  const r = await autoUpdater.checkForUpdates().catch((e) => ({ error: String(e) }))
-  return r && 'error' in r ? { state: 'error', message: r.error } : { state: 'checked' }
+  try {
+    const result = await autoUpdater.checkForUpdates()
+    if (!result) return { state: 'unsupported' }
+    return { state: result.isUpdateAvailable ? 'available' : 'current', version: result.updateInfo.version }
+  } catch (e) {
+    return { state: 'error', message: e instanceof Error ? e.message : String(e) }
+  }
 })
 ipcMain.handle('update:install', () => autoUpdater.quitAndInstall())
 ipcMain.handle('app:version', () => app.getVersion())

@@ -494,7 +494,8 @@ export function SettingsModal() {
           <div className="section">
             <h4>Updates</h4>
             <div className="kv"><span>Version</span><span>{ver}</span></div>
-            <div className="btns"><button className="btn" onClick={async () => { setUpd('Checking…'); const r = await window.api.updateCheck(); setUpd(r.state === 'dev' ? 'Updates are checked in installed builds only.' : r.state === 'unconfigured' ? 'This build has no update feed. Download the latest installer from GitHub Releases.' : r.state === 'error' ? `Error: ${r.message}` : 'Checked – you will be notified if an update is available.') }}>Check for updates</button></div>
+            <div className="btns"><button className="btn" onClick={async () => { setUpd('Checking…'); const r = await window.api.updateCheck(); setUpd(r.state === 'dev' ? 'Updates are checked in installed builds only.' : r.state === 'unconfigured' ? 'This build has no update feed. Download the latest installer from GitHub Releases.' : r.state === 'error' ? `Error: ${r.message}` : r.state === 'available' ? `Version ${r.version} is available. See the status bar for download progress.` : r.state === 'current' ? `No update offered. Release feed version: ${r.version}.` : 'This installation cannot check for updates. Download the latest installer from GitHub Releases.') }}>Check for updates</button>
+              <a className="btn" href="https://github.com/catalyst-91/OpenRig-Studio/releases/latest" target="_blank" rel="noreferrer">GitHub Releases</a></div>
             {upd && <p className="hint">{upd}</p>}
           </div>
         </div>
