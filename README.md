@@ -41,7 +41,7 @@ The step bar runs in the order a show is built:
 | 1 | **Venue & Stage** | Shaped stages (thrust, catwalk, round, wings, risers), set pieces, picture cut-outs and backdrops, venue PDF/DXF underlays |
 | 2 | **Rig Points & Hoists** | Chain motors, chain blocks, dead hangs, ground support; millimetre bridles; full rig stack per motor |
 | 3 | **Truss** | Runs and towers with automatic corner cubes |
-| 4 | **Lighting** | ~130-fixture database, GDTF Share search and download, local GDTF, RigFrame catalogue |
+| 4 | **Lighting** | GDTF files from Downloads or manual import, plus GDTF Share search and download |
 | 5 | **Audio / PA** | ~150 speakers and flying frames with frame limits, auto-splay, CoG-balanced picks, delays, SPL map |
 | 6 | **Structural Check** | Beam analysis of every truss, hoist loads × dynamic factor, 3D heat map, connection check |
 | 7 | **Patch & Power** | DMX auto-patch and checker; power plan across house circuits and 3-phase distros |
@@ -63,7 +63,7 @@ Not sure where to start? **Layout Assistant** asks about the stage, truss, hoist
     <td><img src="docs/images/plot.jpg" alt="Lighting plot preview"><br><sub><b>Plots</b>: lighting, rigging and audio plans with title blocks</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/lighting.jpg" alt="Lighting library and inspector"><br><sub><b>Lighting</b>: fixture database with GDTF downloads</sub></td>
+    <td><img src="docs/images/lighting.jpg" alt="Lighting library and inspector"><br><sub><b>Lighting</b>: fixture workflow</sub></td>
     <td><img src="docs/images/rig-calc.jpg" alt="Rigging calculator bridle tab"><br><sub><b>Rigging Calculator</b>: bridles, slings, spans and steel make-up</sub></td>
   </tr>
 </table>
@@ -92,7 +92,7 @@ Not sure where to start? **Layout Assistant** asks about the stage, truss, hoist
 <details>
 <summary><b>Power planning</b></summary>
 
-- Loads from the fixture library, GDTF files, or any object's power field.
+- Loads from GDTF files or any object's power field.
 - Circuits packed by position or type up to breaker × load factor.
 - House circuits first, then 3-phase distros balanced across L1/L2/L3; further distros are added as each fills.
 - A one-line schematic, phase loading and a circuit table go into the PDF.

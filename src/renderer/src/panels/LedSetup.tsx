@@ -2,15 +2,17 @@
 // panels to set the run order. Runs that break the panel's data (pixels per port at the chosen bit
 // depth / frame rate) or power (link-through / circuit) limits are flagged as you draw.
 import { useMemo, useRef, useState } from 'react'
-import { useStore } from '../lib/store'
+import { uid, useStore } from '../lib/store'
 import type { BoxObj, LedConfig, LedRun } from '../lib/types'
 import { Modal, Field, UtilBar, mmTxt } from './ui'
 import { LED_PANELS } from '../library/power'
 import { LED_PROCESSORS } from '../library/db/led'
-import { autoRuns, cellRC, elecOf, ledBuild, runColour, type LedBuild } from '../engine/led'
+import { autoRuns, cellRC, copyLedCabling, elecOf, ledBuild, runColour, type LedBuild } from '../engine/led'
 import { Cable, Plug, Grid3x3, Wand2, Trash2, Eraser, AlertTriangle } from 'lucide-react'
 
-type Mode = 'data' | 'power' | 'panels'
+import { CustomLedHardware, LedConnections } from './LedConnections'
+
+type Mode = 'data' | 'power' | 'panels' | 'ports'
 
 export function LedSetupModal() {
   const id = useStore((s) => s.ledSetup)
@@ -21,6 +23,8 @@ export function LedSetupModal() {
   const walls = useMemo(() => objects.filter((o): o is BoxObj => o.kind === 'box' && o.role === 'screen'), [objects])
   const o = walls.find((w) => w.id === id) ?? walls[0]
   const [mode, setMode] = useState<Mode>('data')
+  const [copyFrom, setCopyFrom] = useState('')
+  const [copyMessage, setCopyMessage] = useState('')
   const [sel, setSel] = useState<string | null>(null)
   const [draft, setDraftState] = useState<LedRun[] | null>(null) // runs while dragging
   const pendingHidden = useRef<Set<number> | null>(null)
@@ -35,6 +39,33 @@ export function LedSetupModal() {
   const b = ledBuild({ ...o, led }, elec)!
   const setLed = (patch: Partial<LedConfig>) => update(o.id, { led: { ...led, ...patch } })
 
+  const copyCabling = (mirror: boolean) => {
+    const source = walls.find((wall) => wall.id === copyFrom && wall.id !== o.id)
+    const build = source && ledBuild(source, elec)
+    if (!build) return
+    const cables = copyLedCabling(build, b, mirror)
+    if (!cables) {
+      setCopyMessage('Choose a wall with the same number of panel rows and columns.')
+      return
+    }
+    setLed(cables)
+    setSel(null)
+    setCopyMessage(`${mirror ? 'Mirrored' : 'Copied'} data and power runs from ${source.name}.`)
+  }
+  const duplicateWall = () => {
+    const copy = structuredClone(o)
+    copy.id = uid()
+    copy.name = `${o.name} copy`
+    const angle = o.rot.z * Math.PI / 180
+    copy.pos.x += Math.cos(angle) * (o.size.x + 0.5)
+    copy.pos.y += Math.sin(angle) * (o.size.x + 0.5)
+    copy.led = structuredClone(led)
+    useStore.getState().addObjects([copy])
+    set({ ledSetup: copy.id })
+    setSel(null)
+    setCopyFrom(o.id)
+    setCopyMessage('')
+  }
   const kind = mode === 'power' ? 'power' : 'data'
   const checks = kind === 'data' ? b.dataRuns : b.powerRuns
   const runs: LedRun[] = draft ?? checks.map((c) => c.run)
@@ -121,11 +152,15 @@ export function LedSetupModal() {
   }
 
   const fill = (by: 'col' | 'row', start: 'tl' | 'bl' | 'tr' | 'br') => {
-    setLed({ [key]: autoRuns(b, limit, kind, by, start) })
+    setLed({ [key]: autoRuns(b, limit, kind, by, start), ...(kind === 'data' ? { portRoutes: undefined } : {}) })
     setSel(null)
   }
   const renameRun = (rid: string, name: string) => setLed({ [key]: runs.map((r) => (r.id === rid ? { ...r, name } : r)) })
-  const deleteRun = (rid: string) => setLed({ [key]: runs.filter((r) => r.id !== rid) })
+  const deleteRun = (rid: string) => {
+    const portRoutes = { ...led.portRoutes }
+    if (kind === 'data') delete portRoutes[rid]
+    setLed({ [key]: runs.filter((r) => r.id !== rid), portRoutes })
+  }
 
   return (
     <Modal title="LED setup" wide onClose={close}
@@ -134,20 +169,34 @@ export function LedSetupModal() {
         <div className="led-side">
           {walls.length > 1 && (
             <Field label="Screen">
-              <select value={o.id} onChange={(e) => { set({ ledSetup: e.target.value }); setSel(null) }}>
+              <select value={o.id} onChange={(e) => { set({ ledSetup: e.target.value }); setSel(null); setCopyFrom(''); setCopyMessage('') }}>
                 {walls.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
               </select>
             </Field>
           )}
+          <button className="btn small" onClick={duplicateWall}>Duplicate wall</button>
+          {walls.some((wall) => wall.id !== o.id && wall.led) && <div className="section">
+            <Field label="Copy cables from">
+              <select value={copyFrom} onChange={(e) => { setCopyFrom(e.target.value); setCopyMessage('') }}>
+                <option value="">Choose a wall</option>
+                {walls.filter((wall) => wall.id !== o.id && wall.led).map((wall) => <option key={wall.id} value={wall.id}>{wall.name}</option>)}
+              </select>
+            </Field>
+            <div className="btns">
+              <button className="btn small" disabled={!copyFrom} onClick={() => copyCabling(false)}>Copy cables</button>
+              <button className="btn small" disabled={!copyFrom} onClick={() => copyCabling(true)}>Mirror left/right</button>
+            </div>
+            {copyMessage && <p className="hint" role="status">{copyMessage}</p>}
+          </div>}
           <Field label="Panel">
-            <select value={led.panelId} onChange={(e) => setLed({ panelId: e.target.value, panelW: undefined, panelH: undefined, maxW: undefined, avgW: undefined, kg: undefined, rigId: undefined, dataRuns: undefined, powerRuns: undefined, hidden: undefined })}>
+            <select value={led.panelId} onChange={(e) => setLed({ panelId: e.target.value, panelW: undefined, panelH: undefined, maxW: undefined, avgW: undefined, kg: undefined, rigId: undefined, dataRuns: undefined, powerRuns: undefined, hidden: undefined, portRoutes: undefined })}>
               {[...new Set(LED_PANELS.map((p) => p.maker))].map((m) => (
                 <optgroup key={m} label={m}>{LED_PANELS.filter((p) => p.maker === m).map((p) => <option key={p.id} value={p.id}>{p.name} · {p.pitch} mm</option>)}</optgroup>
               ))}
             </select>
           </Field>
           <Field label="Processor">
-            <select value={b.proc.id} onChange={(e) => setLed({ processorId: e.target.value })}>
+            <select value={b.proc.id} onChange={(e) => setLed({ processorId: e.target.value, portRoutes: undefined })}>
               {LED_PROCESSORS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </Field>
@@ -168,10 +217,11 @@ export function LedSetupModal() {
           </Field>
           <Field label="Rigging">
             <select value={b.rig?.id ?? ''} onChange={(e) => setLed({ rigId: e.target.value })}>
+              {!b.rig && <option value="">Select hardware</option>}
               {b.rigOptions.filter((r) => (b.mount === 'flown' ? ['hang-bar', 'flying-frame'] : b.mount === 'ground' ? ['ground-stack'] : ['floor-frame']).includes(r.kind)).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
           </Field>
-          <Field label="Redundant data"><input type="checkbox" checked={!!led.redundant} onChange={(e) => setLed({ redundant: e.target.checked })} /></Field>
+          <CustomLedHardware key={o.id} led={led} build={b} setLed={setLed} />
 
           <Summary b={b} />
         </div>
@@ -182,21 +232,23 @@ export function LedSetupModal() {
               <button className={mode === 'data' ? 'on' : ''} onClick={() => { setMode('data'); setSel(null) }}><Cable size={13} /> Data</button>
               <button className={mode === 'power' ? 'on' : ''} onClick={() => { setMode('power'); setSel(null) }}><Plug size={13} /> Power</button>
               <button className={mode === 'panels' ? 'on' : ''} onClick={() => setMode('panels')}><Grid3x3 size={13} /> Panels</button>
+              <button className={mode === 'ports' ? 'on' : ''} onClick={() => { setMode('ports'); setSel(null) }}>Ports</button>
             </div>
-            {mode !== 'panels' && (
+            {mode !== 'panels' && mode !== 'ports' && (
               <>
                 <span className="led-lim">Max {limit} panels per {kind} run</span>
                 <div className="btns" style={{ marginLeft: 'auto' }}>
                   <button className="btn small" title="Columns, snaking from the bottom left" onClick={() => fill('col', 'bl')}><Wand2 size={13} /> Fill by columns</button>
                   <button className="btn small" title="Columns, snaking from the top left (flown walls)" onClick={() => fill('col', 'tl')}>from top</button>
                   <button className="btn small" title="Rows, snaking from the bottom left" onClick={() => fill('row', 'bl')}>by rows</button>
-                  <button className="btn small" title="Remove every run and draw your own" onClick={() => setLed({ [key]: [{ id: kind === 'data' ? 'D1' : 'P1', name: kind === 'data' ? 'D1' : 'P1', cells: [] }] })}><Eraser size={13} /> Clear</button>
+                  <button className="btn small" title="Remove every run and draw your own" onClick={() => { setLed({ [key]: [], ...(kind === 'data' ? { portRoutes: undefined } : {}) }); setSel(null) }}><Eraser size={13} /> Clear</button>
                 </div>
               </>
             )}
             {mode === 'panels' && <span className="led-lim">Click or drag to leave panels out (cut-outs, stepped edges)</span>}
           </div>
 
+          {mode === 'ports' ? <LedConnections key={o.id} led={led} build={b} setLed={setLed} /> : <>
           <div className="led-canvas">
             <svg viewBox={`-1 -1 ${gw + 2} ${gh + 2}`} width={gw + 2} height={gh + 2} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} style={{ touchAction: 'none' }}>
               {Array.from({ length: b.cols * b.rows }, (_, i) => {
@@ -254,6 +306,7 @@ export function LedSetupModal() {
             </div>
           )}
           <p className="hint led-why">{kind === 'data' ? b.dataWhy : b.powerWhy}. {(kind === 'data' ? b.dataAuto : b.powerAuto) ? 'Runs shown are worked out automatically until you draw your own.' : ''}</p>
+          </>}
         </div>
       </div>
     </Modal>

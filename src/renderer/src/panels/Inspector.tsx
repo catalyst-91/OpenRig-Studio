@@ -1,5 +1,6 @@
 import { Fragment, useMemo } from 'react'
 import { useStore } from '../lib/store'
+import { SPEAKER_ROLES } from '../lib/types'
 import type { FixtureObj, HoistObj, SceneObj, SlingMaterial, SpeakerArrayObj, TrussObj, Vec3, BoxObj } from '../lib/types'
 import { HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES, findSpeaker, findTruss, bumpersFor } from '../library/builtin'
 import { arrayGeometry, arrayPickPoints, suggestFramePicks, type Analysis } from '../engine/analysis'
@@ -428,6 +429,11 @@ function SpeakerFields({ o, analysis }: { o: SpeakerArrayObj; analysis: Analysis
     <>
       <div className="section">
         <h4>Speaker array</h4>
+        <Field label="Role">
+          <select value={o.role ?? 'main'} onChange={(e) => u({ role: e.target.value as SpeakerArrayObj['role'] })}>
+            {Object.entries(SPEAKER_ROLES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </Field>
         <Field label="Element">
           <select value={o.typeId} onChange={(e) => {
             const nt = findSpeaker(e.target.value, user)
@@ -441,6 +447,7 @@ function SpeakerFields({ o, analysis }: { o: SpeakerArrayObj; analysis: Analysis
           <Num value={o.count} min={1} max={32} onChange={(count) => u({ count, splays: Array.from({ length: Math.max(0, count - 1) }, (_, i) => o.splays[i] ?? o.splays[o.splays.length - 1] ?? 2) })} />
         </Field>
         <Field label="Ground stack"><input type="checkbox" checked={o.stack} onChange={(e) => u({ stack: e.target.checked })} /></Field>
+        {t.rigging && <p className="hint">{t.rigging}</p>}
         {!o.stack && (
           <>
             <Field label="Site angle"><Num value={o.siteAngle} unit="°" step={0.5} onChange={(siteAngle) => u({ siteAngle })} /></Field>
@@ -464,7 +471,6 @@ function SpeakerFields({ o, analysis }: { o: SpeakerArrayObj; analysis: Analysis
               <div className="rig-card">
                 <div><b>{g.bumper.model}</b> · max {o.bumperExt && g.bumper.rig.maxBoxesExt ? g.bumper.rig.maxBoxesExt : g.bumper.rig.maxBoxes} boxes{g.bumper.rig.stackMax ? `, stack ${g.bumper.rig.stackMax}` : ''}</div>
                 <div>{g.bumper.rig.picks === 1 ? 'Single pick' : `${g.bumper.rig.picks} picks`}{g.bumper.rig.pickSpanM ? `, ${Math.round(g.bumper.rig.pickSpanM * 1000)} mm apart` : ''}{g.bumper.rig.pickHoles ? `, ${g.bumper.rig.pickHoles} holes @ ${g.bumper.rig.holePitchMm} mm` : ''}{g.bumper.rig.wllKg ? `, WLL ${g.bumper.rig.wllKg} kg` : ''}</div>
-                {t.rigging && <div>Elements: {t.rigging}</div>}
                 {g.bumper.rig.notes && <div>{g.bumper.rig.notes}</div>}
                 <UtilBar u={o.count / (o.bumperExt && g.bumper.rig.maxBoxesExt ? g.bumper.rig.maxBoxesExt : g.bumper.rig.maxBoxes)} />
               </div>
@@ -639,7 +645,7 @@ function LedWallFields({ o }: { o: BoxObj }) {
     <>
       <h4 style={{ marginTop: 10 }}>LED wall</h4>
       <Field label="Panel">
-        <select value={led.panelId} onChange={(e) => setLed({ panelId: e.target.value, panelW: undefined, panelH: undefined, maxW: undefined, avgW: undefined, kg: undefined, rigId: undefined, dataRuns: undefined, powerRuns: undefined, hidden: undefined })}>
+        <select value={led.panelId} onChange={(e) => setLed({ panelId: e.target.value, panelW: undefined, panelH: undefined, maxW: undefined, avgW: undefined, kg: undefined, rigId: undefined, dataRuns: undefined, powerRuns: undefined, hidden: undefined, portRoutes: undefined })}>
           {[...new Set(LED_PANELS.map((p) => p.maker))].map((m) => (
             <optgroup key={m} label={m}>{LED_PANELS.filter((p) => p.maker === m).map((p) => <option key={p.id} value={p.id}>{p.name} · {p.pitch} mm</option>)}</optgroup>
           ))}

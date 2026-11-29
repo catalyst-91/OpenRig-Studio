@@ -1,11 +1,13 @@
+import { readLedHardware, writeLedHardware } from '../src/renderer/src/library/ledHardware'
 import { describe, it, expect } from 'vitest'
 import { newProject, makeBox, makeArray, makeHoist, makeTruss } from '../src/renderer/src/lib/store'
-import { ledBuild, snakePath } from '../src/renderer/src/engine/led'
+import { copyLedCabling, ledBuild, snakePath } from '../src/renderer/src/engine/led'
 import { analyse } from '../src/renderer/src/engine/analysis'
 import { planPower } from '../src/renderer/src/engine/power'
-import { SPEAKER_TYPES, findSpeaker, bumpersFor } from '../src/renderer/src/library/builtin'
+import { SPEAKER_TYPES, findSpeaker, bumpersFor, findTruss } from '../src/renderer/src/library/builtin'
 import { DB_FIXTURES } from '../src/renderer/src/library/db/fixtures'
 import { LED_DB, LED_RIG } from '../src/renderer/src/library/db/led'
+import { speakerReport } from '../src/renderer/src/export/reports'
 import type { BoxObj } from '../src/renderer/src/lib/types'
 
 const wall = (panelId: string, w: number, h: number, z = 4) => {
@@ -108,11 +110,115 @@ describe('LED PDF pages', () => {
   it('renders data, power and build pages', async () => {
     const { buildPdfHtml } = await import('../src/renderer/src/export/pdf')
     const p = newProject()
-    p.objects.push(wall('roe-bp2v2', 6, 3))
+    const left = wall('roe-bp2v2', 6, 3)
+    left.name = 'Wall left'
+    const right = wall('generic-500', 1, 0.5)
+    right.name = 'Wall right'
+    right.led = { ...right.led!, portMode: 'manual', redundant: true }
+    p.objects.push(left, right)
     const html = buildPdfHtml(p, analyse(p), ['led-build', 'led-data', 'led-power'], {}, [])
     expect(html).toContain('LED Data Cabling')
     expect(html).toContain('LED Power Cabling')
     expect(html).toContain('px per port')
+    expect(html).toContain('Wall left')
+    expect(html).toContain('Wall right')
+    expect(html).toContain('Primary output')
+    expect(html).toContain('Secondary output')
+    expect(html).toContain('Wall right data D1: secondary port is not connected.')
     expect(html).toContain('<polyline')
+  })
+})
+
+describe('expanded equipment catalogue', () => {
+  it('preserves distinct DMX modes and an exact GDTF identity for the Outcast wash', () => {
+    const fixture = DB_FIXTURES.find((f) => f.name === 'Rogue Outcast 2X Wash')
+    expect(fixture?.gdtfGuid).toBe('BC2F6B96-7E0D-40D4-8677-C463CA6E3E1D')
+    expect(fixture?.modes.filter((mode) => mode.footprint === 33).map((mode) => mode.name)).toEqual(['33ch', '33CH MS'])
+  })
+
+  it('calculates resolution, power and panel weight from the Graphite entry', () => {
+    const build = ledBuild(wall('roe-gp26-4in1', 1, 2))
+    expect(build).toMatchObject({ n: 4, resW: 384, resH: 768, maxW: 1000, avgW: 500, panelKg: 34.4 })
+  })
+
+  it('shows front and side fill roles in the speaker report', () => {
+    const project = newProject()
+    const front = makeArray('yamaha-dxr8mkii', { x: 0, y: 0, z: 0 }, 1, 0, 'Fill 1')
+    const side = makeArray('yamaha-dzr10', { x: 5, y: 0, z: 0 }, 1, 0, 'Fill 2')
+    project.objects = [{ ...front, role: 'front-fill', stack: true }, { ...side, role: 'side-fill', stack: true }]
+    const html = speakerReport(project, [])
+    expect(html).toContain('Front fill')
+    expect(html).toContain('Side fill')
+    expect(html).toContain('Yamaha DXR8mkII')
+  })
+
+  it('excludes newly added layout profiles from structural analysis', () => {
+    const project = newProject()
+    const truss = makeTruss('eurotruss-fd32', { x: 0, y: 0, z: 6 }, 4)
+    project.objects = [truss]
+    const result = analyse(project)
+    expect(findTruss(truss.typeId)).toMatchObject({ shape: 'ladder', weightPerM: 3, layoutOnly: true })
+    expect(result.trusses[truss.id]).toBeUndefined()
+    expect(result.warnings.some((warning) => warning.id === truss.id)).toBe(true)
+  })
+})
+
+describe('LED wall cable reuse and extender outputs', () => {
+  it('reflects the grid and both cable paths without reversing link order', () => {
+    const source = wall('generic-500', 1.5, 1)
+    source.led!.hidden = [2]
+    source.led!.dataRuns = [{ id: 'D1', name: 'D1', cells: [0, 3, 4] }]
+    source.led!.powerRuns = [{ id: 'P1', name: 'P1', cells: [1, 4, 5] }]
+    const build = ledBuild(source)!
+    const target = ledBuild(wall('generic-500', 1.5, 1))!
+    expect(copyLedCabling(build, target, true)).toMatchObject({
+      hidden: [0],
+      dataRuns: [{ cells: [2, 5, 4] }],
+      powerRuns: [{ cells: [1, 4, 3] }]
+    })
+    expect(copyLedCabling(build, ledBuild(wall('generic-500', 1, 1))!, false)).toBeNull()
+  })
+
+  it('assigns primaries before secondary ports and reports missing routes', () => {
+    const screen = wall('generic-500', 4.5, 0.5)
+    screen.led = {
+      panelId: 'generic-500', processorId: 'novastar-mctrl4k', dataLimit: 1, redundant: true,
+      extenders: [{ id: '1', modelId: 'novastar-cvt10', quantity: 1 }]
+    }
+    const plan = ledBuild(screen)!.portPlan
+    expect(plan.outputs).toHaveLength(8)
+    expect(Object.values(plan.routes).filter((route) => route.primary)).toHaveLength(8)
+    expect(Object.values(plan.routes).filter((route) => route.secondary)).toHaveLength(0)
+    expect(plan.warnings).toContain('Wall data D9: primary port is not connected.')
+  })
+
+  it('splits backup routes across extenders and reports conflicts in manual mode', () => {
+    const screen = wall('generic-500', 1, 0.5)
+    screen.led = {
+      panelId: 'generic-500', processorId: 'novastar-mx40', dataLimit: 1, redundant: true,
+      extenders: [{ id: '1', modelId: 'novastar-cvt10-pro', quantity: 2 }]
+    }
+    const plan = ledBuild(screen)!.portPlan
+    expect(plan.routes.D1).toEqual({ primary: '1:1:1', secondary: '1:2:1' })
+    expect(plan.warnings).toEqual([])
+    screen.led.portMode = 'manual'
+    screen.led.portRoutes = { D1: { primary: '1:1:1', secondary: '1:1:1' } }
+    const manual = ledBuild(screen)!.portPlan
+    expect(manual.warnings.some((warning) => warning.includes('already assigned'))).toBe(true)
+    expect(manual.warnings).toContain('Wall data D2: primary port is not connected.')
+  })
+
+  it('round-trips custom hardware and includes it in the wall weight and load checks', () => {
+    const item = { id: 'custom:test', name: 'Custom beam', kind: 'hang-bar' as const, wide: 1, kg: 10, wllKg: 15, picks: 2 as const }
+    const imported = readLedHardware(writeLedHardware(item))
+    expect(imported).toEqual(item)
+    const screen = wall('generic-500', 0.5, 1)
+    screen.led = { ...screen.led!, customRig: imported, rigId: item.id }
+    const build = ledBuild(screen)!
+    expect(build.rig?.name).toBe(item.name)
+    expect(build.rigKg).toBe(10.5)
+    expect(build.hang).toHaveLength(2)
+    expect(build.warnings.some((warning) => warning.includes('over the Custom beam WLL'))).toBe(true)
+    expect(() => readLedHardware(writeLedHardware({ ...item, wide: 0 }))).toThrow()
   })
 })

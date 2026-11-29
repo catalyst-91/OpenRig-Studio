@@ -69,7 +69,7 @@ The tabs along the top run in the order a show is built. Each tab is colour-code
 | 1 Venue & Stage | Name the show and build a shaped stage (rectangle, thrust, catwalk/B-stage, round, wings, risers). Add set pieces (risers, ramps, stairs, arches, flats, columns, drapes, masking, gauze) and import pictures as cut-outs, flats or backdrops. Add LED walls. Import a venue PDF or DXF to trace over. |
 | 2 Rig Points & Hoists | Place chain motors, manual chain blocks, dead hangs or ground support. Bridle points to the millimetre. Set roof attachment, motor, chain and truss attachment for every point at once. |
 | 3 Truss | Lay horizontal runs or uprights. Where truss ends meet at a corner you're asked whether to add a corner cube, and it's joined automatically. |
-| 4 Lighting | A database of about 130 common fixtures (weight, size, power; GDTF downloaded from GDTF Share when you're signed in), generic fixtures, your RigFrame library, GDTF Share (search and download) or local GDTF files. Fixtures hook onto the nearest truss. |
+| 4 Lighting | Search local GDTF files or sign in to GDTF Share to download profiles. Select a fixture, then click in the view. |
 | 5 Audio / PA | About 150 speakers and flying frames from L-Acoustics, d&b, Meyer, JBL, Martin Audio, Adamson, NEXO, RCF, Coda, EV, Outline and others, with frame limits (max boxes, extension bars, stack height, WLL). Line arrays with auto-splay, front/rear picks balanced to the centre of gravity, delay times from measured positions, and an approximate SPL map. |
 | 6 Structural Check | Beam analysis of every truss (bending, shear, deflection, reactions), hoist loads × dynamic factor, a 3D heat map, and a check for anything in the air that isn't connected. |
 | 7 Patch & Power | DMX auto-populate and a checker that warns before a universe overflows. The power plan works from house circuits and/or 3-phase distros, adding distros as each fills. |
@@ -158,11 +158,20 @@ The app autosaves every 2 minutes (configurable) and keeps the last 10 copies. I
 
 ### Data sources and closed formats
 
-- **RigFrame library:** the JSON catalogue in `~/Library/Application Support/RigFrame` is read directly. Sealed `.rffix` files can't be opened; when you're signed in to GDTF Share, their GDTFs are fetched by GUID instead.
-- **GDTF Share:** sign in with your own gdtf-share.com account. Credentials are stored encrypted on this computer only.
+- **Local GDTF files:** the Lighting step searches Downloads, its OpenRig GDTF subfolder and the app cache. Use **Import .gdtf** for files elsewhere.
+- **Powered by GDTF.** Sign in with your own [GDTF Share](https://gdtf-share.com) account. Credentials are stored encrypted on this computer only.
 - **Vectorworks `.vwx` / AutoCAD `.dwg`:** export DXF, PDF or MVR from those apps first, then import.
 - **NDI / Syphon:** use NDI Webcam / Syphon Virtual Webcam (or OBS virtual camera) and pick it as a camera source on the screen.
 - **Soundvision / ArrayCalc / MAPP / EASE:** these have no open import format. Use the DXF (venue geometry) and the array sheet (positions, trims, angles, delays).
+
+## Multiple LED walls and port assignments
+
+- In **LED setup**, use **Duplicate wall** for a matching screen or select an existing target screen. **Copy cables from** transfers its data runs, power runs and cut-outs between walls with the same panel grid. **Mirror left/right** reflects the layout as viewed from the front and keeps each run’s panel order.
+- Open **Ports** to choose a compatible extender and quantity. **Auto-assign** fills primary outputs first, then assigns secondary returns if enabled. Select any output to edit the assignments, including leaving a port unconnected. The LED Data Cabling PDF lists the outputs and shows any warnings.
+- Assignments are local to each wall. Confirm processor and extender uplinks, fiber compatibility, and failover routing in the manufacturer’s software before connecting multiple walls to a shared processor.
+- Open **Custom hardware** to enter a hanging bar, flying frame, ground support or floor frame. **Export JSON** saves a reusable OpenRig hardware file. Import it on another wall with the matching mount type. Include the actual weight and verified load limits.
+
+New catalogue references include [ROE Jet](https://www.roevisual.com/en/jet), [INFiLED GXmk2](https://www.infiled.com/series/big-led-video-wall-rental-for-events-gxmk2-series/), [digiLED digiTILE MAX](https://www.digiled.com/digiLED_digiTILE-MAX_SERIES.pdf), [YES TECH MG7S Pro](https://www.yes-led.com/uploads/MG7Sseriesbrochure_Mar2023_YESTECH_1701916465.pdf), [Chauvet RB-F50CM](https://chauvetprofessional.com/product/rb-f50cm/) and [Ground Stack Kit](https://www.chauvetprofessional.com/wp-content/uploads/2024/06/Ground_Stack_Kit_UM_Rev2.pdf).
 
 ## Round truss and speaker frame picks
 

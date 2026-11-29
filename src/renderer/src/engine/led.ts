@@ -2,6 +2,7 @@
 // (manufacturer link-through limit and circuit rating), rigging bars and hang loads, weights.
 // All limits are planning figures – the wall's own manuals and processor software have the final say.
 import type { BoxObj, LedConfig, LedRun, Vec3 } from '../lib/types'
+import { planLedPorts } from './ledPorts'
 import { findLedPanel } from '../library/power'
 import { defaultProcessor, findLedRig, findProcessor, portCapacity, rigFor, type LedPanel, type LedProcessor, type LedRigItem } from '../library/db/led'
 
@@ -52,6 +53,7 @@ export interface LedBuild {
   unassignedPower: number[]
   ports: number
   processors: number
+  portPlan: ReturnType<typeof planLedPorts>
   mount: 'flown' | 'ground' | 'floor'
   rig?: LedRigItem
   rigOptions: LedRigItem[]
@@ -159,7 +161,7 @@ export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | nu
 
   const check = (runs: LedRun[], kind: 'data' | 'power'): RunCheck[] =>
     runs.map((run) => {
-      const valid = run.cells.filter((c) => !hidden.has(c) && c < cols * rows)
+      const valid = run.cells.filter((c) => !hidden.has(c) && Number.isInteger(c) && c >= 0 && c < cols * rows)
       const count = valid.length
       const pixels = count * pxPerPanel
       const watts = count * maxPer
@@ -169,8 +171,8 @@ export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | nu
       for (let i = 1; i < valid.length; i++) if (!adjacent(valid[i - 1], valid[i], cols)) jumps++
       return { run: { ...run, cells: valid }, count, pixels, watts, amps, util, over: util > 1 + 1e-9, jumps }
     })
-  const dataAuto = !led.dataRuns?.length
-  const powerAuto = !led.powerRuns?.length
+  const dataAuto = led.dataRuns === undefined
+  const powerAuto = led.powerRuns === undefined
   const dataRuns = check(dataAuto ? autoRuns(base, dataLimit, 'data') : led.dataRuns!, 'data')
   const powerRuns = check(powerAuto ? autoRuns(base, powerLimit, 'power') : led.powerRuns!, 'power')
   const used = (rs: RunCheck[]) => new Set(rs.flatMap((r) => r.run.cells))
@@ -188,13 +190,14 @@ export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | nu
   if (dup(powerRuns)) warnings.push(`${o.name}: ${dup(powerRuns)} panel(s) are on two power runs.`)
   if (bitDepth > 8 && proc.bitFactor[bitDepth] < 1) warnings.push(`${o.name}: ${bitDepth}-bit cuts port capacity to ${Math.round(proc.bitFactor[bitDepth] * 100)} % on ${proc.name}.`)
 
-  const ports = dataRuns.length * (led.redundant ? 2 : 1)
-  const processors = Math.max(1, Math.ceil(ports / proc.ports))
+  const portPlan = planLedPorts(led, proc, dataRuns.map((check) => check.run), o.name)
+  const { required: ports, processors } = portPlan
+  warnings.push(...portPlan.warnings)
 
   // rigging
-  const rigOptions = rigFor(panel)
+  const rigOptions = [...rigFor(panel), ...(led.customRig ? [led.customRig] : [])]
   const wantKind = mount === 'flown' ? ['hang-bar', 'flying-frame'] : mount === 'ground' ? ['ground-stack'] : ['floor-frame']
-  const chosen = findLedRig(led.rigId)
+  const chosen = led.rigId === led.customRig?.id ? led.customRig : findLedRig(led.rigId)
   const rig = chosen && wantKind.includes(chosen.kind) ? chosen : rigOptions.find((r) => wantKind.includes(r.kind))
   const panelKg = n * (led.kg ?? panel.kg)
   const cableKg = n * 0.35
@@ -203,6 +206,9 @@ export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | nu
   let rigKg = 0
   const pKg = led.kg ?? panel.kg
   const colKg = (c: number) => cells.filter((i) => i % cols === c).length * (pKg + 0.35)
+  if (rig?.notes) warnings.push(`${o.name}: ${rig.notes}`)
+  if (!rig && mount === 'ground') warnings.push(`${o.name}: no ground support hardware selected for ${panel.name}.`)
+  if (rig?.id.startsWith('custom:') && mount === 'flown' && !rig.wllKg) warnings.push(`${o.name}: enter a verified WLL for custom flown hardware.`)
   const limits = [panel.maxHigh || Infinity, rig?.maxHigh || Infinity]
   const maxHigh = Math.min(...limits)
   if (rig && (rig.kind === 'hang-bar' || rig.kind === 'flying-frame')) {
@@ -238,10 +244,23 @@ export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | nu
   return {
     panel, pw, ph, cols, rows, cells, n, resW: cols * pxW, resH: rows * pxH, pxPerPanel, bitDepth, fps, proc, portPx,
     dataLimit, dataWhy, powerLimit, powerWhy, maxPer, avgPer, maxW, avgW, ampsMax, ampsPerPhase: ampsMax / 3,
-    dataRuns, powerRuns, dataAuto, powerAuto, unassignedData, unassignedPower, ports, processors,
+    dataRuns, powerRuns, dataAuto, powerAuto, unassignedData, unassignedPower, ports, processors, portPlan,
     mount, rig, rigOptions, bars, hang, maxHigh: isFinite(maxHigh) ? maxHigh : undefined,
     panelKg, rigKg, cableKg, totalKg: panelKg + rigKg + cableKg, widthM: cols * pw, heightM: rows * ph, warnings
   }
+}
+
+/** Copy the front-view grid, preserving cable order even when reflecting the columns. */
+export function copyLedCabling(source: LedBuild, target: LedBuild, mirror: boolean): Partial<LedConfig> | null {
+  if (source.rows !== target.rows || source.cols !== target.cols) return null
+  const map = (cell: number) => {
+    const { r, c } = cellRC(cell, source.cols)
+    return r * source.cols + (mirror ? source.cols - 1 - c : c)
+  }
+  const active = new Set(source.cells)
+  const hidden = Array.from({ length: source.cols * source.rows }, (_, cell) => cell).filter((cell) => !active.has(cell)).map(map)
+  const copyRuns = (runs: RunCheck[]) => runs.map(({ run }) => ({ ...run, cells: run.cells.map(map) }))
+  return { hidden, dataRuns: copyRuns(source.dataRuns), powerRuns: copyRuns(source.powerRuns), portRoutes: undefined }
 }
 
 /** Electrical settings from a project's power settings. */

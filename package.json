@@ -1,6 +1,6 @@
 {
   "name": "openrig-studio",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Open-source stage rigging, truss, lighting, audio and power planning with structural checks, console export and PDF paperwork.",
   "main": "out/main/index.js",
   "scripts": {

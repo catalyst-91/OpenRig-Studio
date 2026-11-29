@@ -4,6 +4,7 @@ import { DmxEngine } from './dmx'
 import { join, basename, extname } from 'node:path'
 import { promises as fs, existsSync } from 'node:fs'
 import os from 'node:os'
+import { createHash } from 'node:crypto'
 
 const GDTF_API = 'https://gdtf-share.com/apis/public'
 let win: BrowserWindow | null = null
@@ -11,12 +12,6 @@ let gdtfCookie = ''
 const dmx = new DmxEngine(() => win)
 
 const userDir = (...p: string[]) => join(app.getPath('userData'), ...p)
-
-function defaultRigFrameDir(): string {
-  if (process.platform === 'win32') return join(process.env.APPDATA || join(os.homedir(), 'AppData', 'Roaming'), 'RigFrame')
-  if (process.platform === 'darwin') return join(os.homedir(), 'Library', 'Application Support', 'RigFrame')
-  return join(os.homedir(), '.local', 'share', 'RigFrame')
-}
 
 function createWindow(): void {
   win = new BrowserWindow({
@@ -141,43 +136,6 @@ ipcMain.handle('file:pdf', async (_e, opts: { defaultName: string; html: string;
   }
 })
 
-// ---------- RigFrame local library (read-only, open JSON catalogue + any .gdtf files) ----------
-async function walk(dir: string, exts: string[], out: string[] = [], depth = 0): Promise<string[]> {
-  if (depth > 6) return out
-  let entries: import('node:fs').Dirent[] = []
-  try {
-    entries = await fs.readdir(dir, { withFileTypes: true })
-  } catch {
-    return out
-  }
-  for (const e of entries) {
-    const p = join(dir, e.name)
-    if (e.isDirectory() && !e.name.startsWith('.')) await walk(p, exts, out, depth + 1)
-    else if (exts.includes(extname(e.name).toLowerCase())) out.push(p)
-  }
-  return out
-}
-
-ipcMain.handle('rigframe:defaultDir', () => defaultRigFrameDir())
-
-ipcMain.handle('rigframe:scan', async (_e, dir?: string) => {
-  const root = dir || defaultRigFrameDir()
-  if (!existsSync(root)) return { root, found: false, catalogues: [], gdtfFiles: [], sealedCount: 0 }
-  const rflibs = await walk(root, ['.rflib'])
-  const catalogues: { file: string; loads: unknown[] }[] = []
-  for (const f of rflibs) {
-    try {
-      const j = JSON.parse(await fs.readFile(f, 'utf8'))
-      catalogues.push({ file: f, loads: Array.isArray(j.loads) ? j.loads : [] })
-    } catch {
-      /* not a JSON catalogue */
-    }
-  }
-  const gdtfFiles = await walk(root, ['.gdtf'])
-  const sealed = await walk(root, ['.rffix'])
-  return { root, found: true, catalogues, gdtfFiles, sealedCount: sealed.length }
-})
-
 // ---------- autosave (rolling backups in userData/autosave) ----------
 ipcMain.handle('autosave:write', async (_e, name: string, data: string) => {
   const dir = userDir('autosave')
@@ -290,10 +248,30 @@ ipcMain.handle('gdtf:download', async (_e, rid: number, fileName: string) => {
   return { path: target, data: new Uint8Array(buf) }
 })
 
-ipcMain.handle('gdtf:cached', async () => {
+ipcMain.handle('gdtf:import', async (_e, name: string, data: Uint8Array) => {
+  if (extname(name).toLowerCase() !== '.gdtf') throw new Error('Choose a .gdtf file.')
   const dir = userDir('gdtf-cache')
-  if (!existsSync(dir)) return []
-  return (await fs.readdir(dir)).filter((f) => f.endsWith('.gdtf')).map((f) => join(dir, f))
+  await fs.mkdir(dir, { recursive: true })
+  const key = createHash('sha256').update(data).digest('hex')
+  const target = join(dir, `local-${key}.gdtf`)
+  await fs.writeFile(target, data)
+  return target
+})
+
+ipcMain.handle('gdtf:local', async () => {
+  const downloads = app.getPath('downloads')
+  const folders = [userDir('gdtf-cache'), join(downloads, 'OpenRig GDTF'), downloads]
+  const groups = await Promise.all(folders.map(async (folder) => {
+    const entries = await fs.readdir(folder, { withFileTypes: true }).catch(() => [])
+    const files = await Promise.all(entries
+      .filter((entry) => entry.isFile() && extname(entry.name).toLowerCase() === '.gdtf')
+      .map(async (entry) => {
+        const path = join(folder, entry.name)
+        return { path, mtime: (await fs.stat(path).catch(() => undefined))?.mtimeMs ?? 0 }
+      }))
+    return files.sort((a, b) => b.mtime - a.mtime).map((file) => file.path)
+  }))
+  return groups.flat()
 })
 
 // ---------- user library storage (speakers, trusses, custom data) ----------

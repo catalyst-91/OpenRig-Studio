@@ -1,12 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ledBuild, elecOf } from '../engine/led'
-import { DB_FIXTURES } from '../library/db/fixtures'
 import { MATERIALS, loadSetImage } from '../views/setMeshes'
 import { useStore, makeBox, makeTruss, autoPatch } from '../lib/store'
 import type { BoxObj, FixtureObj, FixtureType, HoistObj, SceneObj, SetMaterial, SpeakerType, Vec3 } from '../lib/types'
 import { ROOF_ATTACH, TRUSS_ATTACH, motorSpec, rigStack } from '../library/hardware'
-import { GENERIC_FIXTURES, HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES } from '../library/builtin'
-import { fromRigFrame, parseGdtf, type ShareEntry } from '../library/gdtf'
+import { HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES } from '../library/builtin'
+import { mergeGdtfFiles, parseGdtf, type ShareEntry } from '../library/gdtf'
 import { analyse, type Analysis } from '../engine/analysis'
 import { unhungObjects } from '../engine/hang'
 import { findJoints } from '../engine/joints'
@@ -18,7 +17,7 @@ const hintFor: Record<string, string> = {
   venue: 'Start here. Name the show, then build the stage and add any venue drawing (PDF or DXF) as an underlay to trace over.',
   rigging: 'Add rig points and chain hoists. Click a hoist type, then click in the view. Hoists snap onto the nearest truss. Use the Rigging Calculator for bridles, slings and steel.',
   truss: 'Click a truss type, then click in the view to place it. Set length and trim height in the Inspector. Each truss needs at least two hoists or towers. Switch to Upright to stand truss vertically; where trusses meet you will be offered a corner cube.',
-  lighting: 'Choose fixtures from the built-in, RigFrame, GDTF Share or GDTF file libraries. Click in the view. Fixtures snap to the nearest truss.',
+  lighting: 'Choose a local .gdtf file or download a fixture from GDTF Share. Click in the view to place it.',
   audio: 'Place line arrays, subs and point sources. Set quantity, splay angles and pick points in the Inspector. Picks attach to a hoist directly above them.',
   structural: 'Live check of every truss span, hoist and bridle. Red means over the limit. Turn on the heat map to see utilisation in 3D.',
   patch: 'Give each fixture an ID, universe and address. Auto-patch fills universes in order without splitting fixtures across universes.',
@@ -436,20 +435,17 @@ function TrussJoints() {
 
 // ---------------- 4 lighting ----------------
 function LightingStep() {
-  const [tab, setTab] = useState<'generic' | 'database' | 'rigframe' | 'share' | 'files'>('database')
+  const [tab, setTab] = useState<'local' | 'share'>('local')
+  const [q, setQ] = useState('')
   const set = useStore((s) => s.set)
   return (
     <>
       <div className="tabs">
-        {(['database', 'generic', 'rigframe', 'share', 'files'] as const).map((t) => (
-          <button key={t} className={tab === t ? 'on' : ''} title={{ database: 'Built-in fixture database', generic: 'Generic fixtures', rigframe: 'RigFrame catalogue', share: 'GDTF Share online library', files: 'GDTF files on this computer' }[t]} onClick={() => setTab(t)}>{{ database: 'Database', generic: 'Generic', rigframe: 'RigFrame', share: 'Share', files: 'Files' }[t]}</button>
-        ))}
+        <button className={tab === 'local' ? 'on' : ''} onClick={() => setTab('local')}>GDTF Files</button>
+        <button className={tab === 'share' ? 'on' : ''} onClick={() => setTab('share')}>GDTF Share</button>
       </div>
-      {tab === 'generic' && <FixtureList types={GENERIC_FIXTURES} />}
-      {tab === 'database' && <DbLib />}
-      {tab === 'rigframe' && <RigFrameLib />}
-      {tab === 'share' && <ShareLib />}
-      {tab === 'files' && <GdtfFiles />}
+      <input type="search" aria-label="Search GDTF fixtures" placeholder="Search by maker or model…" value={q} onChange={(e) => setQ(e.target.value)} />
+      {tab === 'local' ? <GdtfFiles query={q} /> : <ShareLib query={q} />}
       <div className="btns" style={{ marginTop: 10 }}>
         <button className="btn" onClick={() => set({ placing: { kind: 'focus', typeId: 'focus' }, status: 'Click to place a focus point' })}>Place focus point</button>
       </div>
@@ -458,28 +454,30 @@ function LightingStep() {
   )
 }
 
-function FixtureList({ types, onPick }: { types: FixtureType[]; onPick?: (t: FixtureType) => Promise<FixtureType | null> | void }) {
-  const [q, setQ] = useState('')
+function FixtureList({ types, query }: { types: FixtureType[]; query: string }) {
   const set = useStore((s) => s.set)
   const addFixtureType = useStore((s) => s.addFixtureType)
   const placing = useStore((s) => s.placing)
   const filtered = useMemo(() => {
-    const qq = q.toLowerCase().split(/\s+/).filter(Boolean)
-    return types.filter((t) => qq.every((w) => `${t.manufacturer} ${t.name} ${t.shortName ?? ''}`.toLowerCase().includes(w))).slice(0, 400)
-  }, [q, types])
+    const qq = query.toLowerCase().split(/\s+/).filter(Boolean)
+    return types.filter((t) => qq.every((w) => `${t.manufacturer} ${t.name} ${t.shortName ?? ''}`.toLowerCase().includes(w)))
+  }, [query, types])
   const groups = useMemo(() => {
     const m = new Map<string, FixtureType[]>()
-    filtered.forEach((t) => m.set(t.manufacturer, [...(m.get(t.manufacturer) ?? []), t]))
+    for (const fixture of filtered) {
+      const group = m.get(fixture.manufacturer)
+      if (group) group.push(fixture)
+      else m.set(fixture.manufacturer, [fixture])
+    }
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))
   }, [filtered])
-  const pick = async (t: FixtureType) => {
-    const real = (await onPick?.(t)) ?? t
+  const pick = (real: FixtureType) => {
+    if (!real.gdtfPath) return
     addFixtureType(real)
     set({ placing: { kind: 'fixture', typeId: real.id }, status: `Click on a truss to hang ${real.shortName || real.name}. Shift-click to keep placing.` })
   }
   return (
     <>
-      <input type="search" placeholder={`Search ${types.length.toLocaleString()} fixtures…`} value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="list" style={{ marginTop: 6, maxHeight: 'calc(100vh - 400px)' }}>
         {groups.map(([maker, list]) => (
           <div key={maker}>
@@ -488,7 +486,6 @@ function FixtureList({ types, onPick }: { types: FixtureType[]; onPick?: (t: Fix
               <div key={t.id} className={`li${placing?.typeId === t.id ? ' on' : ''}`} onClick={() => pick(t)}>
                 <Tile cat="lighting">{(() => { const G = fixtureGlyph(t.cls); return <G /> })()}</Tile>
                 <div className="t"><div className="a">{t.shortName || t.name}</div><div className="b">{t.weightKg} kg{t.powerW ? ` · ${t.powerW} W` : ''} · {t.modes.length} mode{t.modes.length === 1 ? '' : 's'}</div></div>
-                {t.gdtfGuid && t.source === 'database' && <span className="tag" title="GDTF available on GDTF Share">GDTF</span>}
                 <span className="tag">{t.cls}</span>
               </div>
             ))}
@@ -500,123 +497,72 @@ function FixtureList({ types, onPick }: { types: FixtureType[]; onPick?: (t: Fix
   )
 }
 
-function DbLib() {
-  const loggedIn = useStore((s) => s.library.shareLoggedIn)
-  const set = useStore((s) => s.set)
-  const pick = async (t: FixtureType) => {
-    if (!loggedIn || !t.gdtfRid) return t
-    try {
-      set({ status: `Downloading the GDTF for ${t.name} from GDTF Share…` })
-      const d = await window.api.gdtfDownload(t.gdtfRid, `${t.manufacturer}@${t.name}`)
-      const ft = await parseGdtf(d.data, d.path, 'gdtf-share')
-      ft.gdtfRid = t.gdtfRid
-      // keep database figures where the GDTF leaves them out
-      if (!ft.powerW) ft.powerW = t.powerW
-      if (!ft.weightKg) ft.weightKg = t.weightKg
-      return ft
-    } catch {
-      set({ status: `Couldn't download the GDTF – using database figures for ${t.name}.` })
-      return t
-    }
-  }
-  return (
-    <>
-      <p className="hint" style={{ margin: '0 0 6px' }}>{DB_FIXTURES.length} common fixtures with weight, size and power. {loggedIn ? 'Fixtures with a GDTF on GDTF Share download it when placed.' : 'Sign in to GDTF Share to get full GDTF files (modes, geometry) when you place one.'}</p>
-      <FixtureList types={DB_FIXTURES} onPick={pick} />
-    </>
-  )
-}
-
-function RigFrameLib() {
-  const lib = useStore((s) => s.library)
-  const set = useStore((s) => s.set)
-  const [busy, setBusy] = useState(false)
-  const scan = async (dir?: string) => {
-    setBusy(true)
-    const r = await window.api.rigframeScan(dir)
-    const types: FixtureType[] = []
-    for (const c of r.catalogues) for (const l of c.loads as Parameters<typeof fromRigFrame>[0][]) types.push(fromRigFrame(l))
-    const gdtf: FixtureType[] = []
-    for (const f of r.gdtfFiles) {
-      try {
-        gdtf.push(await parseGdtf(await window.api.readFile(f), f))
-      } catch {
-        /* skip */
-      }
-    }
-    set({ library: { ...useStore.getState().library, rigframe: [...gdtf, ...types], rigframeDir: r.root, rigframeSealed: r.sealedCount }, status: r.found ? `RigFrame library: ${types.length + gdtf.length} fixtures` : `No RigFrame folder at ${r.root}` })
-    setBusy(false)
-  }
-  useEffect(() => {
-    if (!lib.rigframe.length) scan()
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  const fetchGdtf = async (t: FixtureType): Promise<FixtureType | null> => {
-    // try to swap the catalogue entry for the real GDTF from GDTF Share (by GUID) when logged in
-    const share = useStore.getState().library.share
-    const hit = t.gdtfGuid ? share.find((e) => e.uuid?.toUpperCase() === t.gdtfGuid!.toUpperCase()) : undefined
-    if (!hit) return null
-    try {
-      const d = await window.api.gdtfDownload(hit.rid, `${hit.manufacturer}@${hit.fixture}`)
-      const ft = await parseGdtf(d.data, d.path, 'gdtf-share')
-      return { ...ft, id: t.id, gdtfRid: hit.rid, powerW: ft.powerW }
-    } catch {
-      return null
-    }
-  }
-  return (
-    <>
-      <div className="row" style={{ marginBottom: 6 }}>
-        <span className="hint" style={{ margin: 0, flex: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={lib.rigframeDir}>{lib.rigframeDir ?? 'RigFrame folder'}</span>
-        <button className="btn small" style={{ flex: 'none' }} disabled={busy} onClick={() => scan()}>{busy ? 'Scanning…' : 'Rescan'}</button>
-      </div>
-      {lib.rigframeSealed > 0 && <p className="hint">Sizes, weights, modes and GDTF IDs come from RigFrame's open catalogue. Its sealed .rffix bodies can't be read. When you're signed in to GDTF Share, the matching GDTF is downloaded automatically when you place a fixture.</p>}
-      <FixtureList types={lib.rigframe} onPick={fetchGdtf} />
-    </>
-  )
-}
-
-function ShareLib() {
+function ShareLib({ query }: { query: string }) {
   const lib = useStore((s) => s.library)
   const set = useStore((s) => s.set)
   const [cred, setCred] = useState({ user: '', password: '', remember: true })
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
-  const [q, setQ] = useState('')
   const load = async (refresh: boolean) => {
-    const r = await window.api.gdtfList(refresh)
-    if (r.result) set({ library: { ...useStore.getState().library, share: r.list as ShareEntry[] } })
-    else if (refresh) setErr(r.error ?? 'Could not load list')
+    try {
+      const result = await window.api.gdtfList(refresh)
+      if (!result.result) throw new Error(result.error ?? 'Could not load GDTF Share.')
+      set({ library: { ...useStore.getState().library, share: result.list as ShareEntry[] } })
+      setErr('')
+    } catch (error) {
+      setErr(String(error))
+    }
   }
   useEffect(() => {
-    load(false)
-    window.api.gdtfHasCreds().then(async (has: boolean) => {
-      if (has) {
-        const r = await window.api.gdtfLogin()
-        if (r.ok) set({ library: { ...useStore.getState().library, shareLoggedIn: true } })
+    const connect = async () => {
+      try {
+        if (!useStore.getState().library.shareLoggedIn) {
+          if (!await window.api.gdtfHasCreds()) return
+          const result = await window.api.gdtfLogin()
+          if (!result.ok) return
+          set({ library: { ...useStore.getState().library, shareLoggedIn: true } })
+        }
+        await load(false)
+      } catch (error) {
+        setErr(String(error))
       }
-    })
+    }
+    void connect()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const login = async () => {
+    if (busy) return
     setBusy(true)
     setErr('')
-    const r = await window.api.gdtfLogin(cred)
-    setBusy(false)
-    if (!r.ok) return setErr(r.error)
-    set({ library: { ...useStore.getState().library, shareLoggedIn: true } })
-    load(true)
+    try {
+      const result = await window.api.gdtfLogin(cred)
+      if (!result.ok) throw new Error(result.error ?? 'GDTF Share sign-in failed.')
+      set({ library: { ...useStore.getState().library, shareLoggedIn: true } })
+      setCred({ ...cred, password: '' })
+      await load(true)
+    } catch (error) {
+      setErr(String(error))
+    } finally {
+      setBusy(false)
+    }
   }
   const results = useMemo(() => {
-    const qq = q.toLowerCase().split(/\s+/).filter(Boolean)
+    const qq = query.toLowerCase().split(/\s+/).filter(Boolean)
     if (!qq.length) return lib.share.slice(0, 200)
-    return lib.share.filter((e) => qq.every((w) => `${e.manufacturer} ${e.fixture}`.toLowerCase().includes(w))).slice(0, 300)
-  }, [q, lib.share])
+    return lib.share.filter((e) => qq.every((w) => `${e.manufacturer} ${e.fixture} ${e.longName ?? ''}`.toLowerCase().includes(w))).slice(0, 300)
+  }, [query, lib.share])
   const place = async (e: ShareEntry) => {
     setBusy(true)
+    setErr('')
     try {
       const d = await window.api.gdtfDownload(e.rid, `${e.manufacturer}@${e.fixture}`)
       const ft = await parseGdtf(d.data, d.path, 'gdtf-share')
+      if (e.uuid && e.uuid.toUpperCase() !== ft.gdtfGuid?.toUpperCase()) {
+        throw new Error('The GDTF fixture ID did not match the selected revision.')
+      }
       ft.gdtfRid = e.rid
-      useStore.getState().addFixtureType(ft)
+      const current = useStore.getState()
+      current.addFixtureType(ft)
+      set({ library: { ...current.library, gdtfFiles: mergeGdtfFiles([ft], current.library.gdtfFiles) } })
       set({ placing: { kind: 'fixture', typeId: ft.id }, status: `Downloaded ${ft.name}. Click on a truss to hang it.` })
     } catch (x) {
       setErr(String(x))
@@ -642,14 +588,14 @@ function ShareLib() {
         </div>
       )}
       {err && <p className="bad">{err}</p>}
-      {lib.share.length > 0 && (
+      {lib.shareLoggedIn && (
         <>
-          <input type="search" placeholder="Search GDTF Share (maker, model)…" value={q} onChange={(e) => setQ(e.target.value)} />
           <div className="list" style={{ marginTop: 6, maxHeight: 'calc(100vh - 420px)' }}>
+            {!results.length && <p className="hint">No matching GDTF fixtures. Try a different search or refresh the list.</p>}
             {results.map((e) => (
               <div key={e.rid} className="li" onClick={() => !busy && place(e)}>
                 <Tile cat="lighting"><Glyph.moving /></Tile>
-                <div className="t"><div className="a">{e.fixture}</div><div className="b">{e.manufacturer} · rev {e.revision}{e.modes?.length ? ` · ${e.modes.map((m) => m.dmxfootprint).join('/')} ch` : ''}</div></div>
+                <div className="t"><div className="a">{e.fixture}</div><div className="b">{e.manufacturer} · rev {e.revision}{e.uploader ? ` · ${e.uploader === 'Manuf.' ? 'Manufacturer' : e.uploader}` : ''}{e.modes?.length ? ` · ${e.modes.map((m) => m.dmxfootprint).join('/')} ch` : ''}</div></div>
                 {e.rating && <span className="tag">★ {e.rating}</span>}
               </div>
             ))}
@@ -660,38 +606,61 @@ function ShareLib() {
   )
 }
 
-function GdtfFiles() {
-  const lib = useStore((s) => s.library)
+function GdtfFiles({ query }: { query: string }) {
+  const types = useStore((s) => s.library.gdtfFiles)
   const set = useStore((s) => s.set)
-  const importFiles = async () => {
-    const files = await window.api.openFiles([{ name: 'GDTF', extensions: ['gdtf'] }], true)
-    const types: FixtureType[] = []
-    for (const f of files) {
-      try {
-        types.push(await parseGdtf(f.data, f.path))
-      } catch (e) {
-        set({ status: `${f.name}: ${e}` })
-      }
-    }
-    set({ library: { ...useStore.getState().library, gdtfFiles: [...lib.gdtfFiles, ...types] } })
-  }
-  useEffect(() => {
-    window.api.gdtfCached().then(async (paths: string[]) => {
-      const types: FixtureType[] = []
-      for (const p of paths.slice(0, 300)) {
+  const [busy, setBusy] = useState(false)
+  const loading = useRef(false)
+  const loadLocal = async () => {
+    if (loading.current) return
+    loading.current = true
+    setBusy(true)
+    try {
+      const paths = await window.api.gdtfLocal()
+      const files: FixtureType[] = []
+      for (const path of paths) {
         try {
-          types.push(await parseGdtf(await window.api.readFile(p), p, 'gdtf-share'))
+          files.push(await parseGdtf(await window.api.readFile(path), path))
         } catch {
-          /* skip */
+          // Skip invalid archives discovered automatically.
         }
       }
-      if (types.length) set({ library: { ...useStore.getState().library, gdtfFiles: [...types, ...useStore.getState().library.gdtfFiles.filter((t) => !types.find((x) => x.id === t.id))] } })
-    })
+      const library = useStore.getState().library
+      set({ library: { ...library, gdtfFiles: mergeGdtfFiles(files, library.gdtfFiles) } })
+    } catch {
+      set({ status: 'Could not refresh local GDTF files.' })
+    } finally {
+      loading.current = false
+      setBusy(false)
+    }
+  }
+  const importFiles = async () => {
+    const files = await window.api.openFiles([{ name: 'GDTF fixture', extensions: ['gdtf'] }], true)
+    const types: FixtureType[] = []
+    for (const file of files) {
+      try {
+        if (!/\.gdtf$/i.test(file.name)) throw new Error('Choose a .gdtf file.')
+        const fixture = await parseGdtf(file.data)
+        fixture.gdtfPath = await window.api.gdtfImport(file.name, file.data)
+        types.push(fixture)
+      } catch (error) {
+        set({ status: `${file.name}: ${error}` })
+      }
+    }
+    const library = useStore.getState().library
+    set({ library: { ...library, gdtfFiles: mergeGdtfFiles(types, library.gdtfFiles) } })
+  }
+  useEffect(() => {
+    void loadLocal()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
-      <div className="btns"><button className="btn primary" onClick={importFiles}>Import .gdtf files…</button></div>
-      <FixtureList types={lib.gdtfFiles} />
+      <div className="btns" style={{ marginTop: 6 }}>
+        <button className="btn primary" onClick={importFiles}>Import .gdtf…</button>
+        <button className="btn" disabled={busy} onClick={() => void loadLocal()}>{busy ? 'Scanning…' : 'Refresh files'}</button>
+      </div>
+      <p className="hint">{types.length} local fixture types · Downloads and OpenRig’s GDTF cache</p>
+      <FixtureList types={types} query={query} />
     </>
   )
 }
@@ -702,7 +671,8 @@ function AudioStep() {
   const user = useStore((s) => s.library.userSpeakers)
   const placing = useStore((s) => s.placing)
   const [q, setQ] = useState('')
-  const all = [...user, ...SPEAKER_TYPES].filter((s) => s.kind !== 'bumper').filter((s) => `${s.maker} ${s.model}`.toLowerCase().includes(q.toLowerCase()))
+  const [fill, setFill] = useState<'' | 'front-fill' | 'side-fill'>('')
+  const all = [...user, ...SPEAKER_TYPES].filter((s) => s.kind !== 'bumper' && (!fill || s.kind !== 'sub')).filter((s) => `${s.maker} ${s.model}`.toLowerCase().includes(q.toLowerCase()))
   const makers = [...new Set(all.map((s) => s.maker))]
   const importSpeakers = async () => {
     const files = await window.api.openFiles([{ name: 'Speaker data', extensions: ['json', 'csv'] }])
@@ -730,13 +700,24 @@ function AudioStep() {
   }
   return (
     <>
+      <Field label="Place as">
+        <select value={fill} onChange={(e) => {
+          const next = e.target.value as typeof fill
+          setFill(next)
+          if (placing?.kind === 'speaker') set({ placing: undefined, status: 'Select a speaker to place.' })
+        }}>
+          <option value="">Main / sub</option>
+          <option value="front-fill">Front fill</option>
+          <option value="side-fill">Side fill</option>
+        </select>
+      </Field>
       <input type="search" placeholder="Search speakers…" value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="list" style={{ marginTop: 6, maxHeight: 'calc(100vh - 380px)' }}>
         {makers.map((m) => (
           <div key={m}>
             <div className="group-h">{m}</div>
             {all.filter((s) => s.maker === m).map((s) => (
-              <div key={s.id} className={`li${placing?.typeId === s.id ? ' on' : ''}`} onClick={() => set({ placing: { kind: 'speaker', typeId: s.id }, status: `Click in the view to place ${s.model}` })}>
+              <div key={s.id} className={`li${placing?.typeId === s.id ? ' on' : ''}`} onClick={() => set({ placing: { kind: 'speaker', typeId: s.id, speakerRole: fill || undefined }, status: `Click in the view to place ${s.model}` })}>
                 <Tile cat="audio">{s.kind === 'line-array' ? <Glyph.array /> : s.kind === 'sub' ? <Glyph.sub /> : <Glyph.speaker />}</Tile>
                 <div className="t"><div className="a">{s.model}</div><div className="b">{s.weightKg} kg · {Math.round(s.dims.w * 1000)}×{Math.round(s.dims.h * 1000)}×{Math.round(s.dims.d * 1000)} mm</div></div>
                 <span className="tag">{s.kind === 'line-array' ? 'line array' : s.kind}</span>

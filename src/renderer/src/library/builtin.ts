@@ -18,6 +18,14 @@ const layoutTruss = (t: Omit<TrussType, 'allowMoment' | 'allowShear' | 'layoutOn
   ({ ...t, allowMoment: 0, allowShear: 0, layoutOnly: true })
 
 export const TRUSS_TYPES: TrussType[] = [
+  // Prolyte X-H30 user manual, part 2 (July 2023). Average self-weight per metre.
+  layoutTruss({ id: 'prolyte-x30l', maker: 'Prolyte', model: 'X30L ladder', shape: 'ladder', depth: 0.29, chordSpacing: 0.239, chordD: 0.051, chordT: 0.002, braceD: 0.016, weightPerM: 2.5 }),
+  layoutTruss({ id: 'prolyte-x30d', maker: 'Prolyte', model: 'X30D triangle', shape: 'tri', depth: 0.29, chordSpacing: 0.239, chordD: 0.051, chordT: 0.002, braceD: 0.016, weightPerM: 3.8 }),
+  layoutTruss({ id: 'prolyte-x30v', maker: 'Prolyte', model: 'X30V box', shape: 'box', depth: 0.29, chordSpacing: 0.239, chordD: 0.051, chordT: 0.002, braceD: 0.016, weightPerM: 5.1 }),
+  // Eurotruss FD32/FD33 specifications and Global Truss F32100 product data.
+  layoutTruss({ id: 'eurotruss-fd32', maker: 'Eurotruss', model: 'FD32 ladder', shape: 'ladder', depth: 0.29, chordSpacing: 0.24, chordD: 0.05, chordT: 0.002, braceD: 0.02, weightPerM: 3 }),
+  layoutTruss({ id: 'eurotruss-fd33', maker: 'Eurotruss', model: 'FD33 triangle', shape: 'tri', depth: 0.29, chordSpacing: 0.24, chordD: 0.05, chordT: 0.002, braceD: 0.02, weightPerM: 4.5 }),
+  layoutTruss({ id: 'global-f32', maker: 'Global Truss', model: 'F32 ladder', shape: 'ladder', depth: 0.29, chordSpacing: 0.24, chordD: 0.05, chordT: 0.002, braceD: 0.02, weightPerM: 2.5 }),
   box('prolyte-h30v', 'Prolyte', 'H30V (290 mm box)', 0.29, 0.239, 0.051, 0.002, 0.016, 5.4, 9.5, 6.5),
   box('prolyte-h40v', 'Prolyte', 'H40V (389 mm box)', 0.389, 0.339, 0.051, 0.002, 0.016, 6.9, 15.5, 7.5),
   box('prolyte-s52v', 'Prolyte', 'S52V (520 mm box)', 0.52, 0.47, 0.051, 0.003, 0.025, 11.5, 36, 14),

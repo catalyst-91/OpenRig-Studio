@@ -41,6 +41,8 @@ export interface LedProcessor {
   port8: number // pixels per 1G port at 8-bit, 60 Hz
   bitFactor: Record<8 | 10 | 12, number> // capacity multiplier per bit depth
   notes?: string
+  extenderTrunks?: number
+  extenderRequired?: boolean
 }
 
 export type LedRigKind = 'hang-bar' | 'ground-stack' | 'flying-frame' | 'curve' | 'floor-frame' | 'rear-brace' | 'safety'
@@ -59,16 +61,32 @@ export interface LedRigItem {
 
 /** Pixels-per-port at 8-bit/60 Hz and how 10/12-bit reduce it. Indicative figures from processor manuals. */
 export const LED_PROCESSORS: LedProcessor[] = [
-  { id: 'brompton-sx40', family: 'brompton', name: 'Brompton Tessera SX40 (via XD)', ports: 40, port8: 525000, bitFactor: { 8: 1, 10: 0.75, 12: 0.5 }, notes: '4 × 10G trunk → 1G ports on XD units' },
+  { id: 'brompton-sx40', family: 'brompton', name: 'Brompton Tessera SX40 (via XD)', extenderTrunks: 4, extenderRequired: true, ports: 40, port8: 525000, bitFactor: { 8: 1, 10: 0.75, 12: 0.5 }, notes: '4 × 10G trunk → 1G ports on XD units' },
   { id: 'brompton-s8', family: 'brompton', name: 'Brompton Tessera S8', ports: 8, port8: 525000, bitFactor: { 8: 1, 10: 0.75, 12: 0.5 } },
   { id: 'brompton-s4', family: 'brompton', name: 'Brompton Tessera S4', ports: 4, port8: 525000, bitFactor: { 8: 1, 10: 0.75, 12: 0.5 } },
-  { id: 'novastar-mx40', family: 'novastar', name: 'NovaStar MX40 Pro', ports: 20, port8: 655360, bitFactor: { 8: 1, 10: 0.5, 12: 0.5 } },
-  { id: 'novastar-mctrl4k', family: 'novastar', name: 'NovaStar MCTRL4K', ports: 16, port8: 655360, bitFactor: { 8: 1, 10: 0.5, 12: 0.5 } },
-  { id: 'novastar-vx1000', family: 'novastar', name: 'NovaStar VX1000', ports: 10, port8: 655360, bitFactor: { 8: 1, 10: 0.5, 12: 0.5 } },
-  { id: 'colorlight-z6', family: 'colorlight', name: 'Colorlight Z6 Pro', ports: 20, port8: 655360, bitFactor: { 8: 1, 10: 0.5, 12: 0.5 } },
+  { id: 'novastar-mx40', family: 'novastar', name: 'NovaStar MX40 Pro', extenderTrunks: 2, ports: 20, port8: 655360, bitFactor: { 8: 1, 10: 0.5, 12: 0.5 } },
+  { id: 'novastar-mctrl4k', family: 'novastar', name: 'NovaStar MCTRL4K', extenderTrunks: 2, ports: 16, port8: 655360, bitFactor: { 8: 1, 10: 0.5, 12: 0.5 } },
+  { id: 'novastar-vx1000', family: 'novastar', name: 'NovaStar VX1000', extenderTrunks: 1, ports: 10, port8: 655360, bitFactor: { 8: 1, 10: 0.5, 12: 0.5 } },
+  { id: 'colorlight-z6', family: 'colorlight', name: 'Colorlight Z6 Pro', extenderTrunks: 2, extenderRequired: true, ports: 20, port8: 655360, bitFactor: { 8: 1, 10: 0.5, 12: 0.5 } },
   { id: 'megapixel-helios', family: 'megapixel', name: 'Megapixel HELIOS (1G receivers)', ports: 16, port8: 525000, bitFactor: { 8: 1, 10: 0.75, 12: 0.6 } },
   { id: 'generic-1g', family: 'generic', name: 'Generic 1G port', ports: 8, port8: 650000, bitFactor: { 8: 1, 10: 0.5, 12: 0.5 } }
 ]
+export interface LedExtender {
+  id: string
+  name: string
+  family: ProcFamily
+  outputs: number
+  source: string
+  reducedOutputs?: number
+}
+
+export const LED_EXTENDERS: LedExtender[] = [
+  { id: 'novastar-cvt10', name: 'NovaStar CVT10', family: 'novastar', outputs: 10, reducedOutputs: 8, source: 'https://shop.absen.com/products/convertor' },
+  { id: 'novastar-cvt10-pro', name: 'NovaStar CVT10 Pro', family: 'novastar', outputs: 10, reducedOutputs: 8, source: 'https://www.novastar.tech/tpl/CVT10_PRO.html' },
+  { id: 'brompton-xd', name: 'Brompton Tessera XD', family: 'brompton', outputs: 10, source: 'https://www.bromptontech.com/product/xd/' },
+  { id: 'colorlight-h10fn', name: 'Colorlight H10FN', family: 'colorlight', outputs: 10, source: 'https://download.colorlightinside.com/H10FN-Specification%C2%A0V1.5.pdf' }
+]
+
 export const defaultProcessor = (f?: ProcFamily) => LED_PROCESSORS.find((p) => p.family === (f ?? 'generic')) ?? LED_PROCESSORS[LED_PROCESSORS.length - 1]
 export const findProcessor = (id?: string) => LED_PROCESSORS.find((p) => p.id === id)
 
@@ -91,6 +109,53 @@ const P = (
 })
 
 export const LED_DB: LedPanel[] = [
+  // Manufacturer cabinet dimensions, resolution, weight and power. Accessory limits are separate.
+  ...([
+    ['roe-jet26', 'Jet 2.6', 1, 2.604, 192, 384, 10.3, 280, 140, 12, 6],
+    ['roe-jet31', 'Jet 3.1', 1, 3.125, 160, 320, 10.3, 280, 140, 12, 6],
+    ['roe-jet39', 'Jet 3.9', 1, 3.91, 128, 256, 10.3, 290, 145, 12, 6],
+    ['roe-jet26-half', 'Jet 2.6 Half', 0.5, 2.604, 192, 192, 5.8, 140, 70, 24, 12],
+    ['roe-jet31-half', 'Jet 3.1 Half', 0.5, 3.125, 160, 160, 5.8, 140, 70, 24, 12],
+    ['roe-jet39-half', 'Jet 3.9 Half', 0.5, 3.91, 128, 128, 5.8, 145, 72.5, 24, 12]
+  ] as const).map(([id, name, h, pitch, pxW, pxH, kg, maxW, avgW, maxHigh, stackMax]): LedPanel => ({
+    id, name, maker: 'ROE Visual', series: 'Jet', type: 'touring', w: 0.5, h, pitch, pxW, pxH, kg, maxW, avgW,
+    maxHigh, stackMax, curve: [-5, 5], approx: true
+  })),
+  ...([
+    ['infiled-gx2-i19-mini', 'Indoor 1.95 Mini', 0.5, 1.95, 256, 256, 8.09, 130, 43, 'fine-pitch'],
+    ['infiled-gx2-i19', 'Indoor 1.95', 1, 1.95, 256, 512, 13.98, 260, 87, 'fine-pitch'],
+    ['infiled-gx2-i25-mini', 'Indoor 2.5 Mini', 0.5, 2.5, 200, 200, 8.2, 150, 50, 'touring'],
+    ['infiled-gx2-i25', 'Indoor 2.5', 1, 2.5, 200, 400, 14.2, 300, 100, 'touring'],
+    ['infiled-gx2-i29-mini', 'Indoor 2.97 Mini', 0.5, 2.97, 168, 168, 8.12, 150, 50, 'touring'],
+    ['infiled-gx2-i29', 'Indoor 2.97', 1, 2.97, 168, 336, 14.06, 300, 100, 'touring'],
+    ['infiled-gx2-o39-mini', 'Outdoor 3.91 Mini', 0.5, 3.91, 128, 128, 7.66, 170, 57, 'outdoor'],
+    ['infiled-gx2-o39', 'Outdoor 3.91', 1, 3.91, 128, 256, 13.12, 340, 113, 'outdoor']
+  ] as const).map(([id, model, h, pitch, pxW, pxH, kg, maxW, avgW, type]): LedPanel => ({
+    id, name: `GXmk2 ${model}`, maker: 'INFiLED', series: 'GXmk2', type, w: 0.5, h, pitch, pxW, pxH, kg, maxW, avgW, approx: true
+  })),
+  ...([
+    ['digiled-max3950', 'MAX3950o', 3.951, 243],
+    ['digiled-max5710', 'MAX5710o', 5.714, 168],
+    ['digiled-max6670', 'MAX6670o', 6.667, 144],
+    ['digiled-max8000', 'MAX8000o', 8, 120],
+    ['digiled-max10', 'MAX10o', 10.667, 90]
+  ] as const).map(([id, model, pitch, pixels]): LedPanel => ({
+    id, name: `digiTILE ${model}`, maker: 'digiLED', series: 'digiTILE MAX', type: 'outdoor',
+    w: 0.96, h: 0.96, pitch, pxW: pixels, pxH: pixels,
+    kg: 38 * 0.96 ** 2, maxW: 629 * 0.96 ** 2, avgW: 189 * 0.96 ** 2, approx: true
+  })),
+
+  // YES TECH MG7S Pro: size and resolution per cabinet. Max power includes the stated +15% tolerance.
+  ...([
+    ['yes-mg7s-pro-39-hb', 'P03JUFU08', 3.9, 128, 6, 750, 280],
+    ['yes-mg7s-pro-39', 'P03JUFU11', 3.9, 128, 5.9, 550, 180],
+    ['yes-mg7s-pro-48-hb', 'P04UFQ07', 4.8, 104, 5.8, 650, 210],
+    ['yes-mg7s-pro-48', 'P04UFQ13', 4.8, 104, 5.8, 550, 210]
+  ] as const).map(([id, model, pitch, pixels, kg, max, avg]): LedPanel => ({
+    id, name: `MG7S Pro ${model}`, maker: 'YES TECH', series: 'MG7S Pro', type: 'outdoor',
+    w: 0.5, h: 0.5, pitch, pxW: pixels, pxH: pixels, kg, maxW: Math.ceil(max * 0.25 * 1.15), avgW: avg * 0.25, approx: true
+  })),
+
   // ---- Generic ----
   P('generic-500', 'Generic', 'Indoor', '500 × 500 indoor 2.6', 500, 500, 2.6, 180, 60, 8, 'touring', 'generic', 20, 20),
   P('generic-500x1000', 'Generic', 'Outdoor', '500 × 1000 outdoor 3.9', 500, 1000, 3.9, 400, 135, 14, 'outdoor', 'generic', 8, 12),
@@ -98,6 +163,22 @@ export const LED_DB: LedPanel[] = [
   P('generic-600x337', 'Generic', 'Fine pitch', '600 × 337.5 fine pitch 1.5', 600, 337.5, 1.5625, 120, 40, 7, 'fine-pitch', 'generic', 16, 0, [], { pxW: 384, pxH: 216 }),
   P('generic-floor-500', 'Generic', 'Floor', '500 × 500 floor 3.9', 500, 500, 3.9, 150, 50, 11, 'floor', 'generic', 16, 0),
   P('generic-mesh-1000', 'Generic', 'Mesh', '1000 × 1000 transparent 15.6', 1000, 1000, 15.625, 200, 70, 9, 'transparent', 'generic', 12, 20),
+
+  // ROE Visual Ruby, Graphite and Carbon product brochures.
+  ...([
+    ['roe-rb12', 'Ruby', 'RB1.2', 0.5, 0.5, 1.25, 400, 400, 210, 105, 8.24, 'fine-pitch'],
+    ['roe-rb15-standard', 'Ruby', 'RB1.5', 0.5, 0.5, 1.56, 320, 320, 210, 105, 8.16, 'fine-pitch'],
+    ['roe-rb23', 'Ruby', 'RB2.3', 0.5, 0.5, 2.31, 216, 216, 180, 90, 8.16, 'fine-pitch'],
+    ['roe-gp26', 'Graphite', 'GP2.6', 0.5, 1, 2.604, 192, 384, 320, 160, 9, 'touring'],
+    ['roe-gp26-4in1', 'Graphite', 'GP2.6 4-in-1', 0.5, 1, 2.604, 192, 384, 250, 125, 8.6, 'touring'],
+    ['roe-gp31', 'Graphite', 'GP3.1', 0.5, 1, 3.125, 160, 320, 320, 160, 9, 'touring'],
+    ['roe-gp39', 'Graphite', 'GP3.9', 0.5, 1, 3.91, 128, 256, 320, 160, 9, 'touring'],
+    ['roe-cb5-white', 'Carbon', 'CB5 White LED', 0.6, 1.2, 5.77, 104, 208, 500, 250, 13.85, 'outdoor'],
+    ['roe-cb5-black-hb', 'Carbon', 'CB5 Black HB', 0.6, 1.2, 5.77, 104, 208, 650, 330, 13.85, 'outdoor']
+  ] as const).map(([id, series, model, w, h, pitch, pxW, pxH, maxW, avgW, kg, type]): LedPanel => ({
+    id, maker: 'ROE Visual', series, name: `${series} ${model}`,
+    w, h, pitch, pxW, pxH, maxW, avgW, kg, type, approx: true
+  })),
 
   // ---- ROE Visual ----
   P('roe-bp2v2', 'ROE Visual', 'Black Pearl', 'Black Pearl BP2V2', 500, 500, 2.84, 190, 65, 9.35, 'touring', 'brompton', 12, 20, ['roe-hang-1', 'roe-hang-2', 'roe-ground', 'roe-curve'], { curve: [-10, 10], perPower120: 6 }),
@@ -156,7 +237,7 @@ export const LED_DB: LedPanel[] = [
 
   // ---- Chauvet / ADJ / Elation (touring video) ----
   P('chauvet-f2', 'Chauvet Professional', 'F', 'F2 (500 × 500)', 500, 500, 2.6, 160, 55, 7.6, 'touring', 'novastar', 14, 16),
-  P('chauvet-f4', 'Chauvet Professional', 'F', 'F4 outdoor (500 × 1000)', 500, 1000, 4.8, 380, 125, 13, 'outdoor', 'novastar', 7, 12),
+  P('chauvet-f4', 'Chauvet Professional', 'F', 'F4 outdoor (500 × 1000)', 500, 1000, 4.8, 380, 125, 13, 'outdoor', 'novastar', 7, 12, ['chauvet-rb-f50', 'chauvet-f-ground']),
   P('chauvet-f4t', 'Chauvet Professional', 'F', 'F4T transparent', 500, 1000, 4.8, 220, 75, 7.5, 'transparent', 'novastar', 10, 14),
   P('adj-vs2', 'ADJ', 'VS', 'VS2 (500 × 500)', 500, 500, 2.5, 150, 50, 7.5, 'touring', 'novastar', 14, 12),
 
@@ -167,6 +248,8 @@ export const LED_DB: LedPanel[] = [
 
 /** LED rigging and support hardware. Indicative weights and limits. */
 export const LED_RIG: LedRigItem[] = [
+  { id: 'chauvet-rb-f50', name: 'Chauvet RB-F50CM rig bar', kind: 'hang-bar', wide: 1, kg: 4, wllKg: 295, picks: 1, makers: ['Chauvet Professional'], notes: 'F-Series bar. Verify attachment configuration and panel orientation in the manufacturer manual.' },
+  { id: 'chauvet-f-ground', name: 'Chauvet Ground Stack Kit', kind: 'ground-stack', wide: 4, kg: 79.4, maxHigh: 3, makers: ['Chauvet Professional'], notes: '3 m maximum stack, 2 m maximum width. Weight excludes ballast; use the manual for site-specific ballast.' },
   { id: 'generic-hang-1', name: 'Single hanging bar (1 panel)', kind: 'hang-bar', wide: 1, kg: 3, wllKg: 400, picks: 1, maxHigh: 20 },
   { id: 'generic-hang-2', name: 'Double hanging bar (2 panels)', kind: 'hang-bar', wide: 2, kg: 5.5, wllKg: 750, picks: 1, maxHigh: 20 },
   { id: 'generic-header-4', name: 'Header beam (4 panels, 2 picks)', kind: 'flying-frame', wide: 4, kg: 18, wllKg: 1500, picks: 2, maxHigh: 20 },

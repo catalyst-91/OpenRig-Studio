@@ -1,3 +1,5 @@
+import type { LedRigItem } from '../library/db/led'
+
 // Coordinate system: stage space, metres. X = stage left/right (+X to stage left from audience view is house right),
 // Y = upstage (+Y away from audience), Z = up. Same handedness as MVR / GDTF / grandMA.
 export type Vec3 = { x: number; y: number; z: number }
@@ -150,6 +152,15 @@ export interface FixtureObj extends BaseObj {
   clampKg: number
 }
 
+export const SPEAKER_ROLES = {
+  main: 'Main',
+  sub: 'Sub',
+  'front-fill': 'Front fill',
+  'side-fill': 'Side fill',
+  'out-fill': 'Out fill',
+  delay: 'Delay'
+} as const
+
 export interface SpeakerArrayObj extends BaseObj {
   kind: 'speaker'
   typeId: string
@@ -165,7 +176,7 @@ export interface SpeakerArrayObj extends BaseObj {
   pickOffset?: number // m, pick centre along the array's local +Y (rearwards)
   frontPickFrac: number // 0..1 – computed by solver normally
   stack: boolean // ground stack instead of flown
-  role?: 'main' | 'sub' | 'front-fill' | 'out-fill' | 'delay'
+  role?: keyof typeof SPEAKER_ROLES
   delayRefId?: string // array this one is time-aligned to
   delayMs?: number // manual override
   gainDb?: number
@@ -214,7 +225,13 @@ export interface LedConfig {
   powerLimit?: number // override panels per power run
   /** Optional: loop panels back with a redundant data line at the end of every run. */
   redundant?: boolean
+  extenders?: LedExtenderGroup[]
+  portMode?: 'auto' | 'manual'
+  portRoutes?: Record<string, LedPortRoute>
+  customRig?: LedRigItem
 }
+export interface LedExtenderGroup { id: string; modelId: string; quantity: number; outputLimit?: number }
+export interface LedPortRoute { primary?: string; secondary?: string }
 export interface LedRun { id: string; name: string; cells: number[] }
 
 export interface ScreenMedia {

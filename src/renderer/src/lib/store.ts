@@ -61,15 +61,12 @@ interface State {
   past: string[]
   future: string[]
   library: {
-    rigframe: FixtureType[]
-    rigframeDir?: string
-    rigframeSealed: number
     gdtfFiles: FixtureType[]
     share: ShareEntry[]
     shareLoggedIn: boolean
     userSpeakers: SpeakerType[]
   }
-  placing?: { kind: SceneObj['kind']; typeId: string; vertical?: boolean }
+  placing?: { kind: SceneObj['kind']; typeId: string; vertical?: boolean; speakerRole?: SpeakerArrayObj['role'] }
   joinPrompt?: JointCandidate | null
   askJoins: boolean
   measure: boolean
@@ -129,7 +126,7 @@ export const useStore = create<State>((set, get) => ({
   showSettings: false,
   past: [],
   future: [],
-  library: { rigframe: [], rigframeSealed: 0, gdtfFiles: [], share: [], shareLoggedIn: false, userSpeakers: [] },
+  library: { gdtfFiles: [], share: [], shareLoggedIn: false, userSpeakers: [] },
   status: 'Ready',
   snap: 0.05,
   camView: 'persp',

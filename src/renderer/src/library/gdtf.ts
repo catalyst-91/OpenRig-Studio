@@ -76,49 +76,11 @@ function estimateWeight(w: number, d: number, h: number) {
   return Math.round(w * d * h * 180 * 10) / 10
 }
 
-// ---------- RigFrame JSON catalogue → FixtureType ----------
-interface RfLoad {
-  brand: string
-  label?: string
-  short_name?: string
-  description?: string
-  class?: { motion?: string; optics?: string; form?: string }
-  weight_kg?: number
-  width_m?: number
-  length_m?: number
-  height_m?: number
-  gdtf_guid?: string
-  key: string
-  channel_layout?: string[]
-}
-
-export function fromRigFrame(l: RfLoad): FixtureType {
-  const optics = (l.class?.optics ?? '').toLowerCase()
-  const motion = l.class?.motion ?? ''
-  let cls: FixtureClass = classify(`${l.label ?? ''} ${optics} ${l.class?.form ?? ''}`)
-  if (motion === 'moving head') cls = 'moving'
-  const modes = (l.channel_layout ?? []).map((s) => {
-    const [name, fp, chans] = s.split('\t')
-    return { name, footprint: Number(fp) || 1, channels: chans ? chans.split('|') : undefined }
-  })
-  return {
-    id: `rigframe:${l.key}`,
-    source: 'rigframe',
-    manufacturer: l.brand,
-    name: (l.label ?? l.short_name ?? l.key).trim(),
-    shortName: l.short_name,
-    cls,
-    weightKg: l.weight_kg ?? 10,
-    dims: { w: l.length_m ?? 0.3, d: l.width_m ?? 0.3, h: l.height_m ?? 0.4 },
-    modes: modes.length ? modes : [{ name: 'Default', footprint: 1 }],
-    gdtfGuid: l.gdtf_guid
-  }
-}
-
 // ---------- GDTF Share list entry ----------
 export interface ShareEntry {
   rid: number
   fixture: string
+  longName?: string
   manufacturer: string
   revision: string
   uuid?: string
@@ -129,4 +91,15 @@ export interface ShareEntry {
   lastModified?: number
   filesize?: number
   modes?: { name: string; dmxfootprint: number }[]
+}
+
+/** Keep the preferred file for each fixture ID in source order. */
+export function mergeGdtfFiles(...groups: ReadonlyArray<readonly FixtureType[]>): FixtureType[] {
+  const seen = new Set<string>()
+  return groups.flat().filter((fixture) => {
+    const id = (fixture.gdtfGuid || fixture.id).toUpperCase()
+    if (!fixture.gdtfPath || seen.has(id)) return false
+    seen.add(id)
+    return true
+  })
 }

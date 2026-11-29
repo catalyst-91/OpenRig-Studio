@@ -359,13 +359,17 @@ function Scene({ analysis }: { analysis: Analysis }) {
       case 'speaker': {
         const t = findSpeaker(placing.typeId, st.library.userSpeakers)
         const b = t.bumperId ? findSpeaker(t.bumperId, st.library.userSpeakers) : undefined
-        if (t.kind === 'line-array') objs.push(makeArray(t.id, { x, y, z: 10 }, 10, b?.weightKg ?? 50, `${t.model} array`))
-        else {
-          const a = makeArray(t.id, { x, y, z: 0 }, 1, 0, t.model)
-          a.stack = true
-          a.splays = []
-          objs.push(a)
-        }
+        const role = placing.speakerRole ?? (t.kind === 'sub' ? 'sub' : 'main')
+        const fill = role === 'front-fill' || role === 'side-fill'
+        const name = role === 'front-fill' ? `Front fill · ${t.model}` : role === 'side-fill' ? `Side fill · ${t.model}` : t.model
+        const array = t.kind === 'line-array' && !fill
+        const a = array
+          ? makeArray(t.id, { x, y, z: 10 }, 10, b?.weightKg ?? 50, `${name} array`)
+          : makeArray(t.id, { x, y, z: 0 }, 1, 0, name)
+        if (array && t.maxSplay != null) a.splays = a.splays.map((splay) => Math.min(splay, t.maxSplay!))
+        a.role = role
+        a.stack = !array
+        objs.push(a)
         break
       }
       case 'focus':

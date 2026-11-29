@@ -4,7 +4,7 @@
 // `gdtf` (GDTF Share fixture type GUID + mode footprints) is filled from GDTF Share by tools/match.
 import type { FixtureClass, FixtureType } from '../../lib/types'
 
-type Row = [maker: string, model: string, cls: FixtureClass, kg: number, w: number, mm: [number, number, number], beam: number, ch: number, tags?: string]
+type Row = [maker: string, model: string, cls: FixtureClass, kg: number, w: number, mm: [number, number, number], beam: number | undefined, ch: number | readonly (number | readonly [string, number])[], tags?: string, guid?: string]
 
 // prettier-ignore
 const ROWS: Row[] = [
@@ -74,6 +74,13 @@ const ROWS: Row[] = [
   ['Ayrton', 'Domino Profile', 'moving', 42, 1000, [440, 330, 800], 5, 50, 'IP65 profile'],
   ['Ayrton', 'MagicBlade-R', 'bar', 8, 240, [480, 180, 230], 4, 17, 'batten'],
   ['Ayrton', 'Rivale Profile', 'moving', 28, 600, [380, 280, 690], 4.5, 45, 'IP65 profile'],
+  // Chauvet Professional product specifications and published DMX channel counts.
+  ['Chauvet Professional', 'Rogue Outcast 1 Beam', 'moving', 32, 451, [412.2, 310, 589.1], 1, [16, 19], 'outdoor beam'],
+  ['Chauvet Professional', 'Rogue Outcast 1 Hybrid', 'moving', 38, 520, [404, 310, 766], undefined, [20, 25], 'outdoor hybrid', '5183E64A-41F1-474E-A5D6-661C088EFC72'],
+  ['Chauvet Professional', 'Rogue Outcast 2X Wash', 'wash', 9.6, 291, [303, 218, 361], undefined, [15, 17, 22, 33, ['33CH MS', 33], 54, ['54CH MS', 54], 56], 'outdoor wash', 'BC2F6B96-7E0D-40D4-8677-C463CA6E3E1D'],
+  ['Chauvet Professional', 'Rogue Outcast 3X Wash', 'wash', 17.38, 711, [396, 298, 437], undefined, [21, 62, 71, 107], 'outdoor wash', '6A609EB5-FC11-4FE1-AADC-FF1F16D8BE49'],
+  ['Chauvet Professional', 'Rogue Outcast 3 Spot', 'moving', 23.2, 510, [366, 244, 639], 4.9, [20, 25], 'outdoor spot', '6C58D25B-204C-4689-BA8C-24CC8421386F'],
+  ['Chauvet Professional', 'Rogue R3 Spot', 'moving', 22.7, 529, [373, 282, 601], undefined, [19, 25], 'spot', '29F29CF2-C900-11E7-BBED-525400685065'],
   // ---- Chauvet Professional ----
   ['Chauvet Professional', 'Maverick MK3 Profile', 'moving', 34, 1100, [458, 302, 762], 6, 40, 'profile shutters'],
   ['Chauvet Professional', 'Maverick Force 2 Profile', 'moving', 33, 700, [432, 290, 710], 6, 40, 'profile'],
@@ -167,9 +174,13 @@ export interface DbFixture extends FixtureType {
 /** Footprints / GUIDs found on GDTF Share for these rows (see library/db/gdtfMatches.ts). */
 import { GDTF_MATCHES } from './gdtfMatches'
 
-export const DB_FIXTURES: DbFixture[] = ROWS.map(([maker, model, cls, kg, w, mm, beam, ch, tags]) => {
+export const DB_FIXTURES: DbFixture[] = ROWS.map(([maker, model, cls, kg, w, mm, beam, ch, tags, guid]) => {
   const id = `db:${maker}/${model}`.toLowerCase().replace(/[^a-z0-9:/]+/g, '-')
   const m = GDTF_MATCHES[`${maker}|${model}`]
+  const profiles = typeof ch === 'number' ? [ch] : ch
+  const modes = profiles.map((mode) => typeof mode === 'number'
+    ? { name: `${mode}ch`, footprint: mode }
+    : { name: mode[0], footprint: mode[1] })
   return {
     id,
     source: 'database',
@@ -179,10 +190,10 @@ export const DB_FIXTURES: DbFixture[] = ROWS.map(([maker, model, cls, kg, w, mm,
     cls,
     weightKg: kg,
     dims: { w: mm[0] / 1000, d: mm[1] / 1000, h: mm[2] / 1000 },
-    modes: m?.modes?.length ? m.modes : [{ name: `${ch}ch`, footprint: ch }],
+    modes: m?.modes?.length ? m.modes : modes,
     beamAngle: beam,
     powerW: w,
-    gdtfGuid: m?.uuid,
+    gdtfGuid: m?.uuid ?? guid,
     gdtfRid: m?.rid,
     tags,
     approx: true

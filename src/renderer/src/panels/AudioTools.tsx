@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import * as THREE from 'three'
 import { useStore } from '../lib/store'
-import type { AudioSettings, SpeakerArrayObj } from '../lib/types'
+import { SPEAKER_ROLES, type AudioSettings, type SpeakerArrayObj } from '../lib/types'
 import { autoSplay, defaultAudio, delayFor, speedOfSound, splColor, splGrid } from '../engine/acoustics'
 import { Field, MM, Num } from './ui'
 
@@ -67,7 +67,7 @@ export function AudioTools() {
               <div style={{ fontWeight: 600, marginBottom: 4 }}>{a.name}</div>
               <Field label="Role">
                 <select value={a.role ?? 'main'} onChange={(e) => useStore.getState().updateObj(a.id, { role: e.target.value as SpeakerArrayObj['role'] })}>
-                  <option value="main">Main</option><option value="sub">Sub</option><option value="front-fill">Front fill</option><option value="out-fill">Out fill</option><option value="delay">Delay</option>
+                  {Object.entries(SPEAKER_ROLES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
               </Field>
               <Field label="Align to">

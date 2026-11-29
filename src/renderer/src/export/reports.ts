@@ -1,4 +1,5 @@
 // Paperwork: HTML tables used on screen and in the PDF set. All lengths to the millimetre.
+import { SPEAKER_ROLES } from '../lib/types'
 import type { FixtureObj, HoistObj, Project, SpeakerArrayObj, SpeakerType, TitleBlock, TitleField, TrussObj } from '../lib/types'
 import { findHoist, findSpeaker, findTruss } from '../library/builtin'
 import { arrayGeometry, type Analysis } from '../engine/analysis'
@@ -111,11 +112,11 @@ export function speakerReport(p: Project, user: SpeakerType[]) {
   const ss = p.objects.filter((o): o is SpeakerArrayObj => o.kind === 'speaker')
   if (!ss.length) return '<p class="note">No PA in this rig.</p>'
   return table(
-    ['Array', 'Element', 'Qty', 'Mode', 'X mm', 'Y mm', 'Pick Z mm', 'Bottom mm', 'Site °', 'Splays °', 'Total kg', 'Front kg', 'Rear kg'],
+    ['Array', 'Role', 'Element', 'Qty', 'Mode', 'X mm', 'Y mm', 'Pick Z mm', 'Bottom mm', 'Site °', 'Splays °', 'Total kg', 'Front kg', 'Rear kg'],
     ss.map((s) => {
       const g = arrayGeometry(s, user)
       const t = findSpeaker(s.typeId, user)
-      return [s.name, `${t.maker} ${t.model}`, s.count, s.stack ? 'Ground stack' : s.pickMode, mm(s.pos.x), mm(s.pos.y), mm(s.pos.z), s.stack ? '—' : mm(s.pos.z + g.bottomZ), s.siteAngle.toFixed(1), s.splays.map((x) => x.toFixed(1)).join(' / '), kg(g.totalKg), s.pickMode === 'single' ? kg(g.totalKg) : kg(g.front), s.pickMode === 'single' ? '' : kg(g.rear)]
+      return [s.name, SPEAKER_ROLES[s.role ?? 'main'], `${t.maker} ${t.model}`, s.count, s.stack ? 'Ground stack' : s.pickMode, mm(s.pos.x), mm(s.pos.y), mm(s.pos.z), s.stack ? '—' : mm(s.pos.z + g.bottomZ), s.siteAngle.toFixed(1), s.splays.map((x) => x.toFixed(1)).join(' / '), kg(g.totalKg), s.pickMode === 'single' ? kg(g.totalKg) : kg(g.front), s.pickMode === 'single' ? '' : kg(g.rear)]
     })
   ) + '<p class="note">Speaker weights and dimensions are approximate. Confirm array mechanics and splay limits in the manufacturer\'s prediction software.</p>'
 }

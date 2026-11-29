@@ -1,7 +1,8 @@
+import { mergeGdtfFiles } from '../library/gdtf'
 import { useEffect, useMemo, useState } from 'react'
 import { useStore, makeTruss, makeHoist, makeFixture, makeArray, makeBox, uid } from '../lib/store'
 import type { HitchStyle, SceneObj, SlingMaterial, Underlay, Vec3 } from '../lib/types'
-import { GENERIC_FIXTURES, HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES, findSpeaker, findTruss } from '../library/builtin'
+import { HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES, findSpeaker, findTruss } from '../library/builtin'
 import { HITCHES, SLING_MATERIALS, apexFromLegs, legTensionFactor, modeFactor, solveBridle, steelMakeUp } from '../engine/rigmath'
 import { SPAN_CASES, SPAN_SUPPORTS, aluminiumEI, allowableForSpan, solveBeam, type SpanLoadCase, type SpanSupport } from '../engine/beam'
 import { TIERS, type MachineProfile } from '../engine/perf'
@@ -252,20 +253,27 @@ function SteelCalc() {
 export function AssistantModal() {
   const set = useStore((s) => s.set)
   const project = useStore((s) => s.project)
+  const localGdtf = useStore((s) => s.library.gdtfFiles)
+  const fixtures = mergeGdtfFiles(Object.values(project.fixtureTypes), localGdtf)
   const [step, setStep] = useState(0)
   const [c, setC] = useState({
     stageW: 12, stageD: 8, stageH: 1.2, trim: 7,
     trussType: 'prolyte-h30v', lines: 3, lineLen: 12, sideTrusses: false,
     hoistType: 'h500-d8p', maxSpacing: 0, ground: false,
-    fixtureType: 'generic:spot', perBar: 6, washType: 'generic:washmh', washPerBar: 4, frontLight: true,
+    fixtureType: fixtures[0]?.id ?? '', perBar: 6, washType: '', washPerBar: 4, frontLight: true,
     pa: true, paType: 'la-k2', paCount: 10, paTrim: 9, subs: true, subType: 'la-ks28', subCount: 4,
     screen: false
   })
   const tt = findTruss(c.trussType)
   const EI = aluminiumEI(tt.chordD, tt.chordT, tt.chordSpacing, tt.shape === 'box' ? 4 : 3, tt.E)
   // suggest hoist spacing: largest span where per-bar load passes as UDL
-  const fxW = (project.fixtureTypes[c.fixtureType]?.weightKg ?? 20) + 2
-  const barKgPerM = ((c.perBar + c.washPerBar) * fxW) / Math.max(1, c.lineLen)
+  const mainFixture = fixtures.find((fixture) => fixture.id === c.fixtureType)
+  const secondFixture = fixtures.find((fixture) => fixture.id === c.washType)
+  const perBar = mainFixture ? c.perBar : 0
+  const secondPerBar = secondFixture ? c.washPerBar : 0
+  const cable = project.settings.cableKgPerFixture
+  const barKgPerM = (perBar * ((mainFixture?.weightKg ?? 0) + cable)
+    + secondPerBar * ((secondFixture?.weightKg ?? 0) + cable)) / Math.max(1, c.lineLen)
   const suggested = useMemo(() => {
     let best = 2
     for (let L = 2; L <= 16; L += 0.5) {
@@ -278,6 +286,9 @@ export function AssistantModal() {
   const steps = ['Stage', 'Truss', 'Hoists', 'Lighting', 'Audio', 'Build']
   const build = () => {
     const objs: SceneObj[] = []
+    const state = useStore.getState()
+    if (mainFixture && perBar) state.addFixtureType(mainFixture)
+    if (secondFixture && secondPerBar) state.addFixtureType(secondFixture)
     const p = JSON.parse(JSON.stringify(useStore.getState().project))
     objs.push(makeBox('Stage', { x: 0, y: c.stageD / 2, z: c.stageH / 2 }, { x: c.stageW, y: c.stageD, z: c.stageH }, 'deck', '#2e3238'))
     if (c.screen) { const s = makeBox('LED screen', { x: 0, y: c.stageD - 0.4, z: c.stageH + 3 }, { x: Math.min(10, c.stageW - 2), y: 0.15, z: 4.5 }, 'screen'); s.media = { kind: 'none', brightness: 1 }; objs.push(s) }
@@ -303,11 +314,8 @@ export function AssistantModal() {
           p.objects.push(f)
         }
       }
-      if (li === 0 && c.frontLight && c.lines > 1) place('generic:profile', c.perBar, 0)
-      else {
-        place(c.fixtureType, c.perBar, 0)
-        if (c.washPerBar) place(c.washType, c.washPerBar, 0.25)
-      }
+      if (mainFixture && perBar) place(mainFixture.id, perBar, 0)
+      if (secondFixture && secondPerBar) place(secondFixture.id, secondPerBar, 0.25)
     })
     if (c.pa) {
       const sp = findSpeaker(c.paType)
@@ -381,12 +389,12 @@ export function AssistantModal() {
       )}
       {step === 3 && (
         <>
-          <Field label="Main fixture"><select value={c.fixtureType} onChange={(e) => setC({ ...c, fixtureType: e.target.value })}>{GENERIC_FIXTURES.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>
+          <Field label="Main fixture"><select value={c.fixtureType} onChange={(e) => setC({ ...c, fixtureType: e.target.value })}><option value="">None</option>{fixtures.map((f) => <option key={f.id} value={f.id}>{f.manufacturer} {f.shortName || f.name}</option>)}</select></Field>
           <Field label="Per line"><Num value={c.perBar} min={0} max={40} onChange={(perBar) => setC({ ...c, perBar })} /></Field>
-          <Field label="Second fixture"><select value={c.washType} onChange={(e) => setC({ ...c, washType: e.target.value })}>{GENERIC_FIXTURES.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>
+          <Field label="Second fixture"><select value={c.washType} onChange={(e) => setC({ ...c, washType: e.target.value })}><option value="">None</option>{fixtures.map((f) => <option key={f.id} value={f.id}>{f.manufacturer} {f.shortName || f.name}</option>)}</select></Field>
           <Field label="Per line"><Num value={c.washPerBar} min={0} max={40} onChange={(washPerBar) => setC({ ...c, washPerBar })} /></Field>
-          <label className="chk"><input type="checkbox" checked={c.frontLight} onChange={(e) => setC({ ...c, frontLight: e.target.checked })} /> Front truss gets profiles for front light</label>
-          <p className="hint">Swap in real GDTF fixtures later from the Lighting step.</p>
+          <label className="chk"><input type="checkbox" checked={c.frontLight} onChange={(e) => setC({ ...c, frontLight: e.target.checked })} /> Aim fixtures on the front truss down for front light</label>
+          <p className="hint">To add fixtures to this list, import or download GDTF files in Lighting. You can skip lighting and build the rest of the layout.</p>
         </>
       )}
       {step === 4 && (
@@ -415,7 +423,7 @@ export function AssistantModal() {
             <span>Stage</span><span>{mmTxt(c.stageW)} × {mmTxt(c.stageD)} × {mmTxt(c.stageH)}</span>
             <span>Truss</span><span>{c.lines} × {mmTxt(c.lineLen)} {tt.model} @ {mmTxt(c.trim)}</span>
             <span>Supports</span><span>{c.lines * Math.max(2, Math.ceil(c.lineLen / spacing) + 1)} {c.ground ? 'towers' : 'hoists'} @ ≤ {mmTxt(spacing)}</span>
-            <span>Fixtures</span><span>{c.lines * (c.perBar + c.washPerBar)}</span>
+            <span>Fixtures</span><span>{c.lines * (perBar + secondPerBar)}</span>
             <span>PA</span><span>{c.pa ? `2 × ${c.paCount} ${findSpeaker(c.paType).model}${c.subs ? ` + ${c.subCount} subs` : ''}` : 'none'}</span>
           </div>
         </>
