@@ -10,6 +10,7 @@ export const CAT = {
   truss: '#b9c2ce',
   lighting: '#f2b632',
   audio: '#3fb0dc',
+  led: '#a88ae1',
   structural: '#e25555',
   patch: '#4cb782',
   visualise: '#a283e6',

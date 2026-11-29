@@ -1,3 +1,4 @@
+import { AMPLIFIERS, DISTRO_PROFILES, amplifierMains, type DistroProfileId } from '../library/db/powerEquipment'
 import { findSpeaker } from '../library/builtin'
 // Power planning: collects loads (fixtures, LED walls, anything with a power figure), packs them into
 // circuits grouped by position, then onto house circuits and/or 3-phase distros, balancing phases and
@@ -7,6 +8,15 @@ import { ledBuild } from './led'
 
 export type Phase = 'L1' | 'L2' | 'L3'
 export interface HouseCircuit { name: string; amps: number; phase: Phase }
+export interface ExtraPowerLoad {
+  id: string
+  name: string
+  group: string
+  quantity: number
+  amplifierId?: string
+  watts?: number
+  amps?: number
+}
 export interface PowerSettings {
   houseOn: boolean
   distroOn: boolean
@@ -18,6 +28,9 @@ export interface PowerSettings {
   distroA: number // per phase, A (e.g. 63 / 125)
   distroWays: number // outgoing circuits per distro
   distroName: string
+  distroProfileId?: DistroProfileId
+  overflowDistro?: { profileId: DistroProfileId; after: number }
+  extraLoads: ExtraPowerLoad[]
   house: HouseCircuit[]
   groupBy: 'position' | 'type' | 'none'
 }
@@ -32,6 +45,7 @@ export const defaultPower = (): PowerSettings => ({
   distroA: 63,
   distroWays: 18,
   distroName: 'Distro',
+  extraLoads: [],
   house: [
     { name: 'House 1', amps: 16, phase: 'L1' },
     { name: 'House 2', amps: 16, phase: 'L2' },
@@ -40,9 +54,9 @@ export const defaultPower = (): PowerSettings => ({
   groupBy: 'position'
 })
 
-export interface Load { id: string; name: string; group: string; watts: number; amps: number; part?: string }
+export interface Load { id: string; name: string; group: string; watts: number; amps: number; part?: string; planOnly?: boolean }
 export interface Circuit { id: string; name: string; phase: Phase; breakerA: number; amps: number; watts: number; loads: Load[] }
-export interface Distro { name: string; phaseA: Record<Phase, number>; capA: number; ways: number; circuits: Circuit[] }
+export interface Distro { name: string; phaseA: Record<Phase, number>; capA: number; supplyA: number; profile?: string; ways: number; circuits: Circuit[] }
 export interface HouseUse extends HouseCircuit { used: number; loads: Load[] }
 export interface PowerPlan {
   settings: PowerSettings
@@ -82,7 +96,6 @@ function collect(p: Project, s: PowerSettings) {
   const loads: Load[] = []
   const unknown: { id: string; name: string }[] = []
   const amps = (w: number) => w / (s.voltage * s.pf)
-  const circuitW = s.circuitA * s.derate * s.voltage * s.pf
   for (const o of p.objects) {
     if (o.kind === 'box' && o.role === 'screen' && o.led) {
       // LED walls are fed in power runs (drawn in LED setup, or worked out from the link-through limit)
@@ -93,7 +106,6 @@ function collect(p: Project, s: PowerSettings) {
         const w = r.count * per
         loads.push({ id: o.id, name: `${o.name} ${r.run.name}`, group: o.name, watts: w, amps: amps(w), part: `${r.count} × ${b.panel.name}` })
       }
-      void circuitW
       continue
     }
     if (o.kind === 'focus' || o.kind === 'truss') continue
@@ -108,7 +120,25 @@ function collect(p: Project, s: PowerSettings) {
       o.kind === 'fixture' ? o.position || 'Unassigned position' : o.kind === 'speaker' ? 'Audio' : o.layer
     loads.push({ id: o.id, name: o.kind === 'fixture' ? `${o.fid} ${o.name}` : o.name, group, watts: w, amps: amps(w) })
   }
-  return { loads, unknown }
+  const presetAmplifiers = new Set<string>()
+  for (const item of s.extraLoads) {
+    const amp = AMPLIFIERS.find((model) => model.id === item.amplifierId)
+    const preset = amplifierMains(amp, s.voltage)
+    const manual = (item.watts ?? 0) > 0 || (item.amps ?? 0) > 0
+    const current = item.amps || (manual ? 0 : preset.amps) || amps(item.watts || (manual ? 0 : preset.watts) || 0)
+    const watts = item.watts || (manual ? 0 : preset.watts) || current * s.voltage * s.pf
+    if (!Number.isFinite(current) || current <= 0) {
+      unknown.push({ id: item.id, name: item.name })
+      continue
+    }
+    if (amp && !manual) presetAmplifiers.add(amp.name)
+    const quantity = Math.min(200, Math.max(1, Math.round(item.quantity) || 1))
+    const group = s.groupBy === 'none' ? 'All' : s.groupBy === 'type' ? (amp ? 'Amplifiers' : 'Additional equipment') : item.group || 'Additional equipment'
+    for (let unit = 1; unit <= quantity; unit++) {
+      loads.push({ id: item.id, name: quantity === 1 ? item.name : `${item.name} #${unit}`, group, watts, amps: current, planOnly: true, part: amp?.name })
+    }
+  }
+  return { loads, unknown, presetAmplifiers }
 }
 
 /** Pack loads into circuits of `capA` amps, keeping each group together. */
@@ -133,7 +163,7 @@ function packCircuits(loads: Load[], capA: number) {
 
 export function planPower(p: Project): PowerPlan {
   const s = { ...defaultPower(), ...(p.power ?? {}) }
-  const { loads, unknown } = collect(p, s)
+  const { loads, unknown, presetAmplifiers } = collect(p, s)
   const warnings: string[] = []
   const totalW = loads.reduce((a, l) => a + l.watts, 0)
   const capCircuit = s.circuitA * s.derate
@@ -157,31 +187,35 @@ export function planPower(p: Project): PowerPlan {
     rest = left
   }
   if (s.distroOn) {
-    const capA = s.distroA * s.derate
-    let n = 0
-    const newDistro = (): Distro => {
-      n++
-      const d: Distro = { name: n === 1 ? s.distroName : `${s.distroName} ${n}`, phaseA: { L1: 0, L2: 0, L3: 0 }, capA, ways: s.distroWays, circuits: [] }
-      distros.push(d)
-      return d
-    }
-    let d = rest.length ? newDistro() : null
-    // largest circuits first gives the best phase balance; circuits are renumbered per distro below
-    for (const b of [...rest].sort((x, y) => y.amps - x.amps)) {
-      if (!d) break
-      const pick = (dd: Distro) => (['L1', 'L2', 'L3'] as Phase[]).filter((ph) => dd.phaseA[ph] + b.amps <= dd.capA + 1e-9).sort((x, y) => dd.phaseA[x] - dd.phaseA[y])[0]
-      let ph = d.circuits.length < d.ways ? pick(d) : undefined
-      if (!ph) {
-        d = newDistro()
-        ph = pick(d)
-      }
-      if (!ph) {
-        unassigned.push(...b.loads)
+    const profile = DISTRO_PROFILES.find((entry) => entry.id === s.distroProfileId)
+    const overflow = DISTRO_PROFILES.find((entry) => entry.id === s.overflowDistro?.profileId && entry.amps > s.distroA)
+    const after = Math.max(1, s.overflowDistro?.after ?? 1)
+    let baseCount = 0, overflowCount = 0
+    const pick = (distro: Distro, loadA: number) => (['L1', 'L2', 'L3'] as const)
+      .filter((phase) => distro.circuits.length < distro.ways && distro.phaseA[phase] + loadA <= distro.capA + 1e-9)
+      .sort((a, b) => distro.phaseA[a] - distro.phaseA[b])[0]
+    for (const block of [...rest].sort((x, y) => y.amps - x.amps)) {
+      if (block.amps > capCircuit + 1e-9) {
+        unassigned.push(...block.loads)
         continue
       }
-      d.phaseA[ph] += b.amps
-      const no = d.circuits.length + 1
-      d.circuits.push({ id: `${d.name}/${no}`, name: `${d.name} · ${no} (${ph}) ${b.group}`, phase: ph, breakerA: s.circuitA, amps: b.amps, watts: b.watts, loads: b.loads })
+      let distro = distros.find((candidate) => pick(candidate, block.amps))
+      if (!distro) {
+        const upgraded = overflow && (baseCount >= after || block.amps > s.distroA * s.derate) ? overflow : undefined
+        const supplyA = upgraded?.amps ?? s.distroA
+        if (block.amps > supplyA * s.derate + 1e-9) {
+          unassigned.push(...block.loads)
+          continue
+        }
+        const no = upgraded ? ++overflowCount : ++baseCount
+        const baseName = upgraded?.label ?? s.distroName
+        distro = { name: no > 1 ? `${baseName} ${no}` : baseName, supplyA, profile: upgraded?.label ?? profile?.label,
+          phaseA: { L1: 0, L2: 0, L3: 0 }, capA: supplyA * s.derate, ways: upgraded?.ways ?? s.distroWays, circuits: [] }
+        distros.push(distro)
+      }
+      const phase = pick(distro, block.amps)!
+      distro.phaseA[phase] += block.amps
+      distro.circuits.push({ id: '', name: '', phase, breakerA: s.circuitA, amps: block.amps, watts: block.watts, loads: block.loads })
     }
     // number circuits in position order (keeps a truss's circuits together on the paperwork)
     for (const dd of distros) {
@@ -197,7 +231,8 @@ export function planPower(p: Project): PowerPlan {
     const need = packCircuits(unassigned, capCircuit).length
     warnings.push(`${unassigned.length} load${unassigned.length > 1 ? 's' : ''} not powered – needs about ${need} more ${s.circuitA} A circuit${need > 1 ? 's' : ''}${s.distroOn ? '' : '. Turn on the 3-phase distro or add house circuits.'}`)
   }
-  if (unknown.length) warnings.push(`${unknown.length} fixture${unknown.length > 1 ? 's have' : ' has'} no power figure – enter it in the fixture's properties.`)
+  if (unknown.length) warnings.push(`${unknown.length} items have no mains power figure. Enter it in the object properties or power equipment list.`)
+  if (presetAmplifiers.size) warnings.push(`Amplifier mains figures use the listed manufacturer conditions for ${[...presetAmplifiers].join(', ')}. Verify circuit sizing for the actual operating load.`)
   for (const dd of distros) {
     const v = Object.values(dd.phaseA)
     const max = Math.max(...v), min = Math.min(...v)
@@ -206,7 +241,7 @@ export function planPower(p: Project): PowerPlan {
   const phaseA: Record<Phase, number> = { L1: 0, L2: 0, L3: 0 }
   distros.forEach((dd) => (['L1', 'L2', 'L3'] as Phase[]).forEach((ph) => (phaseA[ph] += dd.phaseA[ph])))
   house.forEach((h) => (phaseA[h.phase] += h.used))
-  return { settings: s, loads, house, distros, unassigned, unknown, totals: { watts: totalW, amps: totalW / (s.voltage * s.pf), phaseA }, warnings }
+  return { settings: s, loads, house, distros, unassigned, unknown, totals: { watts: totalW, amps: loads.reduce((sum, load) => sum + load.amps, 0), phaseA }, warnings }
 }
 
 /** Circuit name for each object id (first circuit it appears on). */

@@ -5,6 +5,7 @@ export interface LedOutput {
   id: string
   label: string
   unit: string
+  processor: number
 }
 
 export function planLedPorts(led: LedConfig, proc: LedProcessor, runs: LedRun[], name: string) {
@@ -12,8 +13,8 @@ export function planLedPorts(led: LedConfig, proc: LedProcessor, runs: LedRun[],
   const outputs: LedOutput[] = []
   const expected = runs.filter((run) => run.cells.length)
   const required = expected.length * (led.redundant ? 2 : 1)
-  const addPorts = (id: string, label: string, count: number) => {
-    for (let port = 1; port <= count; port++) outputs.push({ id: `${id}:${port}`, label: `${label} · ${port}`, unit: id })
+  const addPorts = (id: string, label: string, count: number, processor: number) => {
+    for (let port = 1; port <= count; port++) outputs.push({ id: `${id}:${port}`, label: `${label} · ${port}`, unit: id, processor })
   }
   let processors = Math.max(1, Math.ceil(required / proc.ports))
   const extenders = led.extenders ?? []
@@ -31,7 +32,7 @@ export function planLedPorts(led: LedConfig, proc: LedProcessor, runs: LedRun[],
       for (let unit = 1; unit <= quantity; unit++) {
         const processor = Math.floor(groupCount / trunks) + 1
         const trunk = groupCount % trunks + 1
-        addPorts(`${group.id}:${unit}`, `${model.name} ${index + 1}.${unit} · Proc ${processor}/link ${trunk}`, count)
+        addPorts(`${group.id}:${unit}`, `${model.name} ${index + 1}.${unit} · Proc ${processor}/link ${trunk}`, count, processor)
         groupCount++
       }
     }
@@ -49,7 +50,7 @@ export function planLedPorts(led: LedConfig, proc: LedProcessor, runs: LedRun[],
           }
         }
       }
-      for (let i = 1; i <= processors; i++) addPorts(`proc-${i}`, `Processor ${i}`, physical)
+      for (let i = 1; i <= processors; i++) addPorts(`proc-${i}`, `Processor ${i}`, physical, i)
     }
   }
 

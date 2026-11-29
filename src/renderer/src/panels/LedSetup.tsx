@@ -10,6 +10,7 @@ import { LED_PROCESSORS } from '../library/db/led'
 import { autoRuns, cellRC, copyLedCabling, elecOf, ledBuild, runColour, type LedBuild } from '../engine/led'
 import { Cable, Plug, Grid3x3, Wand2, Trash2, Eraser, AlertTriangle } from 'lucide-react'
 
+import { offerLedSupport } from './VenueRigging'
 import { CustomLedHardware, LedConnections } from './LedConnections'
 
 type Mode = 'data' | 'power' | 'panels' | 'ports'
@@ -65,6 +66,7 @@ export function LedSetupModal() {
     setSel(null)
     setCopyFrom(o.id)
     setCopyMessage('')
+    offerLedSupport(copy)
   }
   const kind = mode === 'power' ? 'power' : 'data'
   const checks = kind === 'data' ? b.dataRuns : b.powerRuns
@@ -196,23 +198,33 @@ export function LedSetupModal() {
             </select>
           </Field>
           <Field label="Processor">
-            <select value={b.proc.id} onChange={(e) => setLed({ processorId: e.target.value, portRoutes: undefined })}>
+            <select value={b.proc.id} onChange={(e) => {
+              const processor = LED_PROCESSORS.find((item) => item.id === e.target.value)
+              setLed({ processorId: e.target.value, portRoutes: undefined,
+                ...(processor?.supportedDepths && !processor.supportedDepths.includes(b.bitDepth) ? { bitDepth: processor.supportedDepths[0] } : {}),
+                ...(processor?.maxFps && b.fps > processor.maxFps ? { fps: processor.maxFps } : {}) })
+            }}>
               {LED_PROCESSORS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </Field>
+          {b.proc.notes && <p className="hint">{b.proc.notes}</p>}
           <Field label="Bit depth">
             <div className="seg">
-              {([8, 10, 12] as const).map((d) => <button key={d} className={b.bitDepth === d ? 'on' : ''} onClick={() => setLed({ bitDepth: d })}>{d}-bit</button>)}
+              {([8, 10, 12] as const).map((d) => <button key={d} disabled={!!b.proc.supportedDepths && !b.proc.supportedDepths.includes(d)} className={b.bitDepth === d ? 'on' : ''} onClick={() => setLed({ bitDepth: d })}>{d}-bit</button>)}
             </div>
           </Field>
           <Field label="Frame rate">
             <select value={b.fps} onChange={(e) => setLed({ fps: Number(e.target.value) })}>
-              {[24, 25, 30, 50, 60, 100, 120].map((f) => <option key={f} value={f}>{f} Hz</option>)}
+              {[24, 25, 30, 50, 60, 100, 120].filter((f) => f <= (b.proc.maxFps ?? 120) || f === b.fps).map((f) => <option key={f} value={f}>{f} Hz</option>)}
             </select>
           </Field>
           <Field label="Mount">
             <div className="seg">
-              {(['flown', 'ground', 'floor'] as const).map((m) => <button key={m} className={b.mount === m ? 'on' : ''} onClick={() => setLed({ mount: m, rigId: undefined })}>{m === 'flown' ? 'Flown' : m === 'ground' ? 'Ground' : 'Floor'}</button>)}
+              {(['flown', 'ground', 'floor'] as const).map((m) => <button key={m} className={b.mount === m ? 'on' : ''} onClick={() => {
+                if (m === b.mount) return
+                setLed({ mount: m, rigId: undefined })
+                if (m === 'flown') offerLedSupport({ ...o, led: { ...led, mount: m, rigId: undefined } })
+              }}>{m === 'flown' ? 'Flown' : m === 'ground' ? 'Ground' : 'Floor'}</button>)}
             </div>
           </Field>
           <Field label="Rigging">

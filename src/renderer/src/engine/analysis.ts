@@ -1,3 +1,4 @@
+import { housePoints, reviewedHousePoint } from './houseRigging'
 import type { FixtureType, HoistObj, Project, SceneObj, SpeakerArrayObj, SpeakerType, TrussObj, Vec3 } from '../lib/types'
 import { findHoist, findSpeaker, findTruss } from '../library/builtin'
 import { aluminiumEI, solveBeam, type BeamResult } from './beam'
@@ -158,6 +159,9 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
   const hoists = p.objects.filter((o): o is HoistObj => o.kind === 'hoist')
   const trussLoads: Record<string, TrussResult['loads']> = Object.fromEntries(trusses.map((t) => [t.id, []]))
   const trussSupports: Record<string, { s: number; id: string }[]> = Object.fromEntries(trusses.map((t) => [t.id, []]))
+  const houseAnchors = new Map(housePoints(p).map((anchor) => [anchor.point.id, anchor]))
+  const houseUse = new Map<string, number>()
+  for (const h of hoists) if (h.housePointId) houseUse.set(h.housePointId, (houseUse.get(h.housePointId) ?? 0) + 1)
   const hoistDirect: Record<string, { from: string; kg: number }[]> = Object.fromEntries(hoists.map((h) => [h.id, []]))
   let groundKg = 0, powerW = 0, fixtures = 0
 
@@ -176,7 +180,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
         if (Math.hypot(pt.x - C.x, pt.y - C.y, pt.z - C.z) < d * 0.75) joined.push({ t, s: k ? t.length : 0 })
       })
     }
-    const h = hoists.find((h) => !attached[h.id] && h.suspension !== 'ground' && Math.hypot(h.pos.x - C.x, h.pos.y - C.y) < d && Math.abs(h.pos.z - (C.z + d / 2)) < 0.6)
+    const h = hoists.find((h) => !h.supportTrussId && !attached[h.id] && h.suspension !== 'ground' && Math.hypot(h.pos.x - C.x, h.pos.y - C.y) < d && Math.abs(h.pos.z - (C.z + d / 2)) < 0.6)
     const tw = h ? undefined : towers.find((v) => { const top = trussEnds3(v)[1]; return Math.hypot(top.x - C.x, top.y - C.y, top.z - (C.z - d / 2)) < d * 0.4 })
     const kg = cubeKg(c.typeId)
     if (h) {
@@ -197,21 +201,24 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     if (attached[h.id]) continue
     let best: { t: TrussObj; s: number; off: number } | null = null
     for (const t of trusses) {
+      if (h.supportTrussId && h.supportTrussId !== t.id) continue
       const tt = findTruss(t.typeId)
       const st = stationOnTruss(t, h.pos)
       if (st.off < PLAN_TOL && st.s > -0.2 && st.s < t.length + 0.2 && Math.abs(st.dz) < tt.depth / 2 + 0.5) {
         if (!best || st.off < best.off) best = { t, s: Math.max(0, Math.min(t.length, st.s)), off: st.off }
       }
     }
+    if (h.supportTrussId && !best) warnings.push({ id: h.id, level: 'error', text: `${h.name}: no longer aligned with its dedicated truss.` })
     if (best) {
       trussSupports[best.t.id].push({ s: best.s, id: h.id })
       attached[h.id] = best.t.id
     }
   }
 
-  const attachToTruss = (o: SceneObj, pt: Vec3, kg: number, label: string): string | null => {
+  const attachToTruss = (o: SceneObj, pt: Vec3, kg: number, label: string, trussId?: string): string | null => {
     let best: { t: TrussObj; s: number; off: number } | null = null
     for (const t of trusses) {
+      if (trussId && t.id !== trussId) continue
       const tt = findTruss(t.typeId)
       const st = stationOnTruss(t, pt)
       if (st.off < PLAN_TOL && st.s > -0.2 && st.s < t.length + 0.2 && Math.abs(st.dz) < tt.depth / 2 + 0.9) {
@@ -293,8 +300,10 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
         continue
       }
       const where: string[] = []
+      const dedicated = allTruss.find((truss) => truss.ledWallId === o.id)
       for (const hp of b.hang) {
-        const on = attachToHoist(o, hp.world, hp.kg) ?? attachToTruss(o, hp.world, hp.kg, hp.label)
+        const on = dedicated ? attachToTruss(o, hp.world, hp.kg, hp.label, dedicated.id)
+          : attachToHoist(o, hp.world, hp.kg) ?? attachToTruss(o, hp.world, hp.kg, hp.label)
         if (on) where.push(on)
         else warnings.push({ id: o.id, level: 'error', text: `${hp.label}: no hoist or truss above this LED hanging point.` })
       }
@@ -354,6 +363,22 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     // whole fitted chain hangs from the structure (in the bag or out), plus attachments
     const chainKg = (stack ? Math.max(h.rig!.lift, chainLength) : chainLength) * ht.chainKgPerM
     const building = h.suspension === 'ground' ? 0 : load + ht.bodyKg + chainKg + (stack?.hardwareKg ?? 0)
+    if (h.housePointId && h.suspension !== 'direct') {
+      warnings.push({ id: h.id, level: 'error', text: `${h.name}: a reviewed house point requires a direct suspension assignment.` })
+    } else if (h.housePointId) {
+      const anchor = houseAnchors.get(h.housePointId)
+      if (!anchor || !reviewedHousePoint(anchor.point)) {
+        warnings.push({ id: h.id, level: 'error', text: `${h.name}: house point is missing or has no confirmed maximum load and height.` })
+      } else {
+        if ((houseUse.get(h.housePointId) ?? 0) > 1) warnings.push({ id: h.id, level: 'error', text: `${anchor.point.label}: assigned to more than one motor.` })
+        if (Math.hypot(anchor.world.x - h.pos.x, anchor.world.y - h.pos.y) > 0.0051 || Math.abs(anchor.world.z - (h.rig?.steelZ ?? h.hookHeight ?? 0)) > 0.01)
+          warnings.push({ id: h.id, level: 'error', text: `${h.name}: motor is no longer aligned with house point ${anchor.point.label}.` })
+        const demand = design + (building - load)
+        if (demand > anchor.point.maxKg!) warnings.push({ id: h.id, level: 'error', text: `${h.name}: estimated ${demand.toFixed(0)} kg demand exceeds the ${anchor.point.maxKg} kg limit at ${anchor.point.label}.` })
+      }
+    } else if (h.supportTrussId) {
+      warnings.push({ id: h.id, level: 'warn', text: `${h.name}: generated motor has no verified roof point.` })
+    }
     stack?.warnings.forEach((w) => warnings.push({ id: h.id, level: w.includes('300 mm') ? 'warn' : 'error', text: `${h.name}: ${w}` }))
     if (h.suspension === 'ground') groundKg += load + ht.bodyKg
     else flownKg += building

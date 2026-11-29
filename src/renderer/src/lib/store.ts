@@ -13,6 +13,7 @@ export const WORKFLOW = [
   { id: 'truss', label: 'Truss' },
   { id: 'lighting', label: 'Lighting' },
   { id: 'audio', label: 'Audio / PA' },
+  { id: 'led', label: 'LED Walls' },
   { id: 'structural', label: 'Structural Check' },
   { id: 'patch', label: 'Patch & Power' },
   { id: 'visualise', label: 'Visualise & DMX' },
@@ -73,7 +74,7 @@ interface State {
   showPalette: boolean
   showShortcuts: boolean
   frameReq: number
-  patchView: 'dmx' | 'power' | 'led'
+  patchView: 'dmx' | 'power'
   status: string
   snap: number
   camView: 'persp' | 'top' | 'front' | 'side'
@@ -84,6 +85,8 @@ interface State {
   showExport: boolean
   autoHang: boolean
   showUnderlay: boolean
+  ledSupportWall: string | null
+  showHousePoints: boolean
   ledSetup: string | null // LED wall id open in the LED setup window
   haze: number // 0..1 atmosphere in Render / Realistic
   houseLights: number // 0..1 work/house light level in Realistic
@@ -137,6 +140,8 @@ export const useStore = create<State>((set, get) => ({
   showExport: false,
   autoHang: true,
   showUnderlay: false,
+  ledSupportWall: null,
+  showHousePoints: false,
   ledSetup: null,
   haze: 0.35,
   houseLights: 0.55,
@@ -191,9 +196,16 @@ export const useStore = create<State>((set, get) => ({
         c.name = o.name + ' copy'
         c.pos = { ...c.pos, x: c.pos.x + 0.5 }
         if (c.kind === 'fixture') c.fid = nextFid(project)
+        if (c.kind === 'truss') delete c.ledWallId
+        if (c.kind === 'hoist') {
+          delete c.housePointId
+          delete c.supportTrussId
+        }
         return c
       })
     get().addObjects(copies)
+    const flownWall = copies.find((o) => o.kind === 'box' && o.role === 'screen' && o.led?.mount === 'flown')
+    if (flownWall) set({ ledSupportWall: flownWall.id })
   },
   undo: () => {
     const { past, project, future } = get()
@@ -215,7 +227,7 @@ export const useStore = create<State>((set, get) => ({
     p.settings = { ...base.settings, ...p.settings }
     p.underlays = p.underlays ?? []
     p.titleBlock = { ...base.titleBlock, ...p.titleBlock, values: { ...base.titleBlock.values, ...p.titleBlock?.values } }
-    set({ project: p, filePath: path, past: [], future: [], selection: [], dirty: false })
+    set({ project: p, filePath: path, past: [], future: [], selection: [], ledSupportWall: null, showHousePoints: false, dirty: false })
   },
   checkJoins: (trussId) => {
     if (!get().askJoins) return

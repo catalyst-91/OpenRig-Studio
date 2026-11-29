@@ -1,3 +1,4 @@
+import { offerLedSupport } from './VenueRigging'
 import { mergeGdtfFiles } from '../library/gdtf'
 import { useEffect, useMemo, useState } from 'react'
 import { useStore, makeTruss, makeHoist, makeFixture, makeArray, makeBox, uid } from '../lib/store'
@@ -291,7 +292,7 @@ export function AssistantModal() {
     if (secondFixture && secondPerBar) state.addFixtureType(secondFixture)
     const p = JSON.parse(JSON.stringify(useStore.getState().project))
     objs.push(makeBox('Stage', { x: 0, y: c.stageD / 2, z: c.stageH / 2 }, { x: c.stageW, y: c.stageD, z: c.stageH }, 'deck', '#2e3238'))
-    if (c.screen) { const s = makeBox('LED screen', { x: 0, y: c.stageD - 0.4, z: c.stageH + 3 }, { x: Math.min(10, c.stageW - 2), y: 0.15, z: 4.5 }, 'screen'); s.media = { kind: 'none', brightness: 1 }; objs.push(s) }
+    if (c.screen) { const s = makeBox('LED screen', { x: 0, y: c.stageD - 0.4, z: c.stageH + 3 }, { x: Math.min(10, c.stageW - 2), y: 0.15, z: 4.5 }, 'screen'); s.media = { kind: 'none', brightness: 1 }; s.led = { panelId: 'generic-500', mount: 'flown' }; objs.push(s) }
     const ys = c.lines === 1 ? [c.stageD / 2] : Array.from({ length: c.lines }, (_, i) => (i === 0 ? -0.5 : (c.stageD - 0.5) * (i / (c.lines - 1))))
     let hn = 1, fid = 101
     const names = c.lines === 1 ? ['LX1'] : ys.map((_, i) => (i === 0 ? 'FOH truss' : `LX${i}`))
@@ -344,6 +345,8 @@ export function AssistantModal() {
     for (const o of objs) if (o.kind === 'hoist' && o.suspension !== 'ground' && o.typeId !== 'tower-gs') o.rig = defaultRig(o)
     useStore.getState().addObjects(objs)
     set({ showAssistant: false, step: 'structural', status: `Layout built: ${objs.length} objects. Check the structural results.` })
+    const wall = objs.find((o) => o.kind === 'box' && o.role === 'screen')
+    if (wall?.kind === 'box') offerLedSupport(wall)
   }
   return (
     <Modal
@@ -538,13 +541,18 @@ export function UnderlayImportModal() {
   }
   const doImport = async () => {
     setBusy(true)
-    const out: Underlay[] = []
-    if (file?.kind === 'pdf' && pdf) for (const i of [...pages].sort()) out.push(await pdfPageUnderlay(pdf, i, scale, file.name))
-    if (file?.kind === 'dxf' && dxf) out.push(dxfUnderlay(dxf, file.name, [...layers], unitScale, true))
-    commit((p) => { p.underlays.push(...out) })
-    setBusy(false)
-    set({ status: `Imported ${out.length} underlay${out.length === 1 ? '' : 's'}` })
-    close()
+    try {
+      const out: Underlay[] = []
+      if (file?.kind === 'pdf' && pdf) for (const i of [...pages].sort((a, b) => a - b)) out.push(await pdfPageUnderlay(pdf, i, scale, file.name))
+      if (file?.kind === 'dxf' && dxf) out.push(dxfUnderlay(dxf, file.name, [...layers], unitScale, true))
+      const count = out.reduce((sum, u) => sum + (u.rigPoints?.length ?? 0), 0)
+      commit((p) => { p.underlays.push(...out) })
+      set({ showUnderlay: false, showHousePoints: count > 0, status: `Imported ${out.length} drawing sheets · ${count} candidate rigging points` })
+    } catch (error) {
+      setErr(String(error))
+    } finally {
+      setBusy(false)
+    }
   }
   const close = () => set({ showUnderlay: false })
   return (

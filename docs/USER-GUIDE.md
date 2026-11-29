@@ -71,11 +71,12 @@ The tabs along the top run in the order a show is built. Each tab is colour-code
 | 3 Truss | Lay horizontal runs or uprights. Where truss ends meet at a corner you're asked whether to add a corner cube, and it's joined automatically. |
 | 4 Lighting | Search local GDTF files or sign in to GDTF Share to download profiles. Select a fixture, then click in the view. |
 | 5 Audio / PA | About 150 speakers and flying frames from L-Acoustics, d&b, Meyer, JBL, Martin Audio, Adamson, NEXO, RCF, Coda, EV, Outline and others, with frame limits (max boxes, extension bars, stack height, WLL). Line arrays with auto-splay, front/rear picks balanced to the centre of gravity, delay times from measured positions, and an approximate SPL map. |
-| 6 Structural Check | Beam analysis of every truss (bending, shear, deflection, reactions), hoist loads × dynamic factor, a 3D heat map, and a check for anything in the air that isn't connected. |
-| 7 Patch & Power | DMX auto-populate and a checker that warns before a universe overflows. The power plan works from house circuits and/or 3-phase distros, adding distros as each fills. |
-| 8 Visualise & DMX | Drive the rig from Art-Net/sACN (external or same-computer consoles), or from the built-in faders. Show an image, video, camera, NDI/Syphon (via virtual camera) or a window on LED walls. |
-| 9 Plot & Paperwork | Lighting, rigging, audio plots and elevations. Editable or template title blocks with your logo. Pick pages from a checklist (3D views included) and export a PDF set. |
-| 10 Console Export | grandMA3, grandMA2 / MA 3D, ETC Eos, ChamSys MagicQ, any MVR app, Vectorworks/Lightwright, CSV. DXF and array sheets for Soundvision, ArrayCalc, MAPP and EASE Focus. |
+| 6 LED Walls | Add walls, plan a dedicated truss and motors, and configure data and power runs. |
+| 7 Structural Check | Beam analysis of every truss (bending, shear, deflection, reactions), hoist loads × dynamic factor, a 3D heat map, and a check for anything in the air that isn't connected. |
+| 8 Patch & Power | DMX auto-populate and a checker that warns before a universe overflows. The power plan works from house circuits and/or 3-phase distros, adding distros as each fills. |
+| 9 Visualise & DMX | Drive the rig from Art-Net/sACN (external or same-computer consoles), or from the built-in faders. Show an image, video, camera, NDI/Syphon (via virtual camera) or a window on LED walls. |
+| 10 Plot & Paperwork | Lighting, rigging, audio plots and elevations. Editable or template title blocks with your logo. Pick pages from a checklist (3D views included) and export a PDF set. |
+| 11 Console Export | grandMA3, grandMA2 / MA 3D, ETC Eos, ChamSys MagicQ, any MVR app, Vectorworks/Lightwright, CSV. DXF and array sheets for Soundvision, ArrayCalc, MAPP and EASE Focus. |
 
 New to it? Use **Layout Assistant**. It asks about the stage, truss, hoists, lights and PA, then builds a working rig with balanced PA picks and rig stacks on every motor.
 
@@ -89,8 +90,11 @@ New to it? Use **Layout Assistant**. It asks about the stage, truss, hoists, lig
 
 ## LED walls
 
+- **Flown wall support:** Choose **Add flown wall** to plan a dedicated truss and motors. You can use reviewed house points or enter a provisional roof height. Check the proposed support in **Structural Check**.
+- **Venue rig points:** Import a venue PDF or DXF and review any detected candidates. Select the points you want to use and enter the venue-confirmed maximum load and roof height for each. Reopen the review from **Rig Points & Hoists**.
+
 - **Database:** about 50 panels (ROE, Absen, INFiLED, Unilumin, Leyard/Vanguard, Glux, Chauvet, generic…) with pixels, weight, max/average power and link-through limits; processors (Brompton, NovaStar, Colorlight, Megapixel); hanging bars, ground-stack frames, curve pieces and floor frames.
-- **LED setup window** (inspector or Patch & Power → LED walls): pick panel, processor, bit depth, frame rate, mount and rigging, then **drag data and power cables across the panels** to set each run. Fill by columns/rows does it for you.
+- **LED setup window** (Inspector or LED Walls step): pick panel, processor, bit depth, frame rate, mount and rigging, then **drag data and power cables across the panels** to set each run. Fill by columns/rows does it for you.
 - **Run limits:** data runs are limited by pixels per port at the chosen bit depth and frame rate (e.g. 10-bit cuts a NovaStar port to half), and by any receiver limit; power runs by the manufacturer's link-through limit and the circuit rating. Over-limit runs, skipped panels and long jumpers are flagged.
 - **Totals:** resolution, ports and processors, kW and amps per phase, weight (panels + rigging + cable), hanging points and loads per bar — flown walls put their load onto the truss or hoists above in the structural check.
 - **PDF:** *LED Wall Build & Rigging*, *LED Data Cabling* and *LED Power Cabling* pages appear in the export list once a screen has panel data.
@@ -103,7 +107,8 @@ New to it? Use **Layout Assistant**. It asks about the stage, truss, hoists, lig
 - **LED walls** use a panel type (built-in list, or your own figures) and are worked out as cols × rows. Power is at max or average draw; the panel weight also sets the wall's flown weight.
 - **Circuits** are packed by position (truss) or fixture type, up to the breaker rating × load factor (80 % by default).
 - **House power:** venue circuits are filled first.
-- **3-phase distro:** circuits are spread across L1/L2/L3 for balance. When a distro's phases or outlets are full, *Distro 2* is added, then *Distro 3*, and so on.
+- **3-phase distro:** choose a base profile and optionally set a larger Powerlock profile for overflow after a specified number of base distros. Confirm that the venue has the appropriate feeds and outlets.
+- **Equipment loads:** use **Add amp** for passive PA or **Add equipment load** for gear outside the drawing. Set quantity and mains draw using the manufacturer’s figures for the intended operating conditions.
 - **Write circuits to fixtures** puts the circuit name on each fixture for the schedule.
 - **PDF:** tick **Power Plan** in the PDF export to add a one-line schematic, phase loading and a circuit-by-circuit table.
 

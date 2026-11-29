@@ -43,6 +43,11 @@ export interface LedProcessor {
   notes?: string
   extenderTrunks?: number
   extenderRequired?: boolean
+  supportedDepths?: (8 | 10 | 12)[]
+  maxPixels?: Partial<Record<8 | 10 | 12, number>>
+  maxOutput?: { w: number; h: number }
+  maxFps?: number
+  narrowPortWidth?: number
 }
 
 export type LedRigKind = 'hang-bar' | 'ground-stack' | 'flying-frame' | 'curve' | 'floor-frame' | 'rear-brace' | 'safety'
@@ -67,6 +72,14 @@ export const LED_PROCESSORS: LedProcessor[] = [
   { id: 'novastar-mx40', family: 'novastar', name: 'NovaStar MX40 Pro', extenderTrunks: 2, ports: 20, port8: 655360, bitFactor: { 8: 1, 10: 0.5, 12: 0.5 } },
   { id: 'novastar-mctrl4k', family: 'novastar', name: 'NovaStar MCTRL4K', extenderTrunks: 2, ports: 16, port8: 655360, bitFactor: { 8: 1, 10: 0.5, 12: 0.5 } },
   { id: 'novastar-vx1000', family: 'novastar', name: 'NovaStar VX1000', extenderTrunks: 1, ports: 10, port8: 655360, bitFactor: { 8: 1, 10: 0.5, 12: 0.5 } },
+  { id: 'novastar-ku20', family: 'novastar', name: 'NovaStar KU20', ports: 6, port8: 659722,
+    bitFactor: { 8: 1, 10: 1, 12: 1 }, supportedDepths: [8], maxPixels: { 8: 3900000 },
+    maxOutput: { w: 4096, h: 4096 }, maxFps: 120, narrowPortWidth: 128,
+    notes: 'Standard firmware supports 8-bit output. NovaStar documents a separate 10-bit customization.' },
+  { id: 'novastar-mctrl600', family: 'novastar', name: 'NovaStar MCTRL600', ports: 4, port8: 650000,
+    bitFactor: { 8: 1, 10: 0.5, 12: 0.5 }, maxPixels: { 8: 2304000, 10: 1296000, 12: 1296000 },
+    maxOutput: { w: 3840, h: 2560 }, maxFps: 60,
+    notes: 'Four RJ45 outputs. High-bit-depth input is limited to 1440 × 900 at 60 Hz; per-port derating is a planning estimate.' },
   { id: 'colorlight-z6', family: 'colorlight', name: 'Colorlight Z6 Pro', extenderTrunks: 2, extenderRequired: true, ports: 20, port8: 655360, bitFactor: { 8: 1, 10: 0.5, 12: 0.5 } },
   { id: 'megapixel-helios', family: 'megapixel', name: 'Megapixel HELIOS (1G receivers)', ports: 16, port8: 525000, bitFactor: { 8: 1, 10: 0.75, 12: 0.6 } },
   { id: 'generic-1g', family: 'generic', name: 'Generic 1G port', ports: 8, port8: 650000, bitFactor: { 8: 1, 10: 0.5, 12: 0.5 } }

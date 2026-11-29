@@ -1,3 +1,5 @@
+import { offerLedSupport } from './VenueRigging'
+import { housePoints, reviewedHousePoint } from '../engine/houseRigging'
 import { Fragment, useMemo } from 'react'
 import { useStore } from '../lib/store'
 import { SPEAKER_ROLES } from '../lib/types'
@@ -286,6 +288,18 @@ function HoistFields({ o, analysis }: { o: HoistObj; analysis: Analysis }) {
         { anchor: { x: o.pos.x + 3, y: o.pos.y, z: (o.hookHeight ?? o.pos.z + 2) + 3 }, anchorName: 'Beam B', material: 'wirerope', wllKg: 2000 }
       ]
     })
+  const anchors = housePoints(useStore((state) => state.project)).filter(({ point }) => reviewedHousePoint(point))
+  const assignAnchor = (id: string) => {
+    const anchor = anchors.find(({ point }) => point.id === id)
+    if (!anchor) {
+      update(o.id, { housePointId: undefined, pointName: o.name })
+      return
+    }
+    const rig = { ...(o.rig ?? defaultRig(o)), steelZ: anchor.world.z }
+    const pos = { ...o.pos, x: anchor.world.x, y: anchor.world.y }
+    const hookHeight = rigStack({ ...o, pos, rig })?.hookZ ?? o.hookHeight
+    update(o.id, { housePointId: id, pointName: anchor.point.label, pos, rig, hookHeight })
+  }
   return (
     <>
       <div className="section">
@@ -302,6 +316,13 @@ function HoistFields({ o, analysis }: { o: HoistObj; analysis: Analysis }) {
             <option value="ground">Ground support</option>
           </select>
         </Field>
+        {o.suspension === 'direct' && (anchors.length > 0 || o.housePointId) && <Field label="House roof point">
+          <select value={o.housePointId ?? ''} onChange={(e) => assignAnchor(e.target.value)}>
+            <option value="">Unassigned roof point</option>
+            {o.housePointId && !anchors.some(({ point }) => point.id === o.housePointId) && <option value={o.housePointId}>Unavailable point</option>}
+            {anchors.map(({ point }) => <option key={point.id} value={point.id}>{point.label} · {point.maxKg} kg</option>)}
+          </select>
+        </Field>}
         {o.suspension !== 'ground' && <Field label="Top of chain"><MM value={o.hookHeight ?? o.pos.z + 2} onChange={(hookHeight) => update(o.id, { hookHeight })} /></Field>}
         <Field label="Dynamic factor"><Num value={o.dynamicFactor} step={0.05} min={1} max={2} onChange={(dynamicFactor) => update(o.id, { dynamicFactor })} /></Field>
       </div>
@@ -639,7 +660,7 @@ function LedWallFields({ o }: { o: BoxObj }) {
   const led = o.led
   const lw = led ? ledBuild(o, elecOf(power)) : null
   const setLed = (patch: Partial<NonNullable<BoxObj['led']>>) => update(o.id, { led: { ...(led ?? { panelId: LED_PANELS[0].id }), ...patch } })
-  if (!led || !lw) return <div className="btns"><button className="btn small primary" onClick={() => setLed({})}>Build as LED wall</button></div>
+  if (!led || !lw) return <div className="btns"><button className="btn small primary" onClick={() => { setLed({}); offerLedSupport({ ...o, led: { panelId: 'generic-500' } }) }}>Build as LED wall</button></div>
   const errs = lw.warnings.length
   return (
     <>

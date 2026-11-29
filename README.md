@@ -43,11 +43,12 @@ The step bar runs in the order a show is built:
 | 3 | **Truss** | Runs and towers with automatic corner cubes |
 | 4 | **Lighting** | GDTF files from Downloads or manual import, plus GDTF Share search and download |
 | 5 | **Audio / PA** | ~150 speakers and flying frames with frame limits, auto-splay, CoG-balanced picks, delays, SPL map |
-| 6 | **Structural Check** | Beam analysis of every truss, hoist loads × dynamic factor, 3D heat map, connection check |
-| 7 | **Patch & Power** | DMX auto-patch and checker; power plan across house circuits and 3-phase distros |
-| 8 | **Visualise & DMX** | Art-Net / sACN input and output, built-in faders, media on LED walls |
-| 9 | **Plot & Paperwork** | Plots, elevations, schedules, reports and a titled PDF set with your logo |
-| 10 | **Console Export** | grandMA3, grandMA2 / MA 3D, ETC Eos, ChamSys, any MVR app, Vectorworks/Lightwright, CSV, DXF, array sheets |
+| 6 | **LED Walls** | Flown wall support planning, wall rigging, processor and cabling setup |
+| 7 | **Structural Check** | Beam analysis of every truss, hoist loads × dynamic factor, 3D heat map, connection check |
+| 8 | **Patch & Power** | DMX auto-patch and checker; power plan across house circuits and 3-phase distros |
+| 9 | **Visualise & DMX** | Art-Net / sACN input and output, built-in faders, media on LED walls |
+| 10 | **Plot & Paperwork** | Plots, elevations, schedules, reports and a titled PDF set with your logo |
+| 11 | **Console Export** | grandMA3, grandMA2 / MA 3D, ETC Eos, ChamSys, any MVR app, Vectorworks/Lightwright, CSV, DXF, array sheets |
 
 Not sure where to start? **Layout Assistant** asks about the stage, truss, hoists, lights and PA, then builds a working rig.
 
@@ -94,7 +95,7 @@ Not sure where to start? **Layout Assistant** asks about the stage, truss, hoist
 
 - Loads from GDTF files or any object's power field.
 - Circuits packed by position or type up to breaker × load factor.
-- House circuits first, then 3-phase distros balanced across L1/L2/L3; further distros are added as each fills.
+- Add amplifier presets or other equipment directly to the power plan. House circuits fill first, then 3-phase distros balance across L1/L2/L3. Select a distro rating and optionally switch new distros to a larger Powerlock feed after a chosen number of base units.
 - A one-line schematic, phase loading and a circuit table go into the PDF.
 </details>
 

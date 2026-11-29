@@ -13,6 +13,7 @@ import { AssistantModal, RigCalcModal, SettingsModal, UnderlayImportModal } from
 import { importMVR } from './export/console'
 import { PowerTable } from './panels/PowerPanel'
 import { Boundary } from './panels/Boundary'
+import { HousePointsModal, LedSupportModal } from './panels/VenueRigging'
 import { LedSetupModal } from './panels/LedSetup'
 import { CommandPalette, JoinPrompt, ShortcutsModal, Welcome, pushRecent } from './panels/Extras'
 import { useMeasure } from './views/Viewport3D'
@@ -25,6 +26,7 @@ const STEP_ICON: Record<string, () => React.ReactElement> = {
   truss: () => <Glyph.truss size={15} />,
   lighting: () => <Glyph.moving size={15} />,
   audio: () => <Glyph.array size={15} />,
+  led: () => <Grid3x3 size={15} strokeWidth={1.6} />,
   structural: () => <ShieldCheck size={15} strokeWidth={1.6} />,
   patch: () => <Cable size={15} strokeWidth={1.6} />,
   visualise: () => <SlidersHorizontal size={15} strokeWidth={1.6} />,
@@ -205,6 +207,7 @@ export function App() {
       truss: has('truss'),
       lighting: fx.length > 0,
       audio: has('speaker'),
+      led: project.objects.some((o) => o.kind === 'box' && o.role === 'screen' && !!o.led),
       structural: project.objects.length > 0 && !aErr,
       patch: fx.length > 0 && fx.every((f) => (f as { address: number }).address > 0) && !patch.issues.some((i) => i.level === 'error')
     } as Record<string, boolean>
@@ -359,6 +362,8 @@ export function App() {
       {s.showExport && <PdfExportModal analysis={analysis} />}
       {s.showUnderlay && <UnderlayImportModal />}
       {s.ledSetup && <LedSetupModal />}
+      {s.ledSupportWall && <LedSupportModal key={s.ledSupportWall} wallId={s.ledSupportWall} />}
+      {s.showHousePoints && <HousePointsModal />}
       {s.showShortcuts && <ShortcutsModal />}
       <CommandPalette actions={paletteActions} />
     </div>

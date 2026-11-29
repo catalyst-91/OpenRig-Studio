@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { offerLedSupport } from './VenueRigging'
+import { housePoints, reviewedHousePoint } from '../engine/houseRigging'
 import { ledBuild, elecOf } from '../engine/led'
 import { MATERIALS, loadSetImage } from '../views/setMeshes'
 import { useStore, makeBox, makeTruss, autoPatch } from '../lib/store'
@@ -18,6 +20,7 @@ const hintFor: Record<string, string> = {
   rigging: 'Add rig points and chain hoists. Click a hoist type, then click in the view. Hoists snap onto the nearest truss. Use the Rigging Calculator for bridles, slings and steel.',
   truss: 'Click a truss type, then click in the view to place it. Set length and trim height in the Inspector. Each truss needs at least two hoists or towers. Switch to Upright to stand truss vertically; where trusses meet you will be offered a corner cube.',
   lighting: 'Choose a local .gdtf file or download a fixture from GDTF Share. Click in the view to place it.',
+  led: 'Build LED walls, set up data and power runs, and plan flown support.',
   audio: 'Place line arrays, subs and point sources. Set quantity, splay angles and pick points in the Inspector. Picks attach to a hoist directly above them.',
   structural: 'Live check of every truss span, hoist and bridle. Red means over the limit. Turn on the heat map to see utilisation in 3D.',
   patch: 'Give each fixture an ID, universe and address. Auto-patch fills universes in order without splitting fixtures across universes.',
@@ -38,6 +41,7 @@ export function StepPanel({ analysis }: { analysis: Analysis }) {
         {step === 'truss' && <TrussStep />}
         {step === 'lighting' && <LightingStep />}
         {step === 'audio' && <AudioStep />}
+        {step === 'led' && <LedSide />}
         {step === 'structural' && <StructuralStep analysis={analysis} />}
         {step === 'patch' && <PatchPowerSide />}
         {step === 'visualise' && <VisualiseSide />}
@@ -49,7 +53,7 @@ export function StepPanel({ analysis }: { analysis: Analysis }) {
 }
 
 function stepTitle(s: string) {
-  return { venue: 'Venue & Stage', rigging: 'Rig Points & Hoists', truss: 'Truss', lighting: 'Lighting', audio: 'Audio / PA', structural: 'Structural Check', patch: 'Patch & Power', visualise: 'Visualise & DMX', plot: 'Plot & Paperwork', export: 'Console Export' }[s] ?? s
+  return { venue: 'Venue & Stage', rigging: 'Rig Points & Hoists', truss: 'Truss', lighting: 'Lighting', audio: 'Audio / PA', led: 'LED Walls', structural: 'Structural Check', patch: 'Patch & Power', visualise: 'Visualise & DMX', plot: 'Plot & Paperwork', export: 'Console Export' }[s] ?? s
 }
 
 // ---------------- 1 venue ----------------
@@ -170,7 +174,7 @@ function StageBuilder() {
       {st.shape !== 'round' && <p className="hint" style={{ margin: '2px 0 6px' }}>About {decks} × 2 m × 1 m decks for the main stage.</p>}
       <div className="btns">
         <button className="btn primary" onClick={add}>Add stage</button>
-        <button className="btn" onClick={() => { const b = makeBox('LED screen', { x: 0, y: st.d - 0.3, z: st.h + 3 }, { x: 8, y: 0.15, z: 4.5 }, 'screen', '#0b0c0e'); b.media = { kind: 'none', brightness: 1 }; b.weightKg = 0; addObjects([b]) }}>Add LED screen</button>
+        <button className="btn" onClick={() => { const b = makeBox('LED screen', { x: 0, y: st.d - 0.3, z: st.h + 3 }, { x: 8, y: 0.15, z: 4.5 }, 'screen', '#0b0c0e'); b.media = { kind: 'none', brightness: 1 }; b.led = { panelId: 'generic-500', mount: 'flown' }; addObjects([b]); useStore.getState().set({ step: 'led' }); offerLedSupport(b) }}>Add LED screen</button>
       </div>
     </div>
   )
@@ -303,8 +307,17 @@ function UnderlayList() {
 function RiggingStep() {
   const set = useStore((s) => s.set)
   const placing = useStore((s) => s.placing)
+  const points = housePoints(useStore((state) => state.project))
   return (
     <>
+      <div className="section">
+        <h4>House rigging points</h4>
+        <p className="hint">{points.filter(({ point }) => reviewedHousePoint(point)).length} reviewed of {points.length} detected</p>
+        <div className="btns">
+          <button className="btn small" onClick={() => set({ showUnderlay: true })}>Import venue drawing</button>
+          <button className="btn small" disabled={!points.length} onClick={() => set({ showHousePoints: true })}>Review house points</button>
+        </div>
+      </div>
       <div className="section">
         <h4>Hoists & supports</h4>
         <div className="list">
@@ -730,6 +743,7 @@ function AudioStep() {
         <button className="btn" onClick={importSpeakers}>Import speakers (CSV / JSON)…</button>
       </div>
       <p className="hint">CSV columns: maker, model, kind, weight_kg, width_mm, height_mm, depth_mm, max_splay, max_spl, h_cov, v_cov. Built-in data is approximate. Check the manufacturer's rigging software.</p>
+      <PowerEquipment audioOnly />
       <AudioTools />
     </>
   )
@@ -791,9 +805,8 @@ function PatchPowerSide() {
       <div className="tabs">
         <button className={view === 'dmx' ? 'on' : ''} onClick={() => set({ patchView: 'dmx' })}>DMX patch</button>
         <button className={view === 'power' ? 'on' : ''} onClick={() => set({ patchView: 'power' })}>Power plan</button>
-        <button className={view === 'led' ? 'on' : ''} onClick={() => set({ patchView: 'led' })}>LED walls</button>
       </div>
-      {view === 'dmx' ? <PatchStepSide /> : view === 'led' ? <LedSide /> : <PowerSide />}
+      {view === 'dmx' ? <PatchStepSide /> : <PowerSide />}
     </>
   )
 }
@@ -804,8 +817,22 @@ function LedSide() {
   const set = useStore((s) => s.set)
   const update = useStore((s) => s.updateObj)
   const walls = useMemo(() => objects.filter((o): o is BoxObj => o.kind === 'box' && o.role === 'screen'), [objects])
-  if (!walls.length) return <p className="hint" style={{ padding: 10 }}>No screens yet. Add one in Venue &amp; Stage, then build it as an LED wall here.</p>
+  const addWall = (mount: 'flown' | 'ground') => {
+    const stage = objects.find((o): o is BoxObj => o.kind === 'box' && o.role === 'deck')
+    const wall = makeBox(`LED wall ${walls.length + 1}`, {
+      x: stage?.pos.x ?? 0,
+      y: stage ? stage.pos.y + stage.size.y / 2 - 0.3 : 3,
+      z: mount === 'flown' ? 4 : 1.5
+    }, { x: 6, y: 0.15, z: 3 }, 'screen', '#0b0c0e')
+    wall.led = { panelId: 'generic-500', mount }
+    wall.media = { kind: 'none', brightness: 1 }
+    useStore.getState().addObjects([wall])
+    if (mount === 'flown') offerLedSupport(wall)
+  }
   return (
+    <>
+    <div className="btns"><button className="btn primary" onClick={() => addWall('flown')}>Add flown wall</button>
+      <button className="btn" onClick={() => addWall('ground')}>Add ground wall</button></div>
     <div className="list" style={{ padding: 6 }}>
       {walls.map((w) => {
         const b = w.led ? ledBuild(w, elecOf(power)) : null
@@ -822,15 +849,18 @@ function LedSide() {
                   <span>Weight</span><span>{b.totalKg.toFixed(0)} kg</span>
                 </div>
                 {b.warnings.length > 0 && <p className="hint" style={{ color: 'var(--warn)' }}>{b.warnings.length} check{b.warnings.length > 1 ? 's' : ''} to look at</p>}
-                <div className="btns"><button className="btn small primary" onClick={() => set({ ledSetup: w.id })}>Open LED setup</button></div>
+                <div className="btns"><button className="btn small primary" onClick={() => set({ ledSetup: w.id })}>Open LED setup</button>
+                  {b.mount === 'flown' && !objects.some((o) => o.kind === 'truss' && o.ledWallId === w.id) && <button className="btn small" onClick={() => offerLedSupport(w)}>Plan dedicated truss</button>}
+                </div>
               </>
             ) : (
-              <div className="btns"><button className="btn small" onClick={() => { update(w.id, { led: { panelId: 'generic-500' } }); set({ ledSetup: w.id }) }}>Build as LED wall</button></div>
+              <div className="btns"><button className="btn small" onClick={() => { const led = { panelId: 'generic-500' }; update(w.id, { led }); set({ ledSetup: w.id }); offerLedSupport({ ...w, led }) }}>Build as LED wall</button></div>
             )}
           </div>
         )
       })}
     </div>
+    </>
   )
 }
 
@@ -946,7 +976,7 @@ import { VisualiseSide } from './Visualise'
 import { AudioTools } from './AudioTools'
 import { PlotSide } from './PlotPanel'
 import { ExportSide } from './ExportPanel'
-import { PowerSide } from './PowerPanel'
+import { PowerEquipment, PowerSide } from './PowerPanel'
 
 export function HangChecker({ analysis }: { analysis: Analysis }) {
   const p = useStore((s) => s.project)

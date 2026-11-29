@@ -109,6 +109,7 @@ export interface TrussObj extends BaseObj {
   length: number // m, along local +X
   extraKg?: number // cable & accessories allowance per metre
   piece?: 'cube' | 'ring'
+  ledWallId?: string // dedicated LED support
   ringDiameter?: number // centreline diameter in metres // corner cube / junction block (length = section depth)
 }
 
@@ -128,6 +129,8 @@ export interface HoistObj extends BaseObj {
   apexZ?: number
   dynamicFactor: number
   pointName?: string
+  supportTrussId?: string
+  housePointId?: string
   rig?: import('../library/hardware').RigSettings // roof attachment → motor → chain → truss attachment
 }
 
@@ -243,6 +246,18 @@ export interface ScreenMedia {
   brightness: number
 }
 
+export interface HouseRigPoint {
+  id: string
+  label: string
+  x: number // underlay-local metres
+  y: number
+  source: 'symbol' | 'label'
+  layer?: string
+  selected?: boolean
+  heightM?: number // confirmed stage height, independent of the underlay Z
+  maxKg?: number // confirmed maximum allowable load at the house point
+}
+
 export interface Underlay {
   id: string
   name: string
@@ -252,6 +267,7 @@ export interface Underlay {
   heightM?: number
   segments?: Record<string, number[]> // dxf: per layer, flat [x1,y1,x2,y2,...] metres
   layersOn?: string[]
+  rigPoints?: HouseRigPoint[]
   offset: { x: number; y: number }
   rotation: number // deg
   z: number

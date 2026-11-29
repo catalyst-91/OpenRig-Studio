@@ -166,7 +166,12 @@ export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | nu
       const pixels = count * pxPerPanel
       const watts = count * maxPer
       const amps = watts / (elec.voltage * elec.pf)
-      const util = kind === 'data' ? Math.max(pixels / portPx, panel.perData ? count / panel.perData : 0, led.dataLimit ? count / led.dataLimit : 0) : count / powerLimit
+      const bounds = kind === 'data' && proc.narrowPortWidth && valid.length ? valid.reduce((range, cell) => {
+        const { r, c } = cellRC(cell, cols)
+        return { l: Math.min(range.l, c), r: Math.max(range.r, c), t: Math.min(range.t, r), b: Math.max(range.b, r) }
+      }, { l: Infinity, r: -Infinity, t: Infinity, b: -Infinity }) : null
+      const padding = bounds ? Math.max(0, proc.narrowPortWidth! - (bounds.r - bounds.l + 1) * pxW) * (bounds.b - bounds.t + 1) * pxH : 0
+      const util = kind === 'data' ? Math.max((pixels + padding) / portPx, panel.perData ? count / panel.perData : 0, led.dataLimit ? count / led.dataLimit : 0) : count / powerLimit
       let jumps = 0
       for (let i = 1; i < valid.length; i++) if (!adjacent(valid[i - 1], valid[i], cols)) jumps++
       return { run: { ...run, cells: valid }, count, pixels, watts, amps, util, over: util > 1 + 1e-9, jumps }
@@ -193,6 +198,28 @@ export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | nu
   const portPlan = planLedPorts(led, proc, dataRuns.map((check) => check.run), o.name)
   const { required: ports, processors } = portPlan
   warnings.push(...portPlan.warnings)
+
+  if (proc.supportedDepths && !proc.supportedDepths.includes(bitDepth)) {
+    warnings.push(`${o.name}: ${proc.name} does not support ${bitDepth}-bit on the standard profile.`)
+  }
+  if (proc.maxFps && fps > proc.maxFps) warnings.push(`${o.name}: ${fps} Hz exceeds the ${proc.name} planning limit of ${proc.maxFps} Hz.`)
+  if (proc.maxOutput && (cols * pxW > proc.maxOutput.w || rows * pxH > proc.maxOutput.h)) {
+    warnings.push(`${o.name}: the full canvas exceeds ${proc.name}'s dimensions. Split and map the canvas in the controller software.`)
+  }
+  const ratedPixels = proc.maxPixels?.[bitDepth]
+  if (ratedPixels) {
+    const pixelsByProcessor = new Map<number, number>()
+    const byPort = new Map(portPlan.outputs.map((port) => [port.id, port.processor]))
+    for (const run of dataRuns) {
+      const primary = portPlan.routes[run.run.id]?.primary
+      const processor = primary ? byPort.get(primary) : undefined
+      if (processor) pixelsByProcessor.set(processor, (pixelsByProcessor.get(processor) ?? 0) + run.pixels)
+    }
+    const limit = Math.floor(ratedPixels * Math.min(1, 60 / fps))
+    for (const [processor, pixels] of pixelsByProcessor) {
+      if (pixels > limit) warnings.push(`${o.name}: processor ${processor} is over its total capacity (${pixels.toLocaleString()} / ${limit.toLocaleString()} pixels).`)
+    }
+  }
 
   // rigging
   const rigOptions = [...rigFor(panel), ...(led.customRig ? [led.customRig] : [])]

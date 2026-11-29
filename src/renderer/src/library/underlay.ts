@@ -2,8 +2,9 @@
 import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import DxfParser from 'dxf-parser'
-import type { Underlay } from '../lib/types'
+import type { HouseRigPoint, Underlay } from '../lib/types'
 import { uid } from '../lib/store'
+import { rigPointLabel, rigPointLayer } from '../engine/houseRigging'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
@@ -44,11 +45,21 @@ export async function pdfPageUnderlay(info: PdfInfo, index: number, scaleDenomin
   ctx.fillRect(0, 0, c.width, c.height)
   await page.render({ canvas: c, canvasContext: ctx, viewport: vp }).promise
   const mPerPt = (0.0254 / 72) * scaleDenominator
+  const rigPoints: HouseRigPoint[] = []
+  const text = await page.getTextContent()
+  for (const item of text.items) {
+    if (!('str' in item)) continue
+    const label = rigPointLabel(item.str)
+    if (!label) continue
+    const [x, y] = vp1.convertToViewportPoint(item.transform[4], item.transform[5])
+    rigPoints.push({ id: uid(), label, x: (x - vp1.width / 2) * mPerPt, y: (vp1.height / 2 - y) * mPerPt, source: 'label' })
+  }
   return {
     id: uid(),
     name: `${name} – p${index}`,
     kind: 'pdf',
     image: c.toDataURL('image/jpeg', 0.9),
+    rigPoints,
     widthM: vp1.width * mPerPt,
     heightM: vp1.height * mPerPt,
     offset: { x: 0, y: 0 },
@@ -67,6 +78,7 @@ export interface DxfInfo {
   unitScale: number
   unitName: string
   segments: Record<string, number[]>
+  rigPoints: Omit<HouseRigPoint, 'id'>[]
   bounds: { minX: number; minY: number; maxX: number; maxY: number }
 }
 
@@ -82,6 +94,7 @@ export function parseDxf(text: string): DxfInfo {
   const unitName = ({ 0: 'unitless (assumed mm)', 1: 'inches', 2: 'feet', 4: 'mm', 5: 'cm', 6: 'm', 14: 'dm' } as Record<number, string>)[ins] ?? 'mm'
   const segs: Record<string, number[]> = {}
   const counts: Record<string, number> = {}
+  const rigPoints: Omit<HouseRigPoint, 'id'>[] = []
   const b = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }
   const push = (layer: string, x1: number, y1: number, x2: number, y2: number) => {
     ;(segs[layer] ??= []).push(x1, y1, x2, y2)
@@ -97,6 +110,20 @@ export function parseDxf(text: string): DxfInfo {
     const line = (p: V, q: V) => {
       const a = T(p), bb = T(q)
       push(layer, a.x, a.y, bb.x, bb.y)
+    }
+    const candidate = (p: V | undefined, label: string, source: HouseRigPoint['source']) => {
+      if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return
+      const { x, y } = T(p)
+      rigPoints.push({ label, x, y, layer, source })
+    }
+    if (e.type === 'TEXT' || e.type === 'MTEXT') {
+      const label = rigPointLabel(String(e.text ?? '')) ?? (rigPointLayer(layer) ? String(e.text ?? '').trim().match(/^[A-Z]{0,3}[ _-]*\d{1,4}[A-Z]?$/i)?.[0] : undefined)
+      if (label) candidate((e.startPoint ?? e.position) as V | undefined, label, 'label')
+    }
+    if (e.type === 'POINT' && rigPointLayer(layer)) candidate(e.position as V | undefined, '', 'symbol')
+    if (e.type === 'CIRCLE' && rigPointLayer(layer) && depth === 0) candidate(e.center as V | undefined, '', 'symbol')
+    if (e.type === 'INSERT' && (rigPointLayer(layer) || rigPointLayer(String(e.name ?? '')) || rigPointLabel(String(e.name ?? '')))) {
+      candidate(e.position as V | undefined, rigPointLabel(String(e.name ?? '')) ?? '', 'symbol')
     }
     switch (e.type) {
       case 'LINE': {
@@ -138,11 +165,17 @@ export function parseDxf(text: string): DxfInfo {
     }
   }
   for (const e of dxf.entities ?? []) handle(e)
+  if (!Number.isFinite(b.minX)) for (const point of rigPoints) {
+    b.minX = Math.min(b.minX, point.x); b.maxX = Math.max(b.maxX, point.x)
+    b.minY = Math.min(b.minY, point.y); b.maxY = Math.max(b.maxY, point.y)
+  }
+  if (!Number.isFinite(b.minX)) Object.assign(b, { minX: 0, minY: 0, maxX: 0, maxY: 0 })
   return {
-    layers: Object.keys(segs).sort().map((name) => ({ name, count: counts[name] ?? 0 })),
+    layers: [...new Set([...Object.keys(segs), ...rigPoints.map((point) => point.layer ?? '0')])].sort().map((name) => ({ name, count: counts[name] ?? 0 })),
     unitScale,
     unitName,
     segments: segs,
+    rigPoints,
     bounds: b
   }
 }
@@ -152,12 +185,23 @@ export function dxfUnderlay(info: DxfInfo, name: string, layers: string[], unitS
   const cx = centre ? (info.bounds.minX + info.bounds.maxX) / 2 : 0
   const cy = centre ? info.bounds.minY : 0
   for (const l of layers) segs[l] = (info.segments[l] ?? []).map((v, i) => (v - (i % 2 === 0 ? cx : cy)) * unitScale)
+  const picked = info.rigPoints.filter((point) => layers.includes(point.layer ?? '0')).map((point) => ({
+    ...point, x: (point.x - cx) * unitScale, y: (point.y - cy) * unitScale
+  }))
+  const symbols = picked.filter((point) => point.source === 'symbol')
+  const labels = picked.filter((point) => point.source === 'label')
+  const rigPoints = [...symbols, ...labels.filter((label) => !symbols.some((p) => Math.hypot(p.x - label.x, p.y - label.y) < 0.35))]
+    .map((point, index) => {
+      const nearby = labels.filter((label) => Math.hypot(point.x - label.x, point.y - label.y) < 0.35)
+      return { ...point, id: uid(), label: point.label || (nearby.length === 1 ? nearby[0].label : `Point ${index + 1}`) }
+    })
   return {
     id: uid(),
     name,
     kind: 'dxf',
     segments: segs,
     layersOn: layers,
+    rigPoints,
     offset: { x: 0, y: 0 },
     rotation: 0,
     z: 0.002,

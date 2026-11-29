@@ -118,6 +118,12 @@ export function UnderlayMesh({ u }: { u: Underlay }) {
           <meshBasicMaterial map={tex} transparent opacity={u.opacity} depthWrite={false} toneMapped={false} />
         </mesh>
       )}
+      {u.rigPoints?.map((point) => (
+        <mesh key={point.id} position={[point.x, point.y, 0.01]} raycast={() => undefined}>
+          <ringGeometry args={[0.065, 0.085, 16]} />
+          <meshBasicMaterial color={point.selected ? '#6ecba3' : '#eda65d'} side={THREE.DoubleSide} depthTest={false} />
+        </mesh>
+      ))}
       {lines && (
         <lineSegments geometry={lines}>
           <lineBasicMaterial color={u.color} transparent opacity={u.opacity} />

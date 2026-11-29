@@ -1,6 +1,7 @@
-import { useMemo } from 'react'
-import { useStore } from '../lib/store'
-import { circuitNames, defaultPower, planPower, type HouseCircuit, type Phase, type PowerPlan, type PowerSettings } from '../engine/power'
+import { useMemo, useState } from 'react'
+import { uid, useStore } from '../lib/store'
+import { circuitNames, defaultPower, planPower, type ExtraPowerLoad, type HouseCircuit, type Phase, type PowerPlan, type PowerSettings } from '../engine/power'
+import { AMPLIFIERS, DISTRO_PROFILES, amplifierMains } from '../library/db/powerEquipment'
 import { Field, Num, Txt } from './ui'
 import { Plus, Trash2, Zap } from 'lucide-react'
 
@@ -40,9 +41,26 @@ export function PowerSide() {
         <div className="section">
           <h4>Distro</h4>
           <Field label="Name"><Txt value={s.distroName} onChange={(distroName) => setP({ distroName })} /></Field>
-          <Field label="Supply"><select value={s.distroA} onChange={(e) => setP({ distroA: Number(e.target.value) })}>{[32, 63, 125, 200, 400].map((a) => <option key={a} value={a}>{a} A 3-phase</option>)}</select></Field>
+          <Field label="Profile"><select value={s.distroProfileId ?? ''} onChange={(e) => {
+            const profile = DISTRO_PROFILES.find((item) => item.id === e.target.value)
+            setP(profile ? { distroProfileId: profile.id, distroA: profile.amps, distroWays: profile.ways, distroName: profile.label,
+              overflowDistro: s.overflowDistro && DISTRO_PROFILES.some((item) => item.id === s.overflowDistro?.profileId && item.amps > profile.amps) ? s.overflowDistro : undefined }
+              : { distroProfileId: undefined })
+          }}>
+            <option value="">Custom 3-phase</option>
+            {DISTRO_PROFILES.map((profile) => <option key={profile.id} value={profile.id}>{profile.label}</option>)}
+          </select></Field>
+          {!s.distroProfileId && <Field label="Supply per phase"><Num value={s.distroA} min={1} max={800} unit="A" onChange={(distroA) => setP({ distroA })} /></Field>}
+          <Field label="Overflow upgrade"><select value={s.overflowDistro?.profileId ?? ''} onChange={(e) => {
+            const profile = DISTRO_PROFILES.find((item) => item.id === e.target.value)
+            setP({ overflowDistro: profile ? { profileId: profile.id, after: s.overflowDistro?.after ?? 1 } : undefined })
+          }}>
+            <option value="">Repeat main distro</option>
+            {DISTRO_PROFILES.filter((profile) => profile.amps > s.distroA).map((profile) => <option key={profile.id} value={profile.id}>{profile.label}</option>)}
+          </select></Field>
+          {s.overflowDistro && <Field label="Main distros before upgrade"><Num value={s.overflowDistro.after} min={1} max={50} onChange={(after) => setP({ overflowDistro: { ...s.overflowDistro!, after: Math.max(1, Math.round(after)) } })} /></Field>}
           <Field label="Outgoing ways"><Num value={s.distroWays} min={1} max={72} onChange={(distroWays) => setP({ distroWays })} /></Field>
-          <p className="hint">When a distro's phases or outlets are full, another is added automatically.</p>
+          <p className="hint">Profiles start with editable planning capacities. Verify the actual outlet mix and available incoming supply. Outgoing circuit limits still apply.</p>
         </div>
       )}
       {s.houseOn && (
@@ -59,15 +77,59 @@ export function PowerSide() {
           <div className="btns"><button className="btn small" onClick={() => setP({ house: [...s.house, { name: `House ${s.house.length + 1}`, amps: 16, phase: (['L1', 'L2', 'L3'] as Phase[])[s.house.length % 3] }] })}><Plus size={12} />Add circuit</button></div>
         </div>
       )}
+      <PowerEquipment />
       <div className="section">
         <h4>Summary</h4>
         <PowerSummaryCard plan={plan} />
         <div className="btns"><button className="btn primary" onClick={apply} disabled={!plan.loads.length}><Zap size={13} />Write circuits to fixtures</button></div>
         <p className="hint">Tick “Power plan” when exporting the PDF set to include the full plan.</p>
       </div>
-      {p.objects.length > 0 && plan.warnings.length > 0 && <div className="warnlist">{plan.warnings.map((w, i) => <div key={i} className="w warn">{w}</div>)}</div>}
+      {(p.objects.length > 0 || s.extraLoads.length > 0) && plan.warnings.length > 0 && <div className="warnlist">{plan.warnings.map((w, i) => <div key={i} className="w warn">{w}</div>)}</div>}
     </>
   )
+}
+
+export function PowerEquipment({ audioOnly = false }: { audioOnly?: boolean }) {
+  const settings = useStore((s) => s.project.power)
+  const commit = useStore((s) => s.commit)
+  const [model, setModel] = useState(AMPLIFIERS[0].id)
+  const equipment = settings?.extraLoads ?? []
+  const update = (fn: (items: ExtraPowerLoad[]) => ExtraPowerLoad[]) =>
+    commit((project) => {
+      const power = { ...defaultPower(), ...project.power }
+      project.power = { ...power, extraLoads: fn(power.extraLoads) }
+    }, 'Edited power equipment')
+  const add = (ampId?: string) => {
+    const amp = AMPLIFIERS.find((entry) => entry.id === ampId)
+    update((items) => [...items, { id: uid(), name: amp?.name ?? 'Additional equipment', group: amp ? 'Audio' : 'Production', quantity: 1, amplifierId: amp?.id }])
+  }
+  const patch = (id: string, change: Partial<ExtraPowerLoad>) =>
+    update((items) => items.map((item) => item.id === id ? { ...item, ...change } : item))
+  return <div className="section">
+    <h4>{audioOnly ? 'Amplifiers for passive systems' : 'Amplifiers and additional equipment'}</h4>
+    <div className="row">
+      <select aria-label="Amplifier model" value={model} onChange={(e) => setModel(e.target.value)}>
+        {AMPLIFIERS.map((amp) => <option key={amp.id} value={amp.id}>{amp.name} · {amp.channels} ch</option>)}
+      </select>
+      <button className="btn small" onClick={() => add(model)}>Add amp</button>
+    </div>
+    {!audioOnly && <button className="btn small" onClick={() => add()}>Add equipment load</button>}
+    <p className="hint">These entries feed the power plan and PDF. Enter mains draw per unit from the nameplate or verified operating figures.</p>
+    {equipment.filter((item) => !audioOnly || item.amplifierId).map((item) => {
+      const amp = AMPLIFIERS.find((entry) => entry.id === item.amplifierId)
+      const preset = amplifierMains(amp, settings?.voltage ?? 230)
+      const manual = item.watts || item.amps
+      return <div className="card" key={item.id}>
+        <Field label="Equipment"><Txt value={item.name} onChange={(name) => patch(item.id, { name })} /></Field>
+        <Field label="Location / group"><Txt value={item.group} onChange={(group) => patch(item.id, { group })} /></Field>
+        <Field label="Quantity"><Num value={item.quantity} min={1} max={200} onChange={(quantity) => patch(item.id, { quantity })} /></Field>
+        <Field label="Mains watts / unit"><Num value={item.watts ?? (manual ? 0 : preset.watts ?? 0)} unit="W" min={0} onChange={(watts) => patch(item.id, { watts: watts > 0 ? watts : undefined })} /></Field>
+        <Field label="Mains current / unit"><Num value={item.amps ?? (manual ? 0 : preset.amps ?? 0)} unit="A" min={0} step={0.1} onChange={(amps) => patch(item.id, { amps: amps > 0 ? amps : undefined })} /></Field>
+        {amp && <p className="hint">{amp.basis} <a href={amp.source} target="_blank" rel="noreferrer">Manufacturer data</a></p>}
+        <button className="btn small" onClick={() => update((items) => items.filter((entry) => entry.id !== item.id))}>Remove load</button>
+      </div>
+    })}
+  </div>
 }
 
 export function PowerSummaryCard({ plan }: { plan: PowerPlan }) {
@@ -77,9 +139,9 @@ export function PowerSummaryCard({ plan }: { plan: PowerPlan }) {
       <div className="pw-big"><b>{(plan.totals.watts / 1000).toFixed(1)}</b> kW <span>{plan.totals.amps.toFixed(1)} A single-phase equivalent</span></div>
       {plan.distros.map((d) => (
         <div key={d.name} className="pw-distro">
-          <div className="pw-dh"><span>{d.name}</span><span>{d.circuits.length}/{d.ways} ways · {s.distroA} A</span></div>
+          <div className="pw-dh"><span>{d.name}</span><span>{d.circuits.length}/{d.ways} ways · {d.supplyA} A</span></div>
           {(['L1', 'L2', 'L3'] as Phase[]).map((ph) => {
-            const u = d.phaseA[ph] / (s.distroA)
+            const u = d.phaseA[ph] / d.supplyA
             return (
               <div key={ph} className="pw-ph">
                 <span className="pw-tag" style={{ background: PH_COL[ph] }}>{ph}</span>
@@ -108,7 +170,7 @@ export function PowerTable() {
   const plan = usePowerPlan()
   const select = useStore((s) => s.select)
   const s = plan.settings
-  const rows: { src: string; circuit: string; phase: string; breaker: string; amps: number; watts: number; loads: { id: string; name: string }[] }[] = []
+  const rows: { src: string; circuit: string; phase: string; breaker: string; amps: number; watts: number; loads: { id: string; name: string; planOnly?: boolean }[] }[] = []
   plan.house.forEach((h) => h.loads.length && rows.push({ src: 'House', circuit: h.name, phase: h.phase, breaker: `${h.amps} A`, amps: h.used, watts: h.loads.reduce((a, l) => a + l.watts, 0), loads: h.loads }))
   plan.distros.forEach((d) => d.circuits.forEach((c, i) => rows.push({ src: d.name, circuit: `${i + 1}`, phase: c.phase, breaker: `${c.breakerA} A`, amps: c.amps, watts: c.watts, loads: c.loads })))
   return (
@@ -128,12 +190,12 @@ export function PowerTable() {
                 <td className={`num${r.amps > cap ? ' bad' : ''}`}>{r.amps.toFixed(2)}</td>
                 <td className="num">{Math.round(r.watts)}</td>
                 <td style={{ minWidth: 80 }}><div className="pw-bar"><div style={{ width: `${Math.min(100, u * 100)}%`, background: u > s.derate ? 'var(--bad)' : 'var(--ok)' }} /></div></td>
-                <td style={{ whiteSpace: 'normal' }}>{r.loads.map((l, j) => <span key={j} className="pw-load" onClick={() => select([l.id])}>{l.name}</span>)}</td>
+                <td style={{ whiteSpace: 'normal' }}>{r.loads.map((l, j) => <span key={j} className="pw-load" onClick={l.planOnly ? undefined : () => select([l.id])}>{l.name}</span>)}</td>
               </tr>
             )
           })}
           {plan.unassigned.map((l, i) => (
-            <tr key={'u' + i}><td className="bad">Not powered</td><td /><td /><td /><td className="num">{l.amps.toFixed(2)}</td><td className="num">{Math.round(l.watts)}</td><td /><td><span className="pw-load" onClick={() => select([l.id])}>{l.name}</span></td></tr>
+            <tr key={'u' + i}><td className="bad">Not powered</td><td /><td /><td /><td className="num">{l.amps.toFixed(2)}</td><td className="num">{Math.round(l.watts)}</td><td /><td><span className="pw-load" onClick={l.planOnly ? undefined : () => select([l.id])}>{l.name}</span></td></tr>
           ))}
         </tbody>
       </table>

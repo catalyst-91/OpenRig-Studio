@@ -1,3 +1,4 @@
+import { housePoints, reviewedHousePoint } from '../engine/houseRigging'
 // Paperwork: HTML tables used on screen and in the PDF set. All lengths to the millimetre.
 import { SPEAKER_ROLES } from '../lib/types'
 import type { FixtureObj, HoistObj, Project, SpeakerArrayObj, SpeakerType, TitleBlock, TitleField, TrussObj } from '../lib/types'
@@ -33,14 +34,16 @@ export function instrumentSchedule(p: Project) {
 
 export function hoistReport(p: Project, a: Analysis) {
   const hs = p.objects.filter((o): o is HoistObj => o.kind === 'hoist')
+  const anchors = new Map(housePoints(p).map(({ point }) => [point.id, point]))
   return table(
-    ['Point', 'Hoist', 'Suspension', 'X mm', 'Y mm', 'Hook Z mm', 'Chain m', 'Load kg', 'Design kg (×DF)', 'Capacity kg', 'Util', 'To structure kg'],
+    ['Point', 'House roof point', 'House max kg', 'Hoist', 'Suspension', 'X mm', 'Y mm', 'Hook Z mm', 'Chain m', 'Load kg', 'Design kg (×DF)', 'Capacity kg', 'Util', 'To structure kg'],
     hs.map((h) => {
       const r = a.hoists[h.id]
       const ht = findHoist(h.typeId)
-      return [h.name, ht.name, h.suspension, mm(h.pos.x), mm(h.pos.y), mm(h.pos.z), r ? r.chainLength.toFixed(2) : '', r ? kg(r.loadKg) : '', r ? kg(r.designKg) : '', ht.capacityKg, r ? `<span class="${cls(r.util)}">${pct(r.util)}</span>` : '', r ? kg(r.buildingKg) : '']
+      const anchor = h.housePointId ? anchors.get(h.housePointId) : undefined
+      return [h.name, anchor?.label ?? '—', anchor && reviewedHousePoint(anchor) ? anchor.maxKg! : '—', ht.name, h.suspension, mm(h.pos.x), mm(h.pos.y), mm(h.pos.z), r ? r.chainLength.toFixed(2) : '', r ? kg(r.loadKg) : '', r ? kg(r.designKg) : '', ht.capacityKg, r ? `<span class="${cls(r.util)}">${pct(r.util)}</span>` : '', r ? kg(r.buildingKg) : '']
     }),
-    ['', `${hs.length} points`, '', '', '', '', '', kg(hs.reduce((s, h) => s + (a.hoists[h.id]?.loadKg ?? 0), 0)), '', '', '', kg(a.totals.flownKg)]
+    ['', '', '', `${hs.length} points`, '', '', '', '', '', kg(hs.reduce((s, h) => s + (a.hoists[h.id]?.loadKg ?? 0), 0)), '', '', '', kg(a.totals.flownKg)]
   )
 }
 
@@ -169,19 +172,19 @@ export function powerPlanReport(p: Project) {
   const s = plan.settings
   const PH: Record<string, string> = { L1: '#8a5a2b', L2: '#222', L3: '#888' }
   const parts: string[] = []
-  parts.push(`<p class="note">${s.voltage} V, power factor ${s.pf}, circuits ${s.circuitA} A, loads limited to ${Math.round(s.derate * 100)}% of rating, LED walls at ${s.ledBasis === 'max' ? 'maximum' : 'average'} draw. Supply: ${[s.houseOn && 'house circuits', s.distroOn && `${s.distroA} A 3-phase distro${plan.distros.length > 1 ? 's' : ''}`].filter(Boolean).join(' then ') || 'none selected'}.</p>`)
+  parts.push(`<p class="note">${s.voltage} V, power factor ${s.pf}, circuits ${s.circuitA} A, loads limited to ${Math.round(s.derate * 100)}% of rating, LED walls at ${s.ledBasis === 'max' ? 'maximum' : 'average'} draw. Supply: ${[s.houseOn && 'house circuits', s.distroOn && `3-phase distros${plan.distros.length ? ` (${[...new Set(plan.distros.map((d) => d.supplyA))].join(' / ')} A)` : ''}`].filter(Boolean).join(' then ') || 'none selected'}.</p>`)
   parts.push(table(['Total load', 'Single-phase equivalent', 'L1', 'L2', 'L3', 'Distros', 'House circuits used'], [[`${(plan.totals.watts / 1000).toFixed(2)} kW`, `${plan.totals.amps.toFixed(1)} A`, `${plan.totals.phaseA.L1.toFixed(1)} A`, `${plan.totals.phaseA.L2.toFixed(1)} A`, `${plan.totals.phaseA.L3.toFixed(1)} A`, plan.distros.length, plan.house.filter((h) => h.loads.length).length]]))
   // one-line schematic
   if (plan.distros.length) {
     const rowH = 18
     const maxC = Math.max(...plan.distros.map((d) => d.circuits.length))
-    const H = 30 + plan.distros.length * (Math.max(maxC, 3) * rowH + 24)
+    const H = 30 + plan.distros.length * (Math.max(maxC, 5) * rowH + 24)
     let y = 20
     const g: string[] = [`<text x="10" y="14" font-size="11" font-weight="600">Supply</text>`]
     for (const d of plan.distros) {
-      const h = Math.max(d.circuits.length, 3) * rowH
-      g.push(`<line x1="40" y1="${y + h / 2}" x2="110" y2="${y + h / 2}" stroke="#111" stroke-width="2"/><rect x="110" y="${y}" width="150" height="${h}" fill="#f4f4f4" stroke="#111"/><text x="118" y="${y + 16}" font-size="11" font-weight="600">${esc(d.name)}</text><text x="118" y="${y + 30}" font-size="9.5">${s.distroA} A 3-phase · ${d.circuits.length}/${d.ways} ways</text>`)
-      ;(['L1', 'L2', 'L3'] as const).forEach((ph, i) => g.push(`<text x="118" y="${y + 46 + i * 12}" font-size="9.5" fill="${PH[ph]}">${ph}: ${d.phaseA[ph].toFixed(1)} A (${Math.round((d.phaseA[ph] / s.distroA) * 100)}%)</text>`))
+      const h = Math.max(d.circuits.length, 5) * rowH
+      g.push(`<line x1="40" y1="${y + h / 2}" x2="110" y2="${y + h / 2}" stroke="#111" stroke-width="2"/><rect x="110" y="${y}" width="150" height="${h}" fill="#f4f4f4" stroke="#111"/><text x="118" y="${y + 16}" font-size="11" font-weight="600">${esc(d.name)}</text><text x="118" y="${y + 30}" font-size="9.5">${d.supplyA} A 3-phase · ${d.circuits.length}/${d.ways} ways</text>`)
+      ;(['L1', 'L2', 'L3'] as const).forEach((ph, i) => g.push(`<text x="118" y="${y + 46 + i * 12}" font-size="9.5" fill="${PH[ph]}">${ph}: ${d.phaseA[ph].toFixed(1)} A (${Math.round((d.phaseA[ph] / d.supplyA) * 100)}%)</text>`))
       d.circuits.forEach((c, i) => {
         const cy = y + i * rowH + rowH / 2
         g.push(`<line x1="260" y1="${cy}" x2="300" y2="${cy}" stroke="${PH[c.phase]}" stroke-width="1.5"/><text x="304" y="${cy + 3.5}" font-size="9.5">${i + 1} · ${c.phase} · ${c.breakerA} A · ${c.amps.toFixed(1)} A · ${esc(c.loads[0]?.group ?? '')} (${c.loads.length})</text>`)
