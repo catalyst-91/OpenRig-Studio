@@ -1,8 +1,12 @@
+import { chordPosition, defaultChord, mountStation, type TrussMount } from '../engine/trussChords'
+import { blockedFixture } from '../engine/fixtureClearance'
+import { consumePlacement, PLACEMENT_MIME, type Placement } from '../lib/placementDrag'
+import { routePoint, type RoutePoint } from '../engine/production'
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { create } from 'zustand'
 import type { Vec3 } from '../lib/types'
-import { Environment, Lightformer, Grid, Html, OrbitControls, OrthographicCamera, PerspectiveCamera, PerformanceMonitor, TransformControls } from '@react-three/drei'
+import { Environment, Lightformer, Line, Grid, Html, OrbitControls, OrthographicCamera, PerspectiveCamera, PerformanceMonitor, TransformControls } from '@react-three/drei'
 import * as THREE from 'three'
 import { useStore, makeTruss, makeHoist, makeFixture, makeArray, makeBox, makeFocus } from '../lib/store'
 import type { SceneObj, TrussObj, FocusObj } from '../lib/types'
@@ -38,7 +42,9 @@ function Capture() {
 
 const utilColor = (u: number) => (u > 1 ? '#d64545' : u > 0.85 ? '#e0a030' : u > 0.6 ? '#c9c34a' : '#4fae6a')
 
-export function Viewport3D({ analysis, paused = false }: { analysis: Analysis; paused?: boolean }) {
+export function Viewport3D({ analysis, checkMarks, paused = false }: {
+  analysis: Analysis; checkMarks: Record<string, 'error' | 'warn'>; paused?: boolean
+}) {
   const tierName = useStore((s) => s.tier)
   const tierAuto = useStore((s) => s.tierAuto)
   const set = useStore((s) => s.set)
@@ -87,7 +93,7 @@ export function Viewport3D({ analysis, paused = false }: { analysis: Analysis; p
         {renderMode === 'real' && <VenueFloor />}
         <Suspense fallback={null}>
           <group rotation={[-Math.PI / 2, 0, 0]}>
-            <Scene analysis={analysis} />
+            <Scene analysis={analysis} checkMarks={checkMarks} />
             <MeasureLayer />
           </group>
         </Suspense>
@@ -239,8 +245,26 @@ function Lights() {
   )
 }
 
-function Scene({ analysis }: { analysis: Analysis }) {
+function addCableWaypoint(point: RoutePoint, name?: string) {
+  const store = useStore.getState()
+  store.commit((p) => {
+    const route = p.production?.routes?.find((r) => r.id === store.cableRoute)
+    if (!route) return
+    if (!route.points.length && !route.from && name) route.from = name
+    else if (name && !route.to) route.to = name
+    route.points.push(point)
+  })
+}
+
+function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Record<string, 'error' | 'warn'> }) {
   const project = useStore((s) => s.project)
+  const directDrag = useStore((s) => s.directDrag)
+  const { gl, camera } = useThree()
+  const controls = useThree((state) => state.controls) as { enabled: boolean } | null
+  const drag = useRef<{ id: string; object: THREE.Group; plane: THREE.Plane; start: THREE.Vector3; origin: THREE.Vector3 } | null>(null)
+  const drawingCable = useStore((s) => s.drawingCable)
+  const showCables = useStore((s) => s.showCables)
+  const cableRoute = useStore((s) => s.cableRoute)
   const selection = useStore((s) => s.selection)
   const select = useStore((s) => s.select)
   const placing = useStore((s) => s.placing)
@@ -272,37 +296,75 @@ function Scene({ analysis }: { analysis: Analysis }) {
   }, [single, project.objects])
 
   const onPick = (e: ThreeEvent<PointerEvent>, id: string) => {
+    if (drawingCable && e.button === 0) {
+      e.stopPropagation()
+      const obj = project.objects.find((o) => o.id === id)
+      if (obj) addCableWaypoint({ objectId: id, pos: { ...obj.pos } }, obj.name)
+      return
+    }
     if (placing) return
     e.stopPropagation()
     if (useStore.getState().measure) {
       if (e.button === 0) addMeasurePoint({ x: e.point.x, y: -e.point.z, z: e.point.y })
       return
     }
+    if (directDrag && e.button === 0) {
+      const object = refs.current[id]
+      const obj = project.objects.find((o) => o.id === id)
+      if (object && obj && !obj.locked) {
+        const view = useStore.getState().camView
+        const normal = view === 'front' || view === 'side' ? camera.getWorldDirection(new THREE.Vector3()) : new THREE.Vector3(0, 1, 0)
+        const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, e.point)
+        const start = e.ray.intersectPlane(plane, new THREE.Vector3())
+        if (start) {
+          ;(e.target as Element | null)?.setPointerCapture(e.pointerId)
+          drag.current = { id, object, plane, start, origin: object.position.clone() }
+          if (controls) controls.enabled = false
+        }
+      }
+    }
     select([id], e.shiftKey || e.metaKey || e.ctrlKey)
   }
 
-  const commitTransform = () => {
-    if (!target || !single) return
-    const o = project.objects.find((x) => x.id === single)
+  const commitTransform = (object = target, id = single, moving = gizmo === 'translate') => {
+    if (!object || !id) return
+    const o = project.objects.find((x) => x.id === id)
     if (!o || o.locked) return
     const r = (v: number) => Math.round(v * 1000) / 1000
-    let pos = { x: r(target.position.x), y: r(target.position.y), z: r(target.position.z) }
-    if (useStore.getState().autoHang && gizmo === 'translate' && (o.kind === 'fixture' || (o.kind === 'box' && o.role === 'load'))) {
+    let pos = { x: r(object.position.x), y: r(object.position.y), z: r(object.position.z) }
+    let trussMount = moving ? undefined : o.trussMount
+    if (useStore.getState().autoHang && moving && (o.kind === 'fixture' || (o.kind === 'box' && o.role === 'load'))) {
       const n = nearestTruss(project, { ...o, pos } as SceneObj, 0.6)
       if (n) {
-        pos = n.pos
-        target.position.set(pos.x, pos.y, pos.z)
+        const chord = n.t.id === o.trussMount?.trussId ? o.trussMount.chord : defaultChord(n.t)?.id
+        if (chord) trussMount = { trussId: n.t.id, chord, station: n.station }
+        pos = trussMount ? chordPosition(n.t, trussMount, o) ?? n.pos : n.pos
+        object.position.set(pos.x, pos.y, pos.z)
         useStore.getState().setStatus(`Hooked ${o.name} onto ${n.t.name} at ${Math.round(n.station * 1000)} mm`)
       }
     }
-    useStore.getState().updateObj(single, {
-      pos,
-      rot: { x: r((target.rotation.x * 180) / Math.PI), y: r((target.rotation.y * 180) / Math.PI), z: r((target.rotation.z * 180) / Math.PI) }
+    if (moving && o.kind === 'fixture') {
+      const conflict = blockedFixture(project, { ...o, pos })
+      if (conflict) {
+        object.position.set(o.pos.x, o.pos.y, o.pos.z)
+        useStore.getState().setStatus('Cannot place fixture ' + o.fid + ' here. Increase pan/tilt clearance from ' + (conflict.kind === 'fixture' ? conflict.fid : conflict.name) + '.')
+        return
+      }
+    }
+    useStore.getState().updateObj(id, {
+      pos, trussMount,
+      rot: { x: r((object.rotation.x * 180) / Math.PI), y: r((object.rotation.y * 180) / Math.PI), z: r((object.rotation.z * 180) / Math.PI) }
     } as Partial<SceneObj>)
-    if (o.kind === 'truss' && o.piece !== 'cube') useStore.getState().checkJoins(single)
+    if (o.kind === 'truss' && o.piece !== 'cube') useStore.getState().checkJoins(id)
   }
 
   const place = (e: ThreeEvent<PointerEvent>) => {
+    if (drawingCable && e.button === 0) {
+      e.stopPropagation()
+      const sn = snap || 0.001
+      addCableWaypoint({ pos: { x: Math.round(e.point.x / sn) * sn, y: Math.round(-e.point.z / sn) * sn, z: 0 } })
+      return
+    }
     if (useStore.getState().measure && !placing && e.button === 0) {
       e.stopPropagation()
       const sn = snap || 0.001
@@ -311,11 +373,15 @@ function Scene({ analysis }: { analysis: Analysis }) {
     }
     if (!placing || e.button !== 0) return
     e.stopPropagation()
+    placeAt(e.point, placing, e.shiftKey)
+  }
+
+  const placeAt = (pt: THREE.Vector3, placing: Placement, keep: boolean) => {
     const st = useStore.getState()
-    const pt = e.point.clone()
-    // e.point is world (Y-up); convert to stage (Z-up)
-    const x = Math.round(pt.x / snap) * snap
-    const y = Math.round(-pt.z / snap) * snap
+    // World Y-up becomes stage Z-up.
+    const sn = snap || 0.001
+    const x = Math.round(pt.x / sn) * sn
+    const y = Math.round(-pt.z / sn) * sn
     const objs: SceneObj[] = []
     const trusses = st.project.objects.filter((o): o is TrussObj => o.kind === 'truss' && isBeam(o))
     const nearestTruss = () => {
@@ -346,13 +412,33 @@ function Scene({ analysis }: { analysis: Analysis }) {
       case 'fixture': {
         const nt = nearestTruss()
         let pos = { x, y, z: 0 }
-        if (nt) {
-          const d = rotZ({ x: nt.s, y: 0, z: 0 }, nt.t.rot.z)
-          const tt = findTruss(nt.t.typeId)
-          pos = { x: nt.t.pos.x + d.x, y: nt.t.pos.y + d.y, z: nt.t.pos.z - tt.depth / 2 }
+        let target: TrussObj | undefined
+        let trussMount: TrussMount | undefined
+        let best = 1.5
+        for (const t of st.project.objects) {
+          if (t.kind !== 'truss' || !(isBeam(t) || t.piece === 'ring')) continue
+          const chord = defaultChord(t)
+          if (!chord) continue
+          const station = nt?.t.id === t.id ? nt.s : mountStation(t, { x, y, z: t.pos.z })
+          const mount = { trussId: t.id, chord: chord.id, station }
+          const point = chordPosition(t, mount)
+          if (!point) continue
+          const distance = Math.hypot(x - point.x, y - point.y)
+          if (distance < best) {
+            best = distance
+            pos = point
+            target = t
+            trussMount = mount
+          }
         }
-        const f = makeFixture(st.project, placing.typeId, pos, { position: nt?.t.name })
-        if (!nt) f.rot = { x: 180, y: 0, z: 0 } // standing on the floor
+        const f = makeFixture(st.project, placing.typeId, pos, { position: target?.name })
+        f.trussMount = trussMount
+        const conflict = blockedFixture(st.project, f)
+        if (conflict) {
+          st.setStatus('Fixture would interfere with ' + conflict.name + ' during pan/tilt. Choose a different position.')
+          return
+        }
+        if (!target) f.rot = { x: 180, y: 0, z: 0 } // standing on the floor
         objs.push(f)
         break
       }
@@ -380,9 +466,52 @@ function Scene({ analysis }: { analysis: Analysis }) {
         break
     }
     st.addObjects(objs)
-    if (!e.shiftKey) st.set({ placing: undefined, status: `Placed ${objs[0]?.name}` })
+    if (!keep) st.set({ placing: undefined, status: `Placed ${objs[0]?.name}` })
     if (objs[0]?.kind === 'truss') st.checkJoins(objs[0].id)
   }
+
+  const placeRef = useRef(placeAt)
+  placeRef.current = placeAt
+  useEffect(() => {
+    const canvas = gl.domElement
+    const dragOver = (event: DragEvent) => {
+      if (!event.dataTransfer?.types.includes(PLACEMENT_MIME)) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'copy'
+    }
+    const drop = (event: DragEvent) => {
+      const item = consumePlacement(event.dataTransfer)
+      if (!item) return
+      event.preventDefault()
+      const bounds = canvas.getBoundingClientRect()
+      const ray = new THREE.Raycaster()
+      ray.setFromCamera(new THREE.Vector2(
+        (event.clientX - bounds.left) / bounds.width * 2 - 1,
+        1 - (event.clientY - bounds.top) / bounds.height * 2
+      ), camera)
+      const point = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3())
+      if (!point) {
+        useStore.getState().setStatus('Use the top or 3D view to drop equipment onto the stage.')
+        return
+      }
+      const store = useStore.getState()
+      if ('objects' in item) {
+        const origin = item.objects[0]?.pos
+        if (!origin) return
+        const snap = store.snap || 0.001
+        const x = Math.round(point.x / snap) * snap - origin.x
+        const y = Math.round(-point.z / snap) * snap - origin.y
+        store.addObjects(item.objects.map((o) => ({ ...o, pos: { ...o.pos, x: o.pos.x + x, y: o.pos.y + y } })))
+        store.set({ placing: undefined, status: 'Placed ' + item.objects[0].name })
+      } else {
+        if (item.fixture && !store.project.fixtureTypes[item.fixture.id]) store.addFixtureType(item.fixture)
+        placeRef.current(point, item.placement, false)
+      }
+    }
+    canvas.addEventListener('dragover', dragOver)
+    canvas.addEventListener('drop', drop)
+    return () => { canvas.removeEventListener('dragover', dragOver); canvas.removeEventListener('drop', drop) }
+  }, [gl, camera])
 
   return (
     <>
@@ -390,6 +519,14 @@ function Scene({ analysis }: { analysis: Analysis }) {
         <planeGeometry args={[400, 400]} />
       </mesh>
       {project.underlays.map((u) => <UnderlayMesh key={u.id} u={u} />)}
+      {(drawingCable || showCables) && project.production?.routes?.map((route) => {
+        if (route.points.length < 2) return null
+        const points = route.points.map((point) => {
+          const v = routePoint(project, point)
+          return [v.x, v.y, v.z + 0.015] as [number, number, number]
+        })
+        return <Line key={route.id} points={points} color={route.id === cableRoute ? '#f4b942' : '#45bcff'} lineWidth={2} raycast={() => {}} />
+      })}
       <SplOverlay />
       {project.objects.map((o) => {
         if (layerVis[o.layer] === false) return null
@@ -436,8 +573,38 @@ function Scene({ analysis }: { analysis: Analysis }) {
             position={[o.pos.x, o.pos.y, o.pos.z]}
             rotation={eulerOf(o)}
             onPointerDown={(e) => onPick(e, o.id)}
+            onPointerMove={(e) => {
+              const active = drag.current
+              if (!active || active.id !== o.id) return
+              e.stopPropagation()
+              const pt = e.ray.intersectPlane(active.plane, new THREE.Vector3())
+              if (!pt) return
+              const delta = pt.sub(active.start)
+              const sn = snap || .001
+              const round = (v: number) => Math.round(v / sn) * sn
+              active.object.position.set(round(active.origin.x + delta.x), round(active.origin.y - delta.z), round(active.origin.z + delta.y))
+            }}
+            onPointerUp={(e) => {
+              const active = drag.current
+              if (!active || active.id !== o.id) return
+              e.stopPropagation()
+              drag.current = null
+              if (controls) controls.enabled = true
+              ;(e.target as Element | null)?.releasePointerCapture(e.pointerId)
+              if (!active.object.position.equals(active.origin)) commitTransform(active.object, active.id, true)
+            }}
+            onLostPointerCapture={() => {
+              if (drag.current?.id !== o.id) return
+              drag.current.object.position.copy(drag.current.origin)
+              drag.current = null
+              if (controls) controls.enabled = true
+            }}
           >
             {node}
+            {checkMarks[o.id] && <Html position={[0, 0, o.kind === 'box' ? o.size.z / 2 + .15 : .45]} center
+              className={'check-mark ' + checkMarks[o.id]} zIndexRange={[20, 11]}>
+              {checkMarks[o.id] === 'error' ? 'Error' : 'Warning'}
+            </Html>}
             {showLabels && label && project.objects.length < 600 && (
               <Html position={[0, 0, o.kind === 'hoist' ? 0.6 : o.kind === 'fixture' ? 0.15 : 0.3]} center className={`lbl lbl-${o.kind}${sel ? ' sel' : ''}`} zIndexRange={[10, 0]}>
                 {label}
@@ -447,14 +614,14 @@ function Scene({ analysis }: { analysis: Analysis }) {
         )
       })}
       {project.objects.map((o) => (o.kind === 'hoist' ? <BridleLines key={'b' + o.id} o={o} /> : null))}
-      {target && single && !project.objects.find((o) => o.id === single)?.locked && (
+      {!drawingCable && !directDrag && target && single && !project.objects.find((o) => o.id === single)?.locked && (
         <TransformControls
           object={target}
           mode={gizmo}
           translationSnap={snap || null}
           rotationSnap={gizmo === 'rotate' ? Math.PI / 36 : null}
           size={0.8}
-          onMouseUp={commitTransform}
+          onMouseUp={() => commitTransform()}
         />
       )}
     </>

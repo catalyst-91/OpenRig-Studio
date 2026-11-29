@@ -1,3 +1,5 @@
+import { sectionChords } from '../engine/trussChords'
+import { SCREEN_ATTACHMENTS } from '../engine/projectionMount'
 import { SetPieceMesh } from './setMeshes'
 import { useStore } from '../lib/store'
 import { useMemo } from 'react'
@@ -49,13 +51,17 @@ export function trussGeometry(typeId: string, L: number, detail: TierSettings['t
     g.translate(L / 2, 0, 0)
   } else {
     const parts: THREE.BufferGeometry[] = []
-    const chords: [number, number][] =
-      t.shape === 'tri' ? [[-s, -s * 0.577], [s, -s * 0.577], [0, s * 1.155]] : t.shape === 'ladder' ? [[0, -s], [0, s]] : [[-s, -s], [s, -s], [s, s], [-s, s]]
-    for (const [y, z] of chords) parts.push(cyl(new THREE.Vector3(0, y, z), new THREE.Vector3(L, y, z), t.chordD / 2, seg))
+    const all = sectionChords(t)
+    const chords = all.filter((c) => c.id !== 'bottom-centre').map(({ y, z }) => [y, z])
+    for (const { y, z } of all) parts.push(cyl(new THREE.Vector3(0, y, z), new THREE.Vector3(L, y, z), t.chordD / 2, seg))
     if (detail === 'full') {
       const bay = Math.max(t.chordSpacing, 0.25)
       const n = Math.max(1, Math.round(L / bay))
       const step = L / n
+      if (t.fifthChord) for (let i = 0; i <= n; i++) {
+        const x = i * step
+        parts.push(cyl(new THREE.Vector3(x, -s, -s), new THREE.Vector3(x, s, -s), t.braceD / 2, Math.max(4, seg - 4)))
+      }
       for (let f = 0; f < chords.length; f++) {
         const [y1, z1] = chords[f]
         const [y2, z2] = chords[(f + 1) % chords.length]
@@ -109,11 +115,9 @@ export function ringTrussGeometry(typeId: string, diameter: number, detail: Tier
   const section = findTruss(typeId)
   const radius = diameter / 2
   const bays = Math.max(12, Math.min(128, Math.ceil(Math.PI * diameter / 0.4)))
-  const half = section.chordSpacing / 2
-  const chords = section.shape === 'ladder' ? [[0, -half], [0, half]]
-    : section.shape === 'tri' ? [[-half, half], [half, half], [0, -half]]
-    : [[-half, -half], [half, -half], [half, half], [-half, half]]
-  const parts: THREE.BufferGeometry[] = chords.map(([offset, z]) => new THREE.TorusGeometry(radius + offset, section.chordD / 2, Math.max(4, segments), bays * 2).translate(0, 0, z))
+  const profiles = sectionChords(section, true)
+  const chords = profiles.filter((c) => c.id !== 'bottom-centre').map(({ y, z }) => [y, z])
+  const parts: THREE.BufferGeometry[] = profiles.map(({ y, z }) => new THREE.TorusGeometry(radius + y, section.chordD / 2, Math.max(4, segments), bays * 2).translate(0, 0, z))
   if (detail === 'full') {
     function point(index: number, [offset, z]: number[]) {
       const angle = index / bays * Math.PI * 2
@@ -342,10 +346,31 @@ export function BoxMesh({ o, selected }: { o: BoxObj; selected: boolean }) {
         <boxGeometry args={[o.size.x, o.size.y, o.size.z]} />
         <meshStandardMaterial color={selected ? SEL : o.projection ? '#d9e2eb' : '#0b0c0e'} roughness={o.projection ? 0.85 : 0.4} />
       </mesh>
-      {!o.projection?.surface && <ScreenFace o={o} />}
+      {o.projection?.screenMount && !o.projection.surface && <ProjectionScreenMount screen={o} />}
+      {!o.projection?.surface && !o.projection?.calibration && !o.projection?.alignment && <ScreenFace o={o} />}
       {o.projection && <ProjectionMesh screen={o} />}
     </group>
   )
+}
+
+function ProjectionScreenMount({ screen }: { screen: BoxObj }) {
+  const mount = screen.projection!.screenMount!
+  const { x, y, z } = screen.size
+  const kind = SCREEN_ATTACHMENTS[mount.attachment].kind
+  const count = Math.max(1, Math.min(20, mount.count))
+  const casing = mount.kind === 'motorised'
+  return <group>
+    <mesh position={[0, 0, z / 2 + (casing ? .083 : .035)]} material={mats.dark}>
+      <boxGeometry args={[x + (casing ? .12 : .09), Math.max(y, casing ? .18 : .07), casing ? .16 : .07]} />
+    </mesh>
+    {Array.from({ length: count }, (_, i) => {
+      const X = count === 1 ? 0 : x * (.8 * i / (count - 1) - .4)
+      const leg = Math.max(.06, screen.pos.z - z / 2)
+      return <mesh key={i} position={[X, kind === 'wall' ? y / 2 : 0, kind === 'ground' ? -z / 2 - leg / 2 : z / 2 + (casing ? .19 : .09)]} material={mats.alu}>
+        <boxGeometry args={[.055, kind === 'ground' ? .12 : .07, kind === 'ground' ? leg : .075]} />
+      </mesh>
+    })}
+  </group>
 }
 
 export function FocusMesh({ selected }: { selected: boolean }) {

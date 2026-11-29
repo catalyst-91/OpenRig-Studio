@@ -102,7 +102,7 @@ function glbOf(obj: THREE.Object3D): Promise<ArrayBuffer> {
   return new Promise((res, rej) => new GLTFExporter().parse(wrap, (r) => res(r as ArrayBuffer), rej, { binary: true }))
 }
 
-export async function exportMVR(p: Project, userSpeakers: SpeakerType[], target: ConsoleTarget) {
+export async function exportMVR(p: Project, userSpeakers: SpeakerType[], target: ConsoleTarget, includeFocus = true) {
   const zip = new JSZip()
   const usedTypes = new Map<string, { file: string; mode: (f: FixtureObj) => string; placeholder: boolean }>()
   const notes: string[] = []
@@ -115,6 +115,8 @@ export async function exportMVR(p: Project, userSpeakers: SpeakerType[], target:
     usedTypes.set(f.typeId, { file: g.file, mode: (x) => x.mode, placeholder: g.placeholder })
     if (g.placeholder) notes.push(`${ft.manufacturer} ${ft.name}: placeholder GDTF (download the real GDTF from GDTF Share for full attributes).`)
   }
+  const focuses = new Set(p.objects.filter((object) => object.kind === 'focus').map((object) => object.id))
+  const positions = new Map<string, string>()
   const layers = new Map<string, string[]>()
   const push = (layer: string, s: string) => layers.set(layer, [...(layers.get(layer) ?? []), s])
   const geomFiles: Record<string, ArrayBuffer> = {}
@@ -122,13 +124,16 @@ export async function exportMVR(p: Project, userSpeakers: SpeakerType[], target:
     if (o.kind === 'fixture') {
       const t = usedTypes.get(o.typeId)
       if (!t) continue
-      const focusXml = o.focusId ? `<Focus>${toUuid(o.focusId)}</Focus>` : ''
+      const focusXml = includeFocus && o.focusId && focuses.has(o.focusId) ? `<Focus>${toUuid(o.focusId)}</Focus>` : ''
+      const position = o.position?.trim()
+      if (position && !positions.has(position)) positions.set(position, toUuid('position:' + position))
+      const positionXml = position ? `<Position>${positions.get(position)}</Position>` : ''
       push(
         o.layer,
-        `<Fixture name="${xml(o.name)}" uuid="${toUuid(o.id)}"><Matrix>${mvrMatrix(o)}</Matrix><GDTFSpec>${xml(t.file)}</GDTFSpec><GDTFMode>${xml(o.mode)}</GDTFMode>${focusXml}<Position>${xml(o.position ?? '')}</Position><FixtureID>${o.fid}</FixtureID><FixtureIDNumeric>${o.fid}</FixtureIDNumeric><UnitNumber>${o.unit}</UnitNumber><CustomId>${o.fid}</CustomId><Addresses><Address break="0">${absAddr(o)}</Address></Addresses><Color>${hexToCIE(o.beamColor)}</Color><CastShadow>false</CastShadow></Fixture>`
+        `<Fixture name="${xml(o.name)}" uuid="${toUuid(o.id)}"><Matrix>${mvrMatrix(o)}</Matrix><GDTFSpec>${xml(t.file)}</GDTFSpec><GDTFMode>${xml(o.mode)}</GDTFMode>${focusXml}${positionXml}<FixtureID>${o.fid}</FixtureID><FixtureIDNumeric>${o.fid}</FixtureIDNumeric><UnitNumber>${o.unit}</UnitNumber><CustomId>${o.fid}</CustomId><Addresses><Address break="0">${absAddr(o)}</Address></Addresses><Color>${hexToCIE(o.beamColor)}</Color><CastShadow>false</CastShadow></Fixture>`
       )
     } else if (o.kind === 'focus') {
-      push(o.layer, `<FocusPoint uuid="${toUuid(o.id)}" name="${xml(o.name)}"><Matrix>${mvrMatrix(o)}</Matrix></FocusPoint>`)
+      if (includeFocus) push(o.layer, `<FocusPoint uuid="${toUuid(o.id)}" name="${xml(o.name)}"><Matrix>${mvrMatrix(o)}</Matrix></FocusPoint>`)
     } else if (o.kind === 'truss') {
       const key = `truss_${o.piece ?? "straight"}_${o.typeId}_${Math.round(o.length * 1000)}.glb`
       if (!geomFiles[key]) geomFiles[key] = await glbOf(new THREE.Mesh((o.piece === 'ring' ? ringTrussGeometry(o.typeId, o.ringDiameter ?? 4, 'chords', 8) : trussGeometry(o.typeId, o.length, 'chords', 8).clone()), new THREE.MeshStandardMaterial({ color: '#c0c0c0' })))
@@ -160,7 +165,7 @@ export async function exportMVR(p: Project, userSpeakers: SpeakerType[], target:
 <GeneralSceneDescription verMajor="1" verMinor="6" provider="OpenRig Studio" providerVersion="0.1">
   <UserData><Data provider="OpenRig Studio" ver="0.1"><Target>${target}</Target></Data></UserData>
   <Scene>
-    <AUXData/>
+    <AUXData>${[...positions].map(([name, id]) => `<Position uuid="${id}" name="${xml(name)}"/>`).join('')}</AUXData>
     <Layers>${[...layers.entries()].map(([name, items]) => `
       <Layer name="${xml(name)}" uuid="${uuid()}"><ChildList>${items.join('')}</ChildList></Layer>`).join('')}
     </Layers>
@@ -170,7 +175,7 @@ export async function exportMVR(p: Project, userSpeakers: SpeakerType[], target:
   return { data: await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }), notes }
 }
 
-function toUuid(id: string) {
+export function toUuid(id: string) {
   // deterministic UUID from object id so re-exports keep identity
   let h1 = 0x811c9dc5, h2 = 0x01000193
   for (const c of id) {
@@ -279,6 +284,11 @@ export async function importMVR(data: Uint8Array, p: Project): Promise<{ objects
     }
   }
   const objects: SceneObj[] = []
+  const focusIds = new Map<string, string>()
+  const pendingFocus: { fixture: FixtureObj; raw: string }[] = []
+  const normalizeUuid = (value: unknown) => String(value ?? '').replace(/[^a-f0-9]/gi, '').toLowerCase()
+  const aux = doc.GeneralSceneDescription?.Scene?.AUXData?.Position
+  const positions = new Map<string, string>((Array.isArray(aux) ? aux : aux ? [aux] : []).map((a: { uuid: string; name: string }) => [normalizeUuid(a.uuid), a.name]))
   let skipped = 0
   const tmpProject: Project = { ...p, fixtureTypes: { ...p.fixtureTypes } }
   types.forEach((t) => (tmpProject.fixtureTypes[t.id] = t))
@@ -314,16 +324,24 @@ export async function importMVR(data: Uint8Array, p: Project): Promise<{ objects
           })
           fx.rot = rot
           fx.name = String(f.name ?? fx.name)
+          fx.position = positions.get(normalizeUuid(f.Position)) ?? fx.position
+          if (f.Focus) pendingFocus.push({ fixture: fx, raw: normalizeUuid(f.Focus) })
           objects.push(fx)
           tmpProject.objects = [...tmpProject.objects, fx]
         }
       } else if (k === 'FocusPoint') {
-        for (const f of arr as Record<string, unknown>[]) objects.push({ ...makeFocus(parseMatrix(f.Matrix as string).pos, String(f.name ?? 'FP')), layer })
+        for (const f of arr as Record<string, unknown>[]) {
+          const focus = { ...makeFocus(parseMatrix(f.Matrix as string).pos, String(f.name ?? 'FP')), layer }
+          const id = normalizeUuid(f.uuid)
+          if (id) focusIds.set(id, focus.id)
+          objects.push(focus)
+        }
       } else if (k === 'Layer') {
         for (const l of arr as Record<string, unknown>[]) walk(l, String(l.name ?? 'Layer'))
       } else if (typeof v === 'object') walk(v, layer)
     }
   }
   walk(doc.GeneralSceneDescription?.Scene, 'Lighting')
+  for (const { fixture, raw } of pendingFocus) fixture.focusId = focusIds.get(raw)
   return { objects, types: [...types.values()], skipped }
 }

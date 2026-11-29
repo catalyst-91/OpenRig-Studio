@@ -1,3 +1,7 @@
+import { trussChords } from './trussChords'
+import { ledCanvasIndex } from './ledCanvas'
+import { fixtureConflicts } from './fixtureClearance'
+import { SCREEN_ATTACHMENTS } from './projectionMount'
 import { housePoints, reviewedHousePoint } from './houseRigging'
 import type { FixtureType, HoistObj, Project, SceneObj, SpeakerArrayObj, SpeakerType, TrussObj, Vec3 } from '../lib/types'
 import { findHoist, findSpeaker, findTruss } from '../library/builtin'
@@ -216,6 +220,22 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
   }
 
   const attachToTruss = (o: SceneObj, pt: Vec3, kg: number, label: string, trussId?: string): string | null => {
+    if (o.trussMount) {
+      const mount = o.trussMount
+      const selected = allTruss.find((t) => t.id === mount.trussId)
+      const chord = selected && trussChords(selected).find((c) => c.id === mount.chord)
+      if (!selected || !chord) {
+        warnings.push({ id: o.id, level: 'error', text: o.name + ': selected truss or chord is missing. Choose a valid mount.' })
+        return null
+      }
+      if (!trussLoads[selected.id]) {
+        warnings.push({ id: o.id, level: 'error', text: o.name + ': chord is placed for layout only. Its load is excluded from the span analysis.' })
+        return selected.id
+      }
+      trussLoads[selected.id].push({ id: o.id, s: Math.max(0, Math.min(selected.length, mount.station)), kg, label })
+      if (Math.abs(chord.y) > .001) warnings.push({ id: o.id, level: 'warn', text: o.name + ': off-centre chord load. Check local chord capacity and torsion with the manufacturer.' })
+      return selected.id
+    }
     let best: { t: TrussObj; s: number; off: number } | null = null
     for (const t of trusses) {
       if (trussId && t.id !== trussId) continue
@@ -247,20 +267,28 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     return best.id
   }
 
+  const canvases = ledCanvasIndex(p)
+  const stageDecks = p.objects.filter((o) => o.kind === 'box' && o.role === 'deck')
+  for (const pair of fixtureConflicts(p)) for (let i = 0; i < pair.length; i++) {
+    const o = pair[i], other = pair[1 - i]
+    warnings.push({ id: o.id, level: 'error', text: 'Fixture ' + o.fid + ' may interfere with fixture ' + other.fid + ' during pan/tilt. Increase spacing or confirm clearance with the manufacturer’s envelope.' })
+  }
   for (const o of p.objects) {
     if (o.kind === 'fixture') {
       fixtures++
       const ft = fixtureTypes[o.typeId]
       const kg = (ft?.weightKg ?? 10) + o.clampKg + p.settings.cableKgPerFixture
       powerW += ft?.powerW ?? 0
-      if (o.pos.z < 0.3) {
+      if (!o.trussMount && (o.pos.z < 0.3 || stageDecks.some((deck) => deck.kind === 'box' &&
+        Math.abs(o.pos.x - deck.pos.x) <= deck.size.x / 2 && Math.abs(o.pos.y - deck.pos.y) <= deck.size.y / 2 &&
+        Math.abs(o.pos.z - deck.pos.z - deck.size.z / 2) < .15))) {
         groundKg += kg
         attached[o.id] = 'floor'
         continue
       }
       const on = attachToTruss(o, o.pos, kg, `${o.fid} ${ft?.shortName ?? ft?.name ?? ''}`)
       if (on) attached[o.id] = on
-      else warnings.push({ id: o.id, level: 'warn', text: `Fixture ${o.fid} is in the air but not on a truss.` })
+      else warnings.push({ id: o.id, level: 'error', text: `Fixture ${o.fid} has no truss connection. Snap it to a truss or place it on a deck or floor.` })
     } else if (o.kind === 'speaker') {
       const g = arrayGeometry(o, userSpeakers)
       arrayRigChecks(o, g).forEach((w) => warnings.push({ id: o.id, ...w }))
@@ -285,15 +313,35 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
         }
       })
       if (where.length) attached[o.id] = where.join(', ')
-    } else if (o.kind === 'box' && o.role === 'load' && o.weightKg > 0) {
+    } else if (o.kind === 'box' && o.role === 'load') {
       const top = { ...o.pos, z: o.pos.z + o.size.z / 2 }
-      const on = attachToHoist(o, top, o.weightKg) ?? attachToTruss(o, top, o.weightKg, o.name)
+      const on = o.trussMount ? attachToTruss(o, top, o.weightKg, o.name) : attachToHoist(o, top, o.weightKg) ?? attachToTruss(o, top, o.weightKg, o.name)
       if (on) attached[o.id] = on
-      else groundKg += o.weightKg
+      else if (o.pos.z - o.size.z / 2 < .3) groundKg += o.weightKg
+      else warnings.push({ id: o.id, level: 'error', text: `${o.name}: flown load has no truss or motor above it.` })
+    } else if (o.kind === 'box' && o.role === 'screen' && o.projection?.screenMount &&
+      SCREEN_ATTACHMENTS[o.projection.screenMount.attachment].kind === 'flown' && !o.projection.surface) {
+      const count = Math.max(1, Math.min(20, Math.round(o.projection.screenMount.count)))
+      const supports = new Set<string>()
+      for (let i = 0; i < count; i++) {
+        const local = count > 1 ? o.size.x * (.8 * i / (count - 1) - .4) : 0
+        const offset = rotZ({ x: local, y: 0, z: 0 }, o.rot.z)
+        const top = { x: o.pos.x + offset.x, y: o.pos.y + offset.y, z: o.pos.z + o.size.z / 2 }
+        const kg = o.weightKg / count
+        const label = o.name + ' attachment ' + (i + 1)
+        const on = attachToHoist(o, top, kg) ?? attachToTruss(o, top, kg, label)
+        if (on) supports.add(on)
+        else warnings.push({ id: o.id, level: 'error', text: label + ': no aligned truss or motor. Confirm the frame pick spacing and trim.' })
+      }
+      if (supports.size) attached[o.id] = [...supports].join(', ')
+      if (o.weightKg <= 0) warnings.push({ id: o.id, level: 'warn', text: `${o.name}: enter the screen’s installed weight including the casing or frame and hardware.` })
     } else if (o.kind === 'box' && o.role === 'screen' && o.led) {
       const b = ledBuild(o, elecOf(p.power))
       if (!b) continue
-      b.warnings.forEach((text) => warnings.push({ id: o.id, level: /over|rated for|allows|no hanging/.test(text) ? 'error' : 'warn', text }))
+      const canvas = canvases.get(o.id)
+      if (o.led.canvasLeader && !canvas) warnings.push({ id: o.id, level: 'error', text: o.name + ': the shared LED controller wall could not be found.' })
+      if (canvas?.leader.id === o.id) canvas.warnings.forEach((text) => warnings.push({ id: o.id, level: 'warn', text }))
+      b.warnings.filter((text) => !canvas || !b.portPlan.warnings.includes(text)).forEach((text) => warnings.push({ id: o.id, level: /over|rated for|allows|no hanging/.test(text) ? 'error' : 'warn', text }))
       if (b.mount !== 'flown') {
         groundKg += b.totalKg
         attached[o.id] = 'floor'
@@ -337,7 +385,8 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     const uV = beam.maxShearKN / allowV
     const uD = beam.maxDeflection / dLim
     trussRes[t.id] = { id: t.id, beam, utilMoment: uM, utilShear: uV, utilDefl: uD, util: Math.max(uM, uV, uD), loads: trussLoads[t.id], selfKg: udl * t.length }
-    if (!beam.ok) warnings.push({ id: t.id, level: 'error', text: `${t.name}: ${beam.error}` })
+    if (!beam.ok) warnings.push({ id: t.id, level: 'error', text: trussSupports[t.id].length
+      ? `${t.name}: ${beam.error}` : `${t.name}: no connected motors or supported towers. Add approved supports before loading this span.` })
     else {
       if (uM > 1) warnings.push({ id: t.id, level: 'error', text: `${t.name}: bending ${Math.round(uM * 100)}% of allowable.` })
       if (uV > 1) warnings.push({ id: t.id, level: 'error', text: `${t.name}: shear ${Math.round(uV * 100)}% of allowable.` })

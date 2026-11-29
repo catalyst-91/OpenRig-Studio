@@ -16,6 +16,9 @@ export interface ProjectionConfig {
   surface?: 'front' | 'top'
   offsetX?: number
   offsetV?: number
+  calibration?: boolean
+  screenMount?: import('./projectionMount').ScreenMount
+  alignment?: Record<number, ProjectorAlignment>
 }
 
 export const DEFAULT_PROJECTION: ProjectionConfig = {
@@ -58,7 +61,7 @@ export function projectionPlan(width: number, height: number, cfg: ProjectionCon
   return {
     name: model?.name ?? cfg.customName, source: model?.source, lenses, selected,
     fits: fits(selected), matching: lenses.filter(fits), ratio, tiles, tileW, tileH,
-    columns, rows, coverageW, coverageH, pitchX, pitchY, overlapX: tileW * bx, overlapY: tileH * by,
+    columns, rows, widthPx, heightPx, coverageW, coverageH, pitchX, pitchY, overlapX: tileW * bx, overlapY: tileH * by,
     blendPxX: Math.round(widthPx * bx), blendPxY: Math.round(heightPx * by),
     rasterWidth: Math.round(widthPx * gridW), rasterHeight: Math.round(heightPx * gridH),
     near: tileW * selected.min, far: tileW * selected.max,
@@ -77,4 +80,20 @@ export function projectionSurface(size: { x: number; y: number; z: number }, con
     width: size.x, height: overhead ? size.y : size.z, overhead, face, lens,
     offsetX: config.offsetX ?? 0, offsetV: config.offsetV ?? 0
   }
+}
+
+export interface ProjectorAlignment {
+  x?: number
+  v?: number
+  left?: number
+  right?: number
+  top?: number
+  bottom?: number
+}
+
+export function projectorAlignment(config: Pick<ProjectionConfig, 'alignment'>, index: number) {
+  const raw = config.alignment?.[index]
+  const crop = (n?: number) => Number.isFinite(n) ? Math.max(0, Math.min(49, n!)) / 100 : 0
+  const offset = (n?: number) => Number.isFinite(n) ? n! : 0
+  return { x: offset(raw?.x), v: offset(raw?.v), left: crop(raw?.left), right: crop(raw?.right), top: crop(raw?.top), bottom: crop(raw?.bottom) }
 }

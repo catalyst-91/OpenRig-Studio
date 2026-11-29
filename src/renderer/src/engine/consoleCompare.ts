@@ -1,0 +1,167 @@
+import { Matrix4 } from 'three'
+import JSZip from 'jszip'
+import { XMLParser } from 'fast-xml-parser'
+import type { FixtureObj, Project, Vec3 } from '../lib/types'
+import { toUuid } from '../export/console'
+
+interface PatchRow {
+  fid: number
+  previousId?: number
+  uuid?: string
+  mode?: string
+  position?: string
+  address?: number
+  universe?: number
+  pos?: Vec3
+}
+export type PatchChange = {
+  key: 'fid' | 'mode' | 'position' | 'patch' | 'pos'
+  current: string
+  incoming: string
+  change: Partial<FixtureObj>
+  problem?: string
+}
+
+export const normalizeUuid = (value: unknown) => String(value ?? '').replace(/[^a-f0-9]/gi, '').toLowerCase()
+const int = (v: unknown, min = 0) => {
+  if (v == null || String(v).trim() === '') return undefined
+  const n = Number(v)
+  return Number.isSafeInteger(n) && n >= min ? n : undefined
+}
+const text = (value: unknown) => typeof value === 'object' && value ? String((value as Record<string, unknown>)['#text'] ?? '') : String(value ?? '')
+const arr = <T>(value: T | T[] | undefined): T[] => value === undefined ? [] : Array.isArray(value) ? value : [value]
+const patchText = (universe: number, address: number) => address ? universe + '.' + String(address).padStart(3, '0') : 'Unpatched'
+const vectorText = (v: Vec3) => [v.x, v.y, v.z].map((n) => n.toFixed(3)).join(', ') + ' m'
+
+function csvRows(source: string): string[][] {
+  const s = source.replace(/^\uFEFF/, '')
+  const header = s.split(/\r?\n/, 1)[0]
+  const delimiter = header.includes('\t') ? '\t' : header.includes(';') && !header.includes(',') ? ';' : ','
+  const rows: string[][] = []
+  let row: string[] = [], field = '', quoted = false
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]
+    if (c === '"' && (quoted || field === '')) {
+      if (quoted && s[i + 1] === '"') { field += '"'; i++ }
+      else quoted = !quoted
+    } else if (!quoted && (c === delimiter || c === '\r' || c === '\n')) {
+      row.push(field); field = ''
+      if (c !== delimiter) {
+        if (c === '\r' && s[i + 1] === '\n') i++
+        if (row.some((x) => x.trim())) rows.push(row)
+        row = []
+      }
+    } else field += c
+  }
+  if (quoted) throw new Error('The CSV has an unterminated quoted value.')
+  row.push(field)
+  if (row.some((x) => x.trim())) rows.push(row)
+  return rows
+}
+
+export function parsePatchCsv(source: string) {
+  const [head, ...rows] = csvRows(source)
+  if (!head) throw new Error('The patch file is empty.')
+  const keys = head.map((key) => key.toLowerCase().replace(/[^a-z0-9]/g, ''))
+  const key = (...names: string[]) => names.map((name) => keys.indexOf(name)).find((index) => index >= 0)
+  const fidCol = key('fixtureid', 'fixtureidnumeric', 'channel', 'fid')
+  if (fidCol === undefined) throw new Error('The patch needs a Fixture ID column.')
+  const positions = ['x', 'y', 'z'].map((axis) => ({
+    mm: key(axis + 'mm'), metres: key(axis + 'm')
+  }))
+  return rows.flatMap((row): PatchRow[] => {
+    const read = (column?: number) => column === undefined ? undefined : row[column]?.trim()
+    const fid = int(read(fidCol), 1)
+    if (fid === undefined) return []
+    const raw = positions.map((axis) => axis.mm !== undefined ? read(axis.mm) : read(axis.metres))
+    const coords = raw.map((value, i) => value ? Number(value) / (positions[i].mm !== undefined ? 1000 : 1) : NaN)
+    const absolute = int(read(key('absoluteaddress', 'absolutedmx')))
+    const address = int(read(key('address', 'dmxaddress', 'dmx'))) ??
+      (absolute === undefined ? undefined : absolute ? (absolute - 1) % 512 + 1 : 0)
+    const universe = int(read(key('universe', 'dmxuniverse')), 1) ??
+      (absolute !== undefined && absolute > 0 ? Math.floor((absolute - 1) / 512) + 1 : undefined)
+    return [{ fid, previousId: int(read(key('previousfixtureid', 'oldfixtureid')), 1), mode: read(key('mode', 'gdtfmode', 'dmxmode')) || undefined,
+      position: read(key('position', 'lightingposition')) || undefined,
+      address, universe, pos: coords.every(Number.isFinite) ? { x: coords[0], y: coords[1], z: coords[2] } : undefined }]
+  })
+}
+
+export async function readPatchFile(name: string, data: Uint8Array) {
+  if (!name.toLowerCase().endsWith('.mvr')) return parsePatchCsv(new TextDecoder().decode(data))
+  const file = (await JSZip.loadAsync(data)).file('GeneralSceneDescription.xml')
+  if (!file) throw new Error('No MVR scene was found in this file.')
+  const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '', parseTagValue: false })
+  const scene = parser.parse(await file.async('string')).GeneralSceneDescription?.Scene
+  if (!scene) throw new Error('The MVR scene is empty.')
+  const positionNames = new Map<string, string>(arr<{ uuid: string; name: string }>(scene.AUXData?.Position).map((p) => [normalizeUuid(p.uuid), p.name]))
+  const rows: PatchRow[] = []
+  const parseMatrix = (value: unknown) => {
+    const nums = text(value).match(/[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi)?.map(Number)
+    if (nums?.length !== 12 || !nums.every(Number.isFinite)) return undefined
+    const [ux, uy, uz, vx, vy, vz, wx, wy, wz, x, y, z] = nums
+    return new Matrix4().set(ux, vx, wx, x / 1000, uy, vy, wy, y / 1000, uz, vz, wz, z / 1000, 0, 0, 0, 1)
+  }
+  const walk = (node: unknown, parent: Matrix4, inheritedMatrix = false) => {
+    if (Array.isArray(node)) { node.forEach((child) => walk(child, parent, inheritedMatrix)); return }
+    if (!node || typeof node !== 'object') return
+    const fields = node as Record<string, unknown>
+    const local = parseMatrix(fields.Matrix)
+    const combined = local ? parent.clone().multiply(local) : parent
+    for (const [name, value] of Object.entries(fields)) {
+      if (name === 'Matrix') continue
+      if (name !== 'Fixture') { walk(value, combined, inheritedMatrix || !!local); continue }
+      for (const f of arr(value as Record<string, unknown> | Record<string, unknown>[])) {
+        const fid = int(f.FixtureIDNumeric ?? f.FixtureID, 1)
+        if (fid === undefined) continue
+        const dmx = arr((f.Addresses as { Address?: unknown } | undefined)?.Address)
+          .find((entry) => typeof entry !== 'object' || !entry || int((entry as { break?: string }).break) === 0)
+        const absolute = int(text(dmx))
+        const fixtureMatrix = parseMatrix(f.Matrix)
+        const result = fixtureMatrix ? combined.clone().multiply(fixtureMatrix) : combined
+        const [x, y, z] = result.elements.slice(12, 15)
+        rows.push({ fid, uuid: normalizeUuid(f.uuid), mode: text(f.GDTFMode) || undefined,
+          position: positionNames.get(normalizeUuid(f.Position)),
+          address: absolute === undefined ? undefined : absolute ? (absolute - 1) % 512 + 1 : 0,
+          universe: absolute ? Math.floor((absolute - 1) / 512) + 1 : undefined,
+          pos: fixtureMatrix || local || inheritedMatrix ? { x, y, z } : undefined })
+      }
+    }
+  }
+  walk(scene.Layers, new Matrix4())
+  return rows
+}
+
+export function comparePatch(project: Project, rows: PatchRow[]) {
+  const fixtures = project.objects.filter((o): o is FixtureObj => o.kind === 'fixture')
+  const localUuids = new Map(fixtures.map((f) => [normalizeUuid(toUuid(f.id)), f]))
+  const byId = new Map<number, FixtureObj[]>()
+  for (const f of fixtures) byId.set(f.fid, [...(byId.get(f.fid) ?? []), f])
+  const matched = rows.map((r) => {
+    const fromId = byId.get(r.previousId ?? r.fid) ?? []
+    return { r, target: (r.uuid && localUuids.get(r.uuid)) || (fromId.length === 1 ? fromId[0] : undefined) }
+  })
+  const targetCounts = new Map<string, number>()
+  for (const { target } of matched) if (target) targetCounts.set(target.id, (targetCounts.get(target.id) ?? 0) + 1)
+  return matched.map(({ target, r }) => {
+    const changes: PatchChange[] = []
+    if (!target) return { row: r, changes, issue: 'No unique matching fixture in this project.' }
+    if ((targetCounts.get(target.id) ?? 0) > 1) return { row: r, target, changes, issue: 'Multiple imported records match this fixture.' }
+    if (r.fid !== target.fid) changes.push({ key: 'fid', current: String(target.fid), incoming: String(r.fid), change: { fid: r.fid },
+      problem: byId.has(r.fid) ? 'That fixture ID is already in use.' : undefined })
+    if (r.mode && r.mode !== target.mode) changes.push({ key: 'mode', current: target.mode, incoming: r.mode, change: { mode: r.mode },
+      problem: project.fixtureTypes[target.typeId]?.modes.some((mode) => mode.name === r.mode) ? undefined : 'Mode is unavailable for the local fixture type.' })
+    if (r.position !== undefined && r.position !== target.position) changes.push({
+      key: 'position', current: target.position || '—', incoming: r.position || '—', change: { position: r.position }
+    })
+    const address = r.address ?? target.address, universe = r.universe ?? target.universe
+    if (address !== target.address || universe !== target.universe) {
+      const footprint = project.fixtureTypes[target.typeId]?.modes.find((mode) => mode.name === target.mode)?.footprint ?? 1
+      changes.push({ key: 'patch', current: patchText(target.universe, target.address), incoming: patchText(universe, address),
+        change: { universe, address }, problem: address > 0 && address + footprint > 513 ? 'Patch would run past channel 512 in the current mode.' : undefined })
+    }
+    if (r.pos && Math.hypot(r.pos.x - target.pos.x, r.pos.y - target.pos.y, r.pos.z - target.pos.z) > 0.0005) changes.push({
+      key: 'pos', current: vectorText(target.pos), incoming: vectorText(r.pos), change: { pos: r.pos }
+    })
+    return { row: r, target, changes, issue: '' }
+  })
+}

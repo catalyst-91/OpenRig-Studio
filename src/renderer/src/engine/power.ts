@@ -175,11 +175,13 @@ export function planPower(p: Project): PowerPlan {
 
   let rest = blocks
   if (s.houseOn && house.length) {
-    // house circuits first: largest blocks into the circuit with most room that still fits
+    // Fill the least loaded eligible phase first, then use the smallest fitting circuit on it.
+    const usedPhase: Record<Phase, number> = { L1: 0, L2: 0, L3: 0 }
     const left: typeof blocks = []
     for (const b of [...blocks].sort((x, y) => y.amps - x.amps)) {
-      const fit = house.filter((h) => h.used + b.amps <= h.amps * s.derate + 1e-9).sort((x, y) => x.amps * s.derate - x.used - (y.amps * s.derate - y.used))[0]
+      const fit = house.filter((h) => h.used + b.amps <= h.amps * s.derate + 1e-9).sort((x, y) => usedPhase[x.phase] - usedPhase[y.phase] || x.amps * s.derate - x.used - (y.amps * s.derate - y.used))[0]
       if (fit) {
+        usedPhase[fit.phase] += b.amps
         fit.used += b.amps
         fit.loads.push(...b.loads)
       } else left.push(b)
@@ -191,9 +193,11 @@ export function planPower(p: Project): PowerPlan {
     const overflow = DISTRO_PROFILES.find((entry) => entry.id === s.overflowDistro?.profileId && entry.amps > s.distroA)
     const after = Math.max(1, s.overflowDistro?.after ?? 1)
     let baseCount = 0, overflowCount = 0
+    const overall: Record<Phase, number> = { L1: 0, L2: 0, L3: 0 }
+    for (const circuit of house) overall[circuit.phase] += circuit.used
     const pick = (distro: Distro, loadA: number) => (['L1', 'L2', 'L3'] as const)
       .filter((phase) => distro.circuits.length < distro.ways && distro.phaseA[phase] + loadA <= distro.capA + 1e-9)
-      .sort((a, b) => distro.phaseA[a] - distro.phaseA[b])[0]
+      .sort((a, b) => distro.phaseA[a] - distro.phaseA[b] || overall[a] - overall[b])[0]
     for (const block of [...rest].sort((x, y) => y.amps - x.amps)) {
       if (block.amps > capCircuit + 1e-9) {
         unassigned.push(...block.loads)
@@ -215,11 +219,13 @@ export function planPower(p: Project): PowerPlan {
       }
       const phase = pick(distro, block.amps)!
       distro.phaseA[phase] += block.amps
+      overall[phase] += block.amps
       distro.circuits.push({ id: '', name: '', phase, breakerA: s.circuitA, amps: block.amps, watts: block.watts, loads: block.loads })
     }
+    const order = new Map(rest.map((block, index) => [block.loads[0], index]))
     // number circuits in position order (keeps a truss's circuits together on the paperwork)
     for (const dd of distros) {
-      dd.circuits.sort((x, y) => rest.findIndex((b) => b.loads[0] === x.loads[0]) - rest.findIndex((b) => b.loads[0] === y.loads[0]))
+      dd.circuits.sort((x, y) => (order.get(x.loads[0]) ?? 0) - (order.get(y.loads[0]) ?? 0))
       dd.circuits.forEach((c, i) => {
         c.id = `${dd.name}/${i + 1}`
         c.name = `${dd.name} · ${i + 1} (${c.phase}) ${c.loads[0]?.group ?? ''}`

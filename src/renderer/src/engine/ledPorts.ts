@@ -8,7 +8,7 @@ export interface LedOutput {
   processor: number
 }
 
-export function planLedPorts(led: LedConfig, proc: LedProcessor, runs: LedRun[], name: string) {
+export function planLedPorts(led: LedConfig, proc: LedProcessor, runs: LedRun[], name: string, maxProcessors = Infinity) {
   const warnings: string[] = []
   const outputs: LedOutput[] = []
   const expected = runs.filter((run) => run.cells.length)
@@ -20,6 +20,7 @@ export function planLedPorts(led: LedConfig, proc: LedProcessor, runs: LedRun[],
   const extenders = led.extenders ?? []
   if (extenders.length) {
     let groupCount = 0
+    let extraExtenders = 0
     const trunks = proc.extenderTrunks ?? 0
     for (const [index, group] of extenders.entries()) {
       const model = LED_EXTENDERS.find((item) => item.id === group.modelId)
@@ -32,11 +33,13 @@ export function planLedPorts(led: LedConfig, proc: LedProcessor, runs: LedRun[],
       for (let unit = 1; unit <= quantity; unit++) {
         const processor = Math.floor(groupCount / trunks) + 1
         const trunk = groupCount % trunks + 1
-        addPorts(`${group.id}:${unit}`, `${model.name} ${index + 1}.${unit} · Proc ${processor}/link ${trunk}`, count, processor)
+        if (processor <= maxProcessors) addPorts(`${group.id}:${unit}`, `${model.name} ${index + 1}.${unit} · Proc ${processor}/link ${trunk}`, count, processor)
+        else extraExtenders++
         groupCount++
       }
     }
-    processors = Math.max(1, Math.ceil(groupCount / Math.max(1, trunks)))
+    processors = Math.min(maxProcessors, Math.max(1, Math.ceil(groupCount / Math.max(1, trunks))))
+    if (extraExtenders) warnings.push(`${name}: ${extraExtenders} extender(s) exceed the installed processor uplinks.`)
     if (required > outputs.length) warnings.push(`${name}: ${required} data outputs required, ${outputs.length} available through the selected extenders.`)
   } else {
     const physical = proc.extenderRequired ? 0 : proc.ports
@@ -50,6 +53,7 @@ export function planLedPorts(led: LedConfig, proc: LedProcessor, runs: LedRun[],
           }
         }
       }
+      processors = Math.min(processors, maxProcessors)
       for (let i = 1; i <= processors; i++) addPorts(`proc-${i}`, `Processor ${i}`, physical, i)
     }
   }

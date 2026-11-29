@@ -1,4 +1,7 @@
-import { DEFAULT_PROJECTION, projectionPlan, projectionSurface, type ProjectionConfig } from '../engine/projection'
+import { defaultScreenMount, EASYFLY_SOURCE, SCREEN_ATTACHMENTS, type ScreenAttachment, type ScreenKind } from '../engine/projectionMount'
+import { useState } from 'react'
+import { calibrationPackage } from '../export/calibration'
+import { DEFAULT_PROJECTION, projectionPlan, projectionSurface, type ProjectionConfig, type ProjectionPlan, type ProjectorAlignment } from '../engine/projection'
 import { PROJECTORS } from '../library/db/projectors'
 import { makeBox, useStore } from '../lib/store'
 import type { BoxObj } from '../lib/types'
@@ -7,6 +10,7 @@ import { Field, MM, Num, Txt } from './ui'
 
 export function ProjectionSide() {
   const { project, selection, addObjects, select, updateObj } = useStore()
+  const [screenKind, setScreenKind] = useState<ScreenKind>('frame')
   const screens = project.objects.filter((o): o is BoxObj => o.kind === 'box' && !!o.projection)
   const active = screens.find((o) => selection.includes(o.id))
   const target = project.objects.find((o): o is BoxObj =>
@@ -31,10 +35,13 @@ export function ProjectionSide() {
       x: stage?.pos.x ?? 0, y: stage ? stage.pos.y + stage.size.y / 2 - 0.3 : 3,
       z: 2.5 + (stage ? stage.pos.z + stage.size.z / 2 : 0)
     }, { x: 6, y: 0.06, z: 3.75 }, 'screen')
-    screen.projection = structuredClone(DEFAULT_PROJECTION)
+    screen.projection = { ...structuredClone(DEFAULT_PROJECTION), screenMount: defaultScreenMount(screenKind) }
     addObjects([screen])
   }
   return <>
+    <Field label="Screen type"><select value={screenKind} onChange={(e) => setScreenKind(e.target.value as ScreenKind)}>
+      <option value="frame">Fixed frame</option><option value="motorised">Motorised roll-down</option>
+    </select></Field>
     <div className="btns">
       <button className="btn primary" onClick={() => add('wall')}>Add projection screen</button>
       <button className="btn" onClick={() => add('table')}>Add overhead table</button>
@@ -60,13 +67,39 @@ export function ProjectionFields({ screen }: { screen: BoxObj }) {
   const surface = projectionSurface(screen.size, cfg)
   const plan = projectionPlan(surface.width, surface.height, cfg)
   const model = PROJECTORS.find((p) => p.id === cfg.model)
-  const patch = (changes: Partial<ProjectionConfig>) => updateObj(screen.id, { projection: { ...cfg, ...changes } })
+  const patch = (changes: Partial<ProjectionConfig>) => {
+    const projection = { ...cfg, ...changes }
+    if (cfg.alignment && (projection.columns !== cfg.columns || projection.rows !== cfg.rows)) {
+      const remapped: Record<number, ProjectorAlignment> = {}
+      for (const [key, value] of Object.entries(cfg.alignment)) {
+        const row = Math.floor(Number(key) / cfg.columns)
+        const column = Number(key) % cfg.columns
+        if (row < projection.rows && column < projection.columns) remapped[row * projection.columns + column] = value
+      }
+      projection.alignment = Object.keys(remapped).length ? remapped : undefined
+    }
+    updateObj(screen.id, { projection })
+  }
   const chooseVideo = async () => {
     const files = await window.api.openFiles([{ name: 'Video', extensions: ['mp4', 'mov', 'webm', 'm4v'] }])
     if (files[0]) updateObj(screen.id, { media: { kind: 'video', path: files[0].path, label: files[0].name, brightness: 1 } })
   }
   return <div className="section">
     <h4>Projection setup</h4>
+    {screen.role === 'screen' && !cfg.surface && (() => {
+      const mount = cfg.screenMount ?? defaultScreenMount('frame')
+      const available: ScreenAttachment[] = mount.kind === 'frame' ? ['legs', 'easyfly32', 'easyfly64', 'ratedEyes', 'wallBrackets'] : ['casingBrackets', 'wallBrackets']
+      return <>
+        <Field label="Screen type"><select value={mount.kind} onChange={(e) => patch({ screenMount: defaultScreenMount(e.target.value as ScreenKind) })}>
+          <option value="frame">Fixed frame</option><option value="motorised">Motorised roll-down</option>
+        </select></Field>
+        <Field label="Attachment"><select value={mount.attachment} onChange={(e) => patch({ screenMount: { ...mount, attachment: e.target.value as ScreenAttachment } })}>
+          {available.map((id) => <option key={id} value={id}>{SCREEN_ATTACHMENTS[id].label}</option>)}
+        </select></Field>
+        <Field label="Attachment count"><Num value={mount.count} min={1} max={20} onChange={(count) => patch({ screenMount: { ...mount, count: Math.round(count) } })} /></Field>
+        {mount.attachment.startsWith('easyfly') && <a href={EASYFLY_SOURCE} target="_blank" rel="noreferrer">AV Stumpfl frame compatibility</a>}
+      </>
+    })()}
     <Field label="Target surface">
       <select value={cfg.surface ?? 'screen'} onChange={(e) => {
         const value = e.target.value
@@ -116,8 +149,58 @@ export function ProjectionFields({ screen }: { screen: BoxObj }) {
     <Field label="Rows"><Num value={cfg.rows} min={1} max={12} onChange={(rows) => patch({ rows: Math.round(rows) })} /></Field>
     <Field label="Horizontal overlap"><Num value={cfg.overlapX} unit="%" min={0} max={49} disabled={cfg.columns < 2} onChange={(overlapX) => patch({ overlapX })} /></Field>
     <Field label="Vertical overlap"><Num value={cfg.overlapY} unit="%" min={0} max={49} disabled={cfg.rows < 2} onChange={(overlapY) => patch({ overlapY })} /></Field>
+    {plan && <CalibrationFields key={screen.id} screen={screen} config={cfg} plan={plan} patch={patch} />}
     <button className="btn small" onClick={() => updateObj(screen.id, { projection: undefined })}>Remove projection setup</button>
   </div>
+}
+
+function CalibrationFields({ screen, config, plan, patch }: {
+  screen: BoxObj; config: ProjectionConfig; plan: ProjectionPlan; patch: (changes: Partial<ProjectionConfig>) => void
+}) {
+  const [projector, setProjector] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const index = Math.min(projector, plan.tiles.length - 1)
+  const alignment = config.alignment?.[index]
+  const change = (field: keyof ProjectorAlignment, value: number) =>
+    patch({ alignment: { ...config.alignment, [index]: { ...alignment, [field]: value } } })
+  const savePatterns = async () => {
+    setBusy(true)
+    setMessage('')
+    try {
+      const bytes = await calibrationPackage(config, plan, screen.name)
+      const path = await window.api.saveFile(screen.name + '-calibration.zip', [{ name: 'Calibration package', extensions: ['zip'] }], bytes)
+      if (path) setMessage('Numbered test patterns and alignment settings saved.')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <details className="section">
+    <summary>Calibration & masks</summary>
+    <label className="chk"><input type="checkbox" checked={!!config.calibration}
+      onChange={(e) => patch({ calibration: e.target.checked })} /> Show numbered test patterns</label>
+    <Field label="Projector">
+      <select value={index} onChange={(e) => setProjector(Number(e.target.value))}>
+        {plan.tiles.map((_, i) => <option key={i} value={i}>P{i + 1} · row {Math.floor(i / plan.columns) + 1}, column {i % plan.columns + 1}</option>)}
+      </select>
+    </Field>
+    <Field label="Image offset X"><MM value={alignment?.x ?? 0} onChange={(v) => change('x', v)} /></Field>
+    <Field label="Image offset Y"><MM value={alignment?.v ?? 0} onChange={(v) => change('v', v)} /></Field>
+    {(['left', 'right', 'top', 'bottom'] as const).map((edge) =>
+      <Field key={edge} label={'Mask ' + edge}><Num value={alignment?.[edge] ?? 0} unit="%" min={0} max={49} onChange={(v) => change(edge, v)} /></Field>)}
+    <div className="btns">
+      <button className="btn small" disabled={!alignment} onClick={() => {
+        const next = { ...config.alignment }
+        delete next[index]
+        patch({ alignment: Object.keys(next).length ? next : undefined })
+      }}>Reset projector</button>
+      <button className="btn small" disabled={busy} onClick={() => void savePatterns()}>{busy ? 'Rendering…' : 'Export test patterns…'}</button>
+    </div>
+    <p className="hint">Masks and image offsets preview here. Apply the alignment sheet on the projector or media server.</p>
+    {message && <p role="status">{message}</p>}
+  </details>
 }
 
 function ProjectionResults({ screen }: { screen: BoxObj }) {

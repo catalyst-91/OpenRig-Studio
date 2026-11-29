@@ -1,3 +1,4 @@
+import { focusPositionsCsv, ma3FocusCommands } from '../export/focusPositions'
 import { useState } from 'react'
 import { useStore } from '../lib/store'
 import { CONSOLE_TARGETS, exportCSV, exportMA2, exportMVR, exportVWX, type ConsoleTarget } from '../export/console'
@@ -11,6 +12,9 @@ export function ExportSide() {
   const setStatus = useStore((s) => s.setStatus)
   const [target, setTarget] = useState<ConsoleTarget>('ma3')
   const [ma2No, setMa2No] = useState<Record<string, number>>({})
+  const [includeFocus, setIncludeFocus] = useState(true)
+  const [positionStart, setPositionStart] = useState(901)
+  const focusCount = p.objects.filter((o) => o.kind === 'focus').length
   const [notes, setNotes] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -33,7 +37,7 @@ export function ExportSide() {
   const run = withExport(async () => {
     setNotes([])
     if (t.ext === 'mvr') {
-      const r = await exportMVR(p, user, target)
+      const r = await exportMVR(p, user, target, includeFocus)
       setNotes(r.notes)
       const out = await window.api.saveFile(`${safe}.mvr`, [{ name: 'My Virtual Rig', extensions: ['mvr'] }], r.data)
       if (out) setStatus(`Exported ${out}`)
@@ -52,6 +56,7 @@ export function ExportSide() {
     <>
       <div className="section">
         <h4>Lighting consoles & visualisers</h4>
+        <button className="btn" onClick={() => useStore.getState().set({ showConsoleCompare: true })}>Compare console patch…</button>
         <div className="list">
           {CONSOLE_TARGETS.map((c) => (
             <div key={c.id} className={`li${target === c.id ? ' on' : ''}`} onClick={() => setTarget(c.id)}>
@@ -74,6 +79,24 @@ export function ExportSide() {
         <div className="btns"><button className="btn primary" disabled={busy} onClick={run}>{busy ? 'Exporting…' : `Export for ${t.label}…`}</button></div>
         {notes.length > 0 && <div className="warnlist">{notes.map((n, i) => <div key={i} className="w info">{n}</div>)}</div>}
       </div>
+      {focusCount > 0 && <div className="section">
+        <h4>Focus positions</h4>
+        {t.ext === 'mvr' && <label className="chk"><input type="checkbox" checked={includeFocus} onChange={(e) => setIncludeFocus(e.target.checked)} /> Include MVR focus points and fixture aiming links</label>}
+        <button className="btn" disabled={busy} onClick={withExport(async () => {
+          const out = await window.api.saveFile(safe + '-focus-positions.csv', [{ name: 'Focus positions', extensions: ['csv'] }], focusPositionsCsv(p))
+          if (out) setStatus(`Exported ${out}`)
+        })}>Focus positions CSV…</button>
+        {target === 'ma3' && <>
+          <Field label="First preset slot"><Num value={positionStart} min={1} onChange={(v) => setPositionStart(Math.round(v))} /></Field>
+          <button className="btn" disabled={busy} onClick={withExport(async () => {
+            const commands = ma3FocusCommands(p, positionStart)
+            if (!commands.count) throw new Error('Assign uniquely numbered fixtures to a focus point first.')
+            const out = await window.api.saveFile(safe + '-MA3-position-commands.txt', [{ name: 'grandMA3 position commands', extensions: ['txt'] }], commands.text)
+            if (out) setStatus(`Exported ${out}`)
+          })}>grandMA3 Position commands…</button>
+          <p className="hint">Review the commands before entering them on a copy of the show. XYZ mode and empty Position preset slots are required.</p>
+        </>}
+      </div>}
       {error && <p className="bad" role="alert">{error}</p>}
       <div className="section">
         <h4>CAD & audio prediction</h4>

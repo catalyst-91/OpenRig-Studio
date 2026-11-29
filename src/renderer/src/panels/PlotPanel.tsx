@@ -1,3 +1,6 @@
+import { PaperworkImport } from './PaperworkImport'
+import { attachmentPages } from '../lib/paperwork'
+import { PreflightSummary } from './ShowTools'
 import { useEffect, useMemo, useState } from 'react'
 import { useStore, uid, defaultTitleBlock } from '../lib/store'
 import type { TitleBlock, TitleCell, TitleField } from '../lib/types'
@@ -16,7 +19,9 @@ export function PlotSide() {
     <>
       <div className="btns">
         <button className="btn primary" onClick={() => set({ showExport: true })}>Export PDF set…</button>
+        <button className="btn" onClick={() => set({ showTools: 'preflight' })}>Show paperwork tools…</button>
       </div>
+      <PaperworkImport />
       <TitleBlockEditor />
     </>
   )
@@ -189,12 +194,16 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
   const p = useStore((s) => s.project)
   const user = useStore((s) => s.library.userSpeakers)
   const [pages, setPages] = useState<Set<PageId>>(() => new Set<PageId>(['lighting', 'rigging', 'front', '3d-iso', 'schedule', 'hoists', 'truss', 'weights', ...(hasLedData(p) ? (['led-build', 'led-data', 'led-power'] as PageId[]) : [])]))
+  const attached = attachmentPages(p.paperwork)
+  const [chosenAttachments, setChosenAttachments] = useState(() => new Set(attached.map((item) => item.id)))
+  const included = attached.filter((item) => chosenAttachments.has(item.id))
+  const count = pages.size + included.length
   const [busy, setBusy] = useState(false)
   const [size, setSize] = useState<'A3' | 'A4'>('A3')
   const toggle = (id: PageId) => setPages((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const groups = ['Drawings', '3D views', 'Paperwork'] as const
   const led = hasLedData(p)
-  const available = (page: (typeof PAGES)[number]) => page.needs === 'led' ? led : page.needs === 'projection' ? projectionScreens(p).length > 0 : true
+  const available = (page: (typeof PAGES)[number]) => page.needs === 'led' ? led : page.needs === 'projection' ? projectionScreens(p).length > 0 : page.needs === 'speaker' ? p.objects.some((o) => o.kind === 'speaker') : true
   const [error, setError] = useState('')
   const run = async () => {
     setBusy(true)
@@ -215,7 +224,7 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
         }
         st.set({ camView: prevView })
       }
-      const html = buildPdfHtml(p, analysis, order, images, user).replace('size: A3 landscape', `size: ${size} landscape`).replace('height: 277mm', size === 'A4' ? 'height: 190mm' : 'height: 277mm')
+      const html = buildPdfHtml(p, analysis, order, images, user, included).replace('size: A3 landscape', `size: ${size} landscape`).replace('height: 277mm', size === 'A4' ? 'height: 190mm' : 'height: 277mm')
       const out = await window.api.savePdf(`${p.name || 'Show'} – drawings.pdf`, html, true, size)
       if (out) st.set({ showExport: false, status: `Saved PDF: ${out}` })
     } catch (cause) {
@@ -231,17 +240,18 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
       onClose={() => set({ showExport: false })}
       footer={
         <>
-          <span className="hint" style={{ margin: 0 }}>{pages.size} page{pages.size === 1 ? '' : 's'}. Each page gets the title block with its name and sheet number.</span>
+          <span className="hint" style={{ margin: 0 }}>{count} page{count === 1 ? '' : 's'}. Each page gets the title block with its name and sheet number.</span>
           <div className="row" style={{ flex: 'none' }}>
             <select value={size} onChange={(e) => setSize(e.target.value as 'A3' | 'A4')} style={{ width: 150 }}><option value="A3">A3 landscape</option><option value="A4">A4 landscape</option></select>
             <button className="btn" onClick={() => set({ showExport: false })}>Cancel</button>
-            <button className="btn primary" disabled={busy || !pages.size} onClick={run}>{busy ? 'Building…' : 'Export PDF'}</button>
+            <button className="btn primary" disabled={busy || !count} onClick={run}>{busy ? 'Building…' : 'Export PDF'}</button>
           </div>
         </>
       }
     >
       {error && <p className="bad" role="alert">{error}</p>}
       <div className="cols3">
+        <PreflightSummary compact />
         {groups.map((g) => (
           <div key={g}>
             <div className="row" style={{ marginBottom: 4 }}>
@@ -255,6 +265,18 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
           </div>
         ))}
       </div>
+      {!!attached.length && <div className="section">
+        <h4>Imported paperwork</h4>
+        <button className="btn small" onClick={() => setChosenAttachments(included.length === attached.length ? new Set() : new Set(attached.map((item) => item.id)))}>All / none</button>
+        {attached.map((item) => <label key={item.id} className="chk">
+          <input type="checkbox" checked={chosenAttachments.has(item.id)} onChange={() => setChosenAttachments((ids) => {
+            const next = new Set(ids)
+            if (next.has(item.id)) next.delete(item.id)
+            else next.add(item.id)
+            return next
+          })} /> {item.name}{item.total > 1 ? ' · page ' + item.page : ''}
+        </label>)}
+      </div>}
     </Modal>
   )
 }

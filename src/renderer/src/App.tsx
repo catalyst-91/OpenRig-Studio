@@ -1,3 +1,8 @@
+import { checkAdvice } from './engine/checkAdvice'
+import { VenueTemplates } from './panels/VenueTemplates'
+import { ConsoleCompare } from './panels/ConsoleCompare'
+import { PaneResize, usePaneWidths } from './panels/PaneResize'
+import { ShowTools } from './panels/ShowTools'
 import type React from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useStore, WORKFLOW, newProject } from './lib/store'
@@ -37,14 +42,26 @@ const STEP_ICON: Record<string, () => React.ReactElement> = {
 const I = { size: 14, strokeWidth: 1.7 }
 
 // help page section for each step (docs/help/index.html ids)
-const HELP_SECTION: Record<string, string> = { venue: 'venue', rigging: 'rigging', truss: 'truss', lighting: 'lighting', audio: 'audio', structural: 'structural', patch: 'patch', visualise: 'visualise', plot: 'plot', export: 'export' }
+const HELP_SECTION: Record<string, string> = { venue: 'venue', rigging: 'rigging', truss: 'truss', lighting: 'lighting', audio: 'audio', led: 'led', projection: 'projection', structural: 'structural', patch: 'patch', visualise: 'visualise', plot: 'plot', export: 'export' }
 
 export function App() {
   const s = useStore()
+  const { widths, resize } = usePaneWidths()
   const project = s.project
   const userSpeakers = s.library.userSpeakers
   const analysis = useMemo(() => analyse(project, userSpeakers), [project, userSpeakers])
   const patch = useMemo(() => checkPatch(project), [project])
+  const [checkFilter, setCheckFilter] = useState<'both' | 'error' | 'warn'>('both')
+  const [showChecks, setShowChecks] = useState(false)
+  const listedChecks = useMemo(() => [...analysis.warnings, ...patch.issues].filter((item) =>
+    checkFilter === 'both' ? item.level !== 'info' : item.level === checkFilter), [analysis.warnings, patch.issues, checkFilter])
+  const checkMarks = useMemo(() => {
+    const marks: Record<string, 'error' | 'warn'> = {}
+    if (showChecks) for (const item of listedChecks) {
+      if (item.id && item.level !== 'info' && (item.level === 'error' || !marks[item.id])) marks[item.id] = item.level
+    }
+    return marks
+  }, [listedChecks, showChecks])
   const [update, setUpdate] = useState<{ state: string; version?: string; percent?: number } | null>(null)
   const [recovery, setRecovery] = useState<{ file: string; name: string; time: number } | null>(null)
 
@@ -176,7 +193,8 @@ export function App() {
       else if (mod && e.key.toLowerCase() === 'a') (e.preventDefault(), st.select(st.project.objects.map((o) => o.id)))
       else if (e.key === 'Delete' || e.key === 'Backspace') st.removeSelected()
       else if (e.key === 'Escape') {
-        if (st.measure) { st.set({ measure: false }); useMeasure.setState({ pts: [] }) }
+        if (st.drawingCable) st.set({ drawingCable: false, showTools: 'cables' })
+        else if (st.measure) { st.set({ measure: false }); useMeasure.setState({ pts: [] }) }
         else if (st.joinPrompt) st.set({ joinPrompt: null })
         else st.set({ placing: undefined, selection: [] })
       }
@@ -221,7 +239,7 @@ export function App() {
   return (
     <div className="app">
       <div className="topbar">
-        <span className="brand">OpenRig Studio<small>{project.name}{s.dirty ? ' •' : ''}</small></span>
+        <span className="brand">{project.name}{s.dirty ? ' •' : ''}</span>
         <button className="tbtn" onClick={newProj} title="Start a new project"><FilePlus2 {...I} /><span className="tl">New</span></button>
         <button className="tbtn" onClick={open} title="Open project (Cmd/Ctrl+O)"><FolderOpen {...I} /><span className="tl">Open</span></button>
         <button className="tbtn" onClick={() => save(false)} title="Save (Cmd/Ctrl+S)"><Save {...I} /><span className="tl">Save</span></button>
@@ -258,7 +276,7 @@ export function App() {
                 className={`step${on ? ' on' : ''}${done ? ' done' : ''}`}
                 style={{ ['--c' as string]: c }}
                 title={`Step ${i + 1}: ${w.label}${done ? ' (done)' : ''}`}
-                onClick={() => s.set({ step: w.id, placing: undefined })}
+                onClick={() => s.set({ step: w.id, placing: undefined, drawingCable: false })}
               >
                 <span className="chip">{STEP_ICON[w.id]()}{done && !on && <span className="tick" />}</span>
                 <span className="lbl"><small>{i + 1}</small>{w.label}</span>
@@ -268,11 +286,12 @@ export function App() {
           )
         })}
         <div className="spacer" />
-        {stepIdx < WORKFLOW.length - 1 && <span className="next-btn"><button className="btn small primary" title={`Next step: ${WORKFLOW[stepIdx + 1].label}`} onClick={() => s.set({ step: WORKFLOW[stepIdx + 1].id })}><span className="tl">Next</span><ChevronRight size={13} /></button></span>}
+        {stepIdx < WORKFLOW.length - 1 && <span className="next-btn"><button className="btn small primary" title={`Next step: ${WORKFLOW[stepIdx + 1].label}`} onClick={() => s.set({ step: WORKFLOW[stepIdx + 1].id, drawingCable: false })}><span className="tl">Next</span><ChevronRight size={13} /></button></span>}
       </div>
 
-      <div className="main">
+      <div className="main" style={{ gridTemplateColumns: `minmax(0, ${widths.left}px) 6px minmax(160px, 1fr) 6px minmax(0, ${widths.right}px)` }}>
         <div className="left" data-step style={{ ['--step-c' as string]: CAT[s.step as Cat] }}><Boundary name="Step panel"><StepPanel analysis={analysis} /></Boundary></div>
+        <PaneResize side="left" value={widths.left} resize={(value) => resize('left', value)} />
         <div className="center">
           {center === '3d' && (
             <div className="viewbar">
@@ -288,6 +307,9 @@ export function App() {
               <label><input type="checkbox" checked={s.heatmap} onChange={(e) => s.set({ heatmap: e.target.checked })} /> Heat map</label>
               {(s.renderMode === 'render' || s.renderMode === 'real') && <label title="Atmosphere">Haze <input type="range" min={0} max={1} step={0.05} value={s.haze} onChange={(e) => s.set({ haze: Number(e.target.value) })} style={{ width: 70 }} /></label>}
               {s.renderMode === 'real' && <label title="House / work light level">House <input type="range" min={0} max={1} step={0.05} value={s.houseLights} onChange={(e) => s.set({ houseLights: Number(e.target.value) })} style={{ width: 70 }} /></label>}
+              <label><input type="checkbox" checked={s.directDrag} onChange={(e) => s.set({ directDrag: e.target.checked })} /> Drag objects</label>
+              <label><input type="checkbox" checked={s.showCables} onChange={(e) => s.set({ showCables: e.target.checked })} /> Cables</label>
+              {s.drawingCable && <button className="btn small primary" onClick={() => s.set({ drawingCable: false, showTools: 'cables' })}>Finish route</button>}
               <label><input type="checkbox" checked={s.autoHang} onChange={(e) => s.set({ autoHang: e.target.checked })} /> Auto-hang</label>
               <button className={`btn small${s.measure ? ' primary' : ''}`} title="Measure distance (M)" onClick={() => { const on = !s.measure; s.set({ measure: on, placing: undefined }); if (!on) useMeasure.setState({ pts: [] }) }}><Ruler {...I} /><span className="tl">Measure</span></button>
               <button className="btn small" title="Frame selection, or everything (F)" onClick={s.frameSelection}><Scan {...I} /><span className="tl">Frame</span></button>
@@ -299,23 +321,40 @@ export function App() {
           )}
           <div className="view-area">
             {/* the 3D view stays mounted (paused and hidden) on other steps: unmounting the canvas tore down its label portals mid-render */}
-            <div className={center === '3d' ? 'vp-host' : 'vp-host vp-hidden'}><Boundary name="3D view"><Viewport3D analysis={analysis} paused={center !== '3d'} /></Boundary></div>
+            <div className={center === '3d' ? 'vp-host' : 'vp-host vp-hidden'}><Boundary name="3D view"><Viewport3D analysis={analysis} checkMarks={checkMarks} paused={center !== '3d'} /></Boundary></div>
             {center === 'plot' && <Boundary name="Plot"><PlotCenter analysis={analysis} /></Boundary>}
             {center === 'patch' && (s.patchView === 'power' ? <PowerTable /> : <PatchTable />)}
+            {s.drawingCable && center === '3d' && <div className="placing-hint">Click equipment or the floor to add cable waypoints. Press Esc to finish.</div>}
             {s.placing && center === '3d' && <div className="placing-hint">Placing: click in the view · Shift-click to place several · Esc to stop</div>}
             {s.measure && center === '3d' && <div className="placing-hint">Measuring: click two points on objects or the floor · Esc to finish</div>}
             {center === '3d' && <JoinPrompt />}
             {center === '3d' && <Welcome open={open} importMvr={importMvrFile} />}
           </div>
         </div>
+        <PaneResize side="right" value={widths.right} resize={(value) => resize('right', value)} />
         <div className="right">
           <div className="ph">Inspector</div>
           <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}><Boundary name="Inspector"><Inspector analysis={analysis} /></Boundary></div>
           <div className="ph">Checks <span className={errs ? 'bad' : warns ? 'warn' : 'ok'}>{errs ? `${errs} errors` : warns ? `${warns} warnings` : 'OK'}</span></div>
-          <div className="pb warnlist" style={{ flex: 'none', maxHeight: 200 }}>
-            {[...analysis.warnings, ...patch.issues].length === 0 && <p className="hint" style={{ margin: 0 }}>No issues.</p>}
-            {[...analysis.warnings, ...patch.issues].slice(0, 60).map((w, i) => (
-              <div key={i} className={`w ${w.level}`} onClick={() => w.id && s.select([w.id])}>{w.text}</div>
+          <div className="pb warnlist" style={{ flex: 'none', maxHeight: 225 }}>
+            <div className="row" style={{ marginBottom: 6 }}>
+              <select aria-label="Checks to show" value={checkFilter} onChange={(e) => setCheckFilter(e.target.value as typeof checkFilter)}>
+                <option value="both">Errors and warnings</option><option value="error">Errors only</option><option value="warn">Warnings only</option>
+              </select>
+              <label><input type="checkbox" checked={showChecks} onChange={(e) => {
+                setShowChecks(e.target.checked)
+                if (e.target.checked && center !== '3d') s.set({ step: 'structural' })
+              }} /> On drawing</label>
+            </div>
+            {!listedChecks.length && <p className="hint" style={{ margin: 0 }}>No matching checks.</p>}
+            {listedChecks.map((w, i) => (
+              <div key={i} className={`w ${w.level}`} onClick={() => {
+                if (!w.id) return
+                if (center !== '3d') s.set({ step: 'structural' })
+                s.select([w.id])
+                setShowChecks(true)
+                s.frameSelection()
+              }}>{w.text}{checkAdvice(w.text) && <small className="check-advice">{checkAdvice(w.text)}</small>}</div>
             ))}
           </div>
         </div>
@@ -331,6 +370,7 @@ export function App() {
           </span>
         )}
         {s.autosave.enabled && s.autosave.last && <span>Autosaved {new Date(s.autosave.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>}
+        {project.activeVariant && <span>Variant {project.variants?.find((v) => v.id === project.activeVariant)?.name}</span>}
         <span>{project.objects.length} objects</span>
         <span>Flown {analysis.totals.flownKg.toFixed(0)} kg</span>
         <span className={errs ? 's-bad' : warns ? 's-warn' : 's-ok'}>{errs ? `${errs} errors` : warns ? `${warns} warnings` : 'Checks OK'}</span>
@@ -361,6 +401,9 @@ export function App() {
       {s.showAssistant && <AssistantModal />}
       {s.showRigCalc && <RigCalcModal />}
       {s.showSettings && <SettingsModal />}
+      {s.showVenueTemplates && <VenueTemplates />}
+      {s.showConsoleCompare && <ConsoleCompare />}
+      {s.showTools && <ShowTools />}
       {s.showExport && <PdfExportModal analysis={analysis} />}
       {s.showUnderlay && <UnderlayImportModal />}
       {s.ledSetup && <LedSetupModal />}

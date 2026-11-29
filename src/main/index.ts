@@ -2,7 +2,7 @@ import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, safeStorage, sess
 import { autoUpdater } from 'electron-updater'
 import { DmxEngine } from './dmx'
 import { join, basename, extname } from 'node:path'
-import { promises as fs, existsSync } from 'node:fs'
+import { promises as fs, constants, existsSync } from 'node:fs'
 import os from 'node:os'
 import { createHash } from 'node:crypto'
 
@@ -109,9 +109,7 @@ ipcMain.handle('file:save', async (_e, opts: { defaultName: string; filters: Ele
   return r.filePath
 })
 
-ipcMain.handle('file:pdf', async (_e, opts: { defaultName: string; html: string; landscape?: boolean; pageSize?: string }) => {
-  const r = await dialog.showSaveDialog(win!, { defaultPath: opts.defaultName, filters: [{ name: 'PDF', extensions: ['pdf'] }] })
-  if (r.canceled || !r.filePath) return null
+async function renderPdf(opts: { html: string; landscape?: boolean; pageSize?: string }) {
   const tempDir = await fs.mkdtemp(join(app.getPath('temp'), 'openrig-pdf-'))
   const htmlPath = join(tempDir, 'drawings.html')
   let printWindow: BrowserWindow | undefined
@@ -128,12 +126,31 @@ ipcMain.handle('file:pdf', async (_e, opts: { defaultName: string; html: string;
       printBackground: true,
       preferCSSPageSize: true
     })
-    await fs.writeFile(r.filePath, pdf)
-    return r.filePath
+    return pdf
   } finally {
     printWindow?.destroy()
     await fs.rm(tempDir, { recursive: true, force: true }).catch(console.warn)
   }
+}
+
+ipcMain.handle('file:pdf', async (_e, opts: { defaultName: string; html: string; landscape?: boolean; pageSize?: string }) => {
+  const r = await dialog.showSaveDialog(win!, { defaultPath: opts.defaultName, filters: [{ name: 'PDF', extensions: ['pdf'] }] })
+  if (r.canceled || !r.filePath) return null
+  await fs.writeFile(r.filePath, await renderPdf(opts))
+  return r.filePath
+})
+ipcMain.handle('file:pdf-bytes', async (_e, html: string) => new Uint8Array(await renderPdf({ html })))
+ipcMain.handle('file:missing', async (_e, paths: string[]) => {
+  const checks = await Promise.all(paths.map(async (path) => {
+    try {
+      if (!(await fs.stat(path)).isFile()) return path
+      await fs.access(path, constants.R_OK)
+      return null
+    } catch {
+      return path
+    }
+  }))
+  return checks.filter((path): path is string => path !== null)
 })
 
 // ---------- autosave (rolling backups in userData/autosave) ----------

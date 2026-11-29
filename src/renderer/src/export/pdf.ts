@@ -1,3 +1,5 @@
+import { splBandLabel } from '../engine/splBands'
+import type { PaperworkPage } from '../lib/paperwork'
 import type { Project, SpeakerType } from '../lib/types'
 import type { Analysis } from '../engine/analysis'
 import { plotSvg } from './plot'
@@ -8,14 +10,15 @@ import {
 } from './reports'
 
 export type PageId =
-  | 'lighting' | 'rigging' | 'audio' | 'front' | 'side'
+  | 'lighting' | 'rigging' | 'audio' | 'audio-spl' | 'front' | 'side'
   | '3d-current' | '3d-iso' | '3d-front' | '3d-top'
   | 'schedule' | 'hoists' | 'rigstack' | 'truss' | 'bridles' | 'speakers' | 'patch' | 'weights' | 'power' | 'led-build' | 'led-data' | 'led-power' | 'projection' | 'warnings'
 
-export const PAGES: { id: PageId; title: string; group: 'Drawings' | '3D views' | 'Paperwork'; needs?: 'led' | 'projection' }[] = [
+export const PAGES: { id: PageId; title: string; group: 'Drawings' | '3D views' | 'Paperwork'; needs?: 'led' | 'projection' | 'speaker' }[] = [
   { id: 'lighting', title: 'Lighting Plot', group: 'Drawings' },
   { id: 'rigging', title: 'Rigging Plot', group: 'Drawings' },
   { id: 'audio', title: 'Audio / PA Plan', group: 'Drawings' },
+  { id: 'audio-spl', title: 'Audience SPL Map', group: 'Drawings', needs: 'speaker' },
   { id: 'front', title: 'Front Elevation', group: 'Drawings' },
   { id: 'side', title: 'Side Elevation', group: 'Drawings' },
   { id: '3d-current', title: '3D View – Current Camera', group: '3D views' },
@@ -39,17 +42,19 @@ export const PAGES: { id: PageId; title: string; group: 'Drawings' | '3D views' 
 ]
 
 /** images: dataURLs for 3D pages, captured by the caller. */
-export function buildPdfHtml(p: Project, a: Analysis, pages: PageId[], images: Partial<Record<PageId, string>>, user: SpeakerType[]) {
+export function buildPdfHtml(p: Project, a: Analysis, pages: PageId[], images: Partial<Record<PageId, string>>, user: SpeakerType[], attachments: PaperworkPage[] = []) {
   const side = p.titleBlock.template === 'sidebar' || (p.titleBlock.template === 'custom' && p.titleBlock.custom.placement === 'right')
   const W = side ? 1280 : 1500, H = side ? 980 : 830
   const body = (id: PageId): string => {
     switch (id) {
+      case 'audio-spl':
+        return `<div class="drawing">${plotSvg(p, a, { kind: 'audio', width: W, height: H, labels: true, legend: true, spl: true }, user)}</div>`
       case 'lighting':
       case 'rigging':
       case 'audio':
       case 'front':
       case 'side':
-        return `<div class="drawing">${plotSvg(p, a, { kind: id, width: W, height: H, labels: true, legend: true }, user)}</div>`
+        return `<div class="drawing">${plotSvg(p, a, { kind: id, width: W, height: H, labels: true, legend: true, spl: false }, user)}</div>`
       case '3d-current':
       case '3d-iso':
       case '3d-front':
@@ -85,13 +90,23 @@ export function buildPdfHtml(p: Project, a: Analysis, pages: PageId[], images: P
         return warningsReport(a)
     }
   }
+  const total = pages.length + attachments.length
+  const escape = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   const html = pages
     .map((id, i) => {
       const meta = PAGES.find((x) => x.id === id)!
-      const tb = titleBlockHtml(p.titleBlock, meta.title, `${i + 1} of ${pages.length}`)
+      const title = id === 'audio-spl' ? meta.title + ' · ' + splBandLabel(p.settings.audio?.splFreq ?? 'broadband') : meta.title
+      const tb = titleBlockHtml(p.titleBlock, title, `${i + 1} of ${total}`)
       const isTable = meta.group === 'Paperwork'
       return `<section class="page${side ? ' side' : ''}"><div class="page-body">${isTable ? `<h1>${meta.title}</h1>` : ''}${body(id)}</div>${tb}</section>`
     })
     .join('')
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${p.name}</title><style>${PRINT_CSS}</style></head><body>${html}</body></html>`
+  const imported = attachments.map((item, index) => {
+    const block = titleBlockHtml(p.titleBlock, item.name, (pages.length + index + 1) + ' of ' + total)
+    const image = /^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(item.image) ? item.image : ''
+    const caption = '<div style="font-size:9pt">' + escape(item.name) +
+      (item.total > 1 ? ' · source page ' + item.page + ' of ' + item.total : '') + '</div>'
+    return `<section class="page${side ? ' side' : ''}"><div class="page-body">${caption}<div class="drawing"><img src="${image}" alt="Imported drawing"/></div></div>${block}</section>`
+  }).join('')
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${escape(p.name)}</title><style>${PRINT_CSS}</style></head><body>${html}${imported}</body></html>`
 }

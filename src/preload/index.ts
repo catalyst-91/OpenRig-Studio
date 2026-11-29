@@ -9,6 +9,8 @@ const api = {
     ipcRenderer.invoke('file:save', { defaultName, filters, data }),
   savePdf: (defaultName: string, html: string, landscape = true, pageSize = 'A3') =>
     ipcRenderer.invoke('file:pdf', { defaultName, html, landscape, pageSize }),
+  renderPdf: (html: string): Promise<Uint8Array> => ipcRenderer.invoke('file:pdf-bytes', html),
+  missingFiles: (paths: string[]): Promise<string[]> => ipcRenderer.invoke('file:missing', paths),
   readFile: (p: string) => ipcRenderer.invoke('fs:readFile', p),
   writeFile: (p: string, data: Uint8Array | string) => ipcRenderer.invoke('fs:writeFile', p, data),
   gdtfHasCreds: () => ipcRenderer.invoke('gdtf:hasCreds'),

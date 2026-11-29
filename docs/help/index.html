@@ -93,19 +93,21 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
   <a href="#window">The main window</a>
   <a href="#first">Your first rig in 5 minutes</a>
   <a href="#navigate">Moving around the 3D view</a>
-  <h4>The ten steps</h4>
+  <h4>The twelve steps</h4>
   <a href="#venue"><i class="dot" style="background:var(--venue)"></i>Venue &amp; Stage</a>
   <a href="#rigging"><i class="dot" style="background:var(--rig)"></i>Rig Points &amp; Hoists</a>
   <a href="#truss"><i class="dot" style="background:var(--truss)"></i>Truss</a>
   <a href="#lighting"><i class="dot" style="background:var(--light)"></i>Lighting</a>
   <a href="#audio"><i class="dot" style="background:var(--audio)"></i>Audio / PA</a>
+  <a href="#led">LED Walls</a>
+  <a href="#projection">Projection</a>
   <a href="#structural"><i class="dot" style="background:var(--struct)"></i>Structural Check</a>
   <a href="#patch"><i class="dot" style="background:var(--patch)"></i>Patch &amp; Power</a>
   <a href="#visualise"><i class="dot" style="background:var(--vis)"></i>Visualise &amp; DMX</a>
   <a href="#plot"><i class="dot" style="background:var(--plot)"></i>Plot &amp; Paperwork</a>
   <a href="#export"><i class="dot" style="background:var(--export)"></i>Console Export</a>
   <h4>Tools</h4>
-  <a href="#led">LED walls</a>
+  <a href="#crew">Crew, labels and handover</a>
   <a href="#calc">Rigging Calculator</a>
   <a href="#views">Render modes</a>
   <a href="#keys">Keyboard shortcuts</a>
@@ -156,7 +158,7 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
   <li><i class="n">2</i><div><b>Layout Assistant &amp; Rigging Calculator</b><span>Build a rig from a few questions, or work out bridles, slings and spans.</span></div></li>
   <li><i class="n">3</i><div><b>Search</b><span><kbd>⌘/Ctrl K</kbd> finds any command, step, fixture number or object.</span></div></li>
   <li><i class="n">4</i><div><b>Render mode</b><span>Plan (2D), Shaded, Render (beams, haze) and Realistic (materials, shadows).</span></div></li>
-  <li><i class="n">5</i><div><b>Step bar</b><span>The ten steps in the order a show is built. Each is colour-coded by trade and gets a green dot when done.</span></div></li>
+  <li><i class="n">5</i><div><b>Step bar</b><span>The twelve steps in the order a show is built. Each is colour-coded by trade and gets a green dot when done.</span></div></li>
   <li><i class="n">6</i><div><b>Step panel</b><span>Tools and libraries for the current step. Pick something here, then click in the view to place it.</span></div></li>
   <li><i class="n">7</i><div><b>View bar</b><span>3D / Top / Front / Side cameras, move &amp; rotate gizmo, labels, beams, heat map, measure, snap.</span></div></li>
   <li><i class="n">8</i><div><b>3D view</b><span>Click to select, drag the arrows to move. Hoists and loads are labelled live.</span></div></li>
@@ -258,13 +260,31 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
 <h2><span class="chip" style="background:var(--truss)">3</span>Truss</h2>
 <figure><div class="shot"><img src="../images/truss.jpg" alt="Truss step with a truss run selected"></div></figure>
 <ol class="steps">
-  <li>Pick a truss type (box, triangle or ladder, in the common makes) and its length.</li>
+  <li>Pick a ladder, triangle, box, round or five-chord profile. Set the length or ring diameter.</li>
   <li>Click to place a horizontal run, or choose an upright for towers.</li>
   <li>When two truss ends meet at a corner, you'll be asked whether to add a <b>corner cube</b>. Choose yes and it's joined automatically.</li>
   <li>Drop the truss under hoists. With <b>Auto-hang</b> on, it connects to the hoists above it.</li>
 </ol>
 </section>
 
+<section id="chords">
+<h3>Mount on a specific chord</h3>
+<div class="diagram">
+<svg viewBox="0 0 650 230" role="img" aria-label="F45 cross-section with four outside chords and the fifth bottom centre chord" style="width:100%;max-width:650px">
+  <rect x="55" y="40" width="180" height="150" rx="3" fill="none" stroke="#8293a8" stroke-width="4"/>
+  <g fill="#2f6fd0" stroke="white" stroke-width="2"><circle cx="55" cy="40" r="11"/><circle cx="235" cy="40" r="11"/><circle cx="55" cy="190" r="11"/><circle cx="235" cy="190" r="11"/></g>
+  <circle cx="145" cy="190" r="11" fill="#db7729" stroke="white" stroke-width="2"/>
+  <g fill="currentColor" font-size="15"><text x="265" y="44">Two top chords</text><text x="265" y="158">Two outside bottom chords</text><text x="265" y="195">Fifth chord · bottom centre</text></g>
+  <path d="M160 190 H251 M240 190 L257 153 M247 40 H258" fill="none" stroke="#8293a8" stroke-width="2"/>
+</svg>
+</div>
+<ol class="steps">
+  <li>Select a fixture or a flown load. Open <b>Truss chord mounting</b> in the right-hand Inspector.</li>
+  <li>Choose a truss, chord and station in millimetres. For a ring the station runs around the centreline from its local +X side.</li>
+  <li>Moving or rotating the truss carries the mounted object with it. Chord names follow the truss’s local orientation.</li>
+</ol>
+<p>The F45 profile is for layout. Confirm local chord, span and eccentric load limits with the <a href="https://shop.globaltruss.de/out/media/download/globaltruss/Datasheet_F45_E.pdf">manufacturer’s technical data</a>.</p>
+</section>
 <section id="lighting">
 <h2><span class="chip" style="background:var(--light)">4</span>Lighting</h2>
 <figure><div class="shot">
@@ -292,12 +312,23 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
   <li>Choose a speaker from about 150 boxes by L-Acoustics, d&amp;b, Meyer, JBL, Martin Audio, Adamson, NEXO and others.</li>
   <li>Place a line array, then set the box count, trim and target in the Inspector. <b>Auto-splay</b> aims the boxes at the audience.</li>
   <li>Pick the <b>flying frame</b>. The card shows box count against the frame's limit, the extension bar if needed, and WLL.</li>
+  <li>Enable <b>Show SPL map</b> and choose broadband, subs or an octave band from 31.5 Hz to 16 kHz. Set a fixed colour scale to compare bands and use the <b>Audience SPL Map</b> PDF page to print the active band.</li>
+  <li>Enter or import octave-band SPL at 1 m and beamwidths for a selected speaker. Coverage estimates direct sound.</li>
   <li><b>Balance picks to CoG</b> sets the front and rear motor loads from the array's centre of gravity.</li>
 </ol>
 </section>
 
+<section id="projection">
+<h2>7 · Projection</h2>
+<ol class="steps">
+  <li>Add a fixed-frame or motorised screen, or choose an overhead table. Select an existing scenic object to map onto its front or top.</li>
+  <li>Pick a projector and lens, enter available throw, and configure rows, columns and overlap.</li>
+  <li>Choose artwork, then open <b>Calibration &amp; masks</b> for numbered patterns, offsets and crop masks.</li>
+</ol>
+</section>
+
 <section id="structural">
-<h2><span class="chip" style="background:var(--struct)">6</span>Structural Check</h2>
+<h2><span class="chip" style="background:var(--struct)">8</span>Structural Check</h2>
 <figure><div class="shot">
   <img src="../images/structural.jpg" alt="Structural Check with the utilisation heat map on, truss bars and hoist load rings">
   <span class="pin" style="left:1.2%;top:21.5%">1</span>
@@ -317,7 +348,7 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
 </section>
 
 <section id="patch">
-<h2><span class="chip" style="background:var(--patch)">7</span>Patch &amp; Power</h2>
+<h2><span class="chip" style="background:var(--patch)">9</span>Patch &amp; Power</h2>
 <p class="sub">Three tabs: <b>DMX patch</b>, <b>Power plan</b> and <b>LED walls</b>.</p>
 <figure><div class="shot"><img src="../images/patch.jpg" alt="DMX patch table"></div><figcaption>DMX patch. Auto-patch fills universes in order without splitting a fixture across two.</figcaption></figure>
 <figure><div class="shot">
@@ -338,7 +369,7 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
 </section>
 
 <section id="visualise">
-<h2><span class="chip" style="background:var(--vis)">8</span>Visualise &amp; DMX</h2>
+<h2><span class="chip" style="background:var(--vis)">10</span>Visualise &amp; DMX</h2>
 <figure><div class="shot"><img src="../images/realistic.jpg" alt="Visualise step in Realistic mode with haze and house light sliders"></div></figure>
 <ol class="steps">
   <li>Tick <b>Art-Net</b> and/or <b>sACN</b> and click <b>Go live</b>. Fixtures respond by their patch.</li>
@@ -349,18 +380,19 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
 </section>
 
 <section id="plot">
-<h2><span class="chip" style="background:var(--plot)">9</span>Plot &amp; Paperwork</h2>
+<h2><span class="chip" style="background:var(--plot)">11</span>Plot &amp; Paperwork</h2>
 <figure><div class="shot"><img src="../images/plot.jpg" alt="Lighting plot preview with truss labels, hoists and fixture numbers"></div></figure>
 <ol class="steps">
   <li>Fill in the <b>title block</b>, upload your logo, and save it as a template for next time.</li>
   <li>Preview the lighting plot, rigging plot, audio plan, elevations and paperwork using the tabs above the drawing.</li>
+  <li>Use <b>Import paperwork…</b> for extra PDFs and images. Their filenames appear in the title block.</li>
   <li>Click <b>Export PDF set…</b>, tick the pages you need and pick A3 or A4.</li>
 </ol>
 <figure><div class="shot"><img src="../images/pdf-export.jpg" alt="Export PDF set dialog with drawings, 3D views and paperwork checklists"></div><figcaption>LED build, data cabling and power cabling pages appear once a screen has LED panel data.</figcaption></figure>
 </section>
 
 <section id="export">
-<h2><span class="chip" style="background:var(--export)">10</span>Console Export</h2>
+<h2><span class="chip" style="background:var(--export)">12</span>Console Export</h2>
 <table>
   <tr><th style="width:240px">Target</th><th>File</th><th>How to bring it in</th></tr>
   <tr><td>grandMA3</td><td>.mvr</td><td>Menu › Patch › Import › MVR</td></tr>
@@ -375,8 +407,8 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
 </section>
 
 <section id="led">
-<h2>LED walls</h2>
-<p class="sub">Select a screen and click <b>LED setup…</b> in the Inspector, or use <b>Patch &amp; Power → LED walls</b>.</p>
+<h2>6 · LED Walls</h2>
+<p class="sub">Select a screen and click <b>LED setup…</b> in the Inspector, or use <b>the dedicated LED Walls step</b>.</p>
 <figure><div class="shot">
   <img src="../images/led-setup.jpg" alt="LED setup window with settings, summary, a panel grid with drawn data runs and a run list">
   <span class="pin" style="left:22%;top:18%">1</span>
@@ -469,6 +501,16 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
 </section>
 
 <footer>OpenRig Studio is free and open source under the MIT licence. No accounts or licence codes.</footer>
+<section id="crew">
+<h2>Crew, labels and handover</h2>
+<ol class="steps">
+  <li>Open <b>Plot &amp; Paperwork → Show paperwork tools</b> for preflight, revisions, variants and handover.</li>
+  <li>Draw cable routes and set service slack and cable limits. Export schedules and pick lists from the same routes.</li>
+  <li>Under <b>Crew &amp; labels</b>, group equipment into cases and print QR labels at actual size.</li>
+  <li>Use <b>Load-in</b> for departmental checks and prerequisites. Share the offline crew HTML or a complete handover ZIP.</li>
+</ol>
+<p>For more on console patch comparison, venue templates and stage details, read the <a href="../USER-GUIDE.md">user guide</a>.</p>
+</section>
 </main>
 </div>
 </body>

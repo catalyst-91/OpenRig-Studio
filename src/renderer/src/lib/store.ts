@@ -1,3 +1,6 @@
+import { syncChordMounts } from '../engine/trussChords'
+import { blockedFixture } from '../engine/fixtureClearance'
+import { resolveHandoverPaths } from '../engine/handoverPaths'
 import { create } from 'zustand'
 import type { TitleBlock, FixtureObj, FixtureType, HoistObj, Project, SceneObj, SpeakerArrayObj, SpeakerType, TrussObj, Vec3, BoxObj, FocusObj } from './types'
 import { GENERIC_FIXTURES } from '../library/builtin'
@@ -60,8 +63,8 @@ interface State {
   showAssistant: boolean
   showRigCalc: boolean
   showSettings: boolean
-  past: string[]
-  future: string[]
+  past: Project[]
+  future: Project[]
   library: {
     gdtfFiles: FixtureType[]
     share: ShareEntry[]
@@ -84,6 +87,13 @@ interface State {
   showBeams: boolean
   heatmap: boolean
   showExport: boolean
+  showTools: 'preflight' | 'revisions' | 'handover' | 'cables' | 'pick' | 'variants' | 'crew' | 'loadin' | null
+  showVenueTemplates: boolean
+  showConsoleCompare: boolean
+  cableRoute: string | null
+  drawingCable: boolean
+  directDrag: boolean
+  showCables: boolean
   autoHang: boolean
   showUnderlay: boolean
   ledSupportWall: string | null
@@ -114,7 +124,6 @@ interface State {
   frameSelection: () => void
 }
 
-const snapshot = (p: Project) => JSON.stringify(p)
 
 export const useStore = create<State>((set, get) => ({
   project: newProject(),
@@ -139,6 +148,13 @@ export const useStore = create<State>((set, get) => ({
   showBeams: true,
   heatmap: false,
   showExport: false,
+  showTools: null,
+  showVenueTemplates: false,
+  showConsoleCompare: false,
+  cableRoute: null,
+  drawingCable: false,
+  directDrag: false,
+  showCables: false,
   autoHang: true,
   showUnderlay: false,
   ledSupportWall: null,
@@ -159,16 +175,30 @@ export const useStore = create<State>((set, get) => ({
   setStatus: (status) => set({ status }),
   commit: (fn) => {
     const { project, past } = get()
-    const before = snapshot(project)
-    const next: Project = JSON.parse(before)
+    const next = structuredClone(project)
     fn(next)
-    set({ project: next, past: [...past.slice(-199), before], future: [], dirty: true })
+    syncChordMounts(next)
+    set({ project: next, past: [...past.slice(-199), project], future: [], dirty: true })
   },
-  updateObj: (id, patch) =>
+  updateObj: (id, patch) => {
+    const project = get().project
+    const source = project.objects.find((o) => o.id === id)
+    if (!source) return
+    if (source.kind === 'fixture' && patch.pos) {
+      const conflict = blockedFixture(project, { ...source, pos: patch.pos })
+      if (conflict) {
+        set({ status: 'Cannot move ' + source.name + ' here. Check pan/tilt clearance from ' + conflict.name + '.' })
+        return
+      }
+    }
     get().commit((p) => {
       const o = p.objects.find((x) => x.id === id)
-      if (o) Object.assign(o, patch)
-    }),
+      if (o) {
+        if (patch.pos && !('trussMount' in patch)) delete o.trussMount
+        Object.assign(o, patch)
+      }
+    })
+  },
   updateMany: (ids, fn) =>
     get().commit((p) => {
       p.objects.filter((o) => ids.includes(o.id)).forEach(fn)
@@ -196,6 +226,7 @@ export const useStore = create<State>((set, get) => ({
         c.id = uid()
         c.name = o.name + ' copy'
         c.pos = { ...c.pos, x: c.pos.x + 0.5 }
+        delete c.trussMount
         if (c.kind === 'fixture') c.fid = nextFid(project)
         if (c.kind === 'truss') delete c.ledWallId
         if (c.kind === 'hoist') {
@@ -211,24 +242,26 @@ export const useStore = create<State>((set, get) => ({
   undo: () => {
     const { past, project, future } = get()
     if (!past.length) return
-    set({ project: JSON.parse(past[past.length - 1]), past: past.slice(0, -1), future: [snapshot(project), ...future], dirty: true })
+    set({ project: past[past.length - 1], past: past.slice(0, -1), future: [project, ...future], dirty: true })
   },
   redo: () => {
     const { past, project, future } = get()
     if (!future.length) return
-    set({ project: JSON.parse(future[0]), future: future.slice(1), past: [...past, snapshot(project)], dirty: true })
+    set({ project: future[0], future: future.slice(1), past: [...past, project], dirty: true })
   },
   select: (ids, additive) => {
     const cur = get().selection
     set({ selection: additive ? [...new Set([...cur.filter((c) => !ids.includes(c)), ...ids.filter((i) => !cur.includes(i))])] : ids })
   },
   loadProject: (p, path) => {
+    if (path) resolveHandoverPaths(p, path)
+    syncChordMounts(p)
     const base = newProject()
     p.fixtureTypes = { ...base.fixtureTypes, ...p.fixtureTypes }
     p.settings = { ...base.settings, ...p.settings }
     p.underlays = p.underlays ?? []
     p.titleBlock = { ...base.titleBlock, ...p.titleBlock, values: { ...base.titleBlock.values, ...p.titleBlock?.values } }
-    set({ project: p, filePath: path, past: [], future: [], selection: [], ledSupportWall: null, showHousePoints: false, dirty: false })
+    set({ project: p, filePath: path, past: [], future: [], selection: [], cableRoute: null, drawingCable: false, ledSupportWall: null, showHousePoints: false, dirty: false })
   },
   checkJoins: (trussId) => {
     if (!get().askJoins) return
@@ -253,6 +286,7 @@ export const useStore = create<State>((set, get) => ({
     if (!ids.length) return
     const r = (v: number) => Math.round(v * 1000) / 1000
     st.updateMany(ids, (o) => {
+      delete o.trussMount
       o.pos = { x: r(o.pos.x + dx), y: r(o.pos.y + dy), z: r(o.pos.z + dz) }
       if (o.kind === 'hoist' && o.hookHeight != null && dz) o.hookHeight = r(o.hookHeight + dz)
     })

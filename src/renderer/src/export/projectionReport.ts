@@ -1,3 +1,4 @@
+import { SCREEN_ATTACHMENTS } from '../engine/projectionMount'
 import { projectionPlan, projectionSurface } from '../engine/projection'
 import type { Project, BoxObj } from '../lib/types'
 
@@ -15,7 +16,8 @@ export function projectionReport(project: Project) {
     const plan = projectionPlan(surface.width, surface.height, config)
     if (!plan) return '<tr><td>' + escapeHtml(screen.name) + '</td><td colspan="6">Invalid projection dimensions or lens range</td></tr>'
     const cells = [
-      screen.name + ' · ' + (surface.overhead ? 'Overhead' : config.rear && !config.surface ? 'Rear' : 'Front'),
+      screen.name + ' · ' + (surface.overhead ? 'Overhead' : config.rear && !config.surface ? 'Rear' : 'Front') +
+        (config.screenMount && !config.surface ? ' · ' + config.screenMount.kind + ' · ' + config.screenMount.count + ' × ' + SCREEN_ATTACHMENTS[config.screenMount.attachment].label : ''),
       plan.tiles.length + ' × ' + plan.name + ' / ' + plan.selected.name,
       m(config.distanceM) + ' / ' + m(plan.near) + '–' + m(plan.far) + (plan.fits ? '' : ' · Out of range'),
       m(plan.tileW) + ' × ' + m(plan.tileH),

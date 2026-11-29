@@ -23,10 +23,10 @@ Get the installer for your computer from the [latest release](../../releases/lat
 
 | Computer | File |
 |---|---|
-| Windows 10 / 11 (64-bit) | `OpenRig Studio-x.y.z-win-x64.exe` |
-| Mac with Apple silicon (M1–M4) | `OpenRig Studio-x.y.z-mac-arm64.dmg` |
-| Mac with Intel | `OpenRig Studio-x.y.z-mac-x64.dmg` |
-| Linux | `OpenRig Studio-x.y.z-linux-x86_64.AppImage` |
+| Windows 10 / 11 (64-bit) | `OpenRig-Studio-x.y.z-win-x64.exe` |
+| Mac with Apple silicon (M1–M4) | `OpenRig-Studio-x.y.z-mac-arm64.dmg` |
+| Mac with Intel | `OpenRig-Studio-x.y.z-mac-x64.dmg` |
+| Linux | `OpenRig-Studio-x.y.z-linux-x86_64.AppImage` |
 
 macOS releases use Developer ID signing and Apple notarization when configured. Without those credentials, releases contain an ad-hoc-signed Mac build that may require manual approval in **System Settings → Privacy & Security**. For a message that the app is damaged, check the downloaded disk image with `hdiutil verify`.
 
@@ -40,18 +40,25 @@ The step bar runs in the order a show is built:
 |:-:|---|---|
 | 1 | **Venue & Stage** | Shaped stages (thrust, catwalk, round, wings, risers), set pieces, picture cut-outs and backdrops, venue PDF/DXF underlays |
 | 2 | **Rig Points & Hoists** | Chain motors, chain blocks, dead hangs, ground support; millimetre bridles; full rig stack per motor |
-| 3 | **Truss** | Runs and towers with automatic corner cubes |
+| 3 | **Truss** | Straight and round truss, five-chord F45, automatic corner cubes and individual chord mounting |
 | 4 | **Lighting** | GDTF files from Downloads or manual import, plus GDTF Share search and download |
-| 5 | **Audio / PA** | ~150 speakers and flying frames with frame limits, auto-splay, CoG-balanced picks, delays, SPL map |
+| 5 | **Audio / PA** | ~150 speakers and flying frames with frame limits, auto-splay, CoG-balanced picks, delays and octave-band audience SPL maps |
 | 6 | **LED Walls** | Flown wall support planning, wall rigging, processor and cabling setup |
 | 7 | **Projection** | Projector and lens library, throw and edge blends, mapping previews for walls, tables and set pieces |
 | 8 | **Structural Check** | Beam analysis of every truss, hoist loads × dynamic factor, 3D heat map, connection check |
 | 9 | **Patch & Power** | DMX auto-patch and checker; power plan across house circuits and 3-phase distros |
 | 10 | **Visualise & DMX** | Art-Net / sACN input and output, built-in faders, media on LED walls |
-| 11 | **Plot & Paperwork** | Plots, elevations, schedules, reports and a titled PDF set with your logo |
+| 11 | **Plot & Paperwork** | Plots, elevations, schedules, reports, attachment pages, preflight, revisions, crew labels and handover packages |
 | 12 | **Console Export** | grandMA3, grandMA2 / MA 3D, ETC Eos, ChamSys, any MVR app, Vectorworks/Lightwright, CSV, DXF, array sheets |
 
 Not sure where to start? **Layout Assistant** asks about the stage, truss, hoists, lights and PA, then builds a working rig.
+
+## Production workflows
+
+- Mount fixtures or flown loads to a selected chord on ladder, triangle, box, round or five-chord F45 truss. The Inspector controls chord and station. See the [manufacturer’s F45 load data](https://shop.globaltruss.de/out/media/download/globaltruss/Datasheet_F45_E.pdf) for limits.
+- Preview broadband, subwoofer and octave-band coverage from 31.5 Hz to 16 kHz. Import per-cabinet band data and export the active heat map as a PDF sheet.
+- Run preflight, compare console patches, plan cable routes, and compare variants by patch, power, weight and entered equipment costs.
+- Import PDFs or images into the titled drawing pack. Export crew installation sheets, QR labels, an offline crew view and a ZIP containing the project, linked media and reports.
 
 ## Screenshots
 

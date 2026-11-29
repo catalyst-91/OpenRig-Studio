@@ -39,6 +39,8 @@ export interface TrussType {
   E?: number // Pa, default aluminium 70 GPa
   indicative?: boolean
   layoutOnly?: boolean
+  fifthChord?: boolean
+  loadTableUrl?: string
 }
 
 export interface SpeakerType {
@@ -54,6 +56,7 @@ export interface SpeakerType {
   bumperId?: string
   approx?: boolean
   maxSpl?: number // dB SPL @ 1 m, peak
+  acousticBands?: import('../engine/splBands').AcousticBand[]
   hCov?: number // horizontal coverage, deg (-6 dB)
   vCov?: number // vertical coverage per element, deg
   active?: boolean // self-powered cabinet
@@ -101,6 +104,7 @@ export interface BaseObj {
   notes?: string
   powerW?: number // overrides library power figure
   circuit?: string // assigned power circuit
+  trussMount?: import('../engine/trussChords').TrussMount
 }
 
 export interface TrussObj extends BaseObj {
@@ -183,6 +187,8 @@ export interface SpeakerArrayObj extends BaseObj {
   delayRefId?: string // array this one is time-aligned to
   delayMs?: number // manual override
   gainDb?: number
+  subPattern?: 'omni' | 'cardioid'
+  acousticBands?: import('../engine/splBands').AcousticBand[]
 }
 
 export interface FocusObj extends BaseObj {
@@ -190,6 +196,9 @@ export interface FocusObj extends BaseObj {
 }
 
 export interface BoxObj extends BaseObj {
+  effectId?: string
+  drapeFullness?: number
+  furnitureParts?: import('../library/furniture').FurniturePart[]
   projection?: import('../engine/projection').ProjectionConfig
   kind: 'box'
   size: Vec3
@@ -233,6 +242,10 @@ export interface LedConfig {
   portMode?: 'auto' | 'manual'
   portRoutes?: Record<string, LedPortRoute>
   customRig?: LedRigItem
+  canvasLeader?: string
+  canvasProcessorCount?: number
+  canvasPortMode?: 'auto' | 'manual'
+  canvasPortRoutes?: Record<string, LedPortRoute>
 }
 export interface LedExtenderGroup { id: string; modelId: string; quantity: number; outputLimit?: number }
 export interface LedPortRoute { primary?: string; secondary?: string }
@@ -293,6 +306,13 @@ export interface Project {
   layers: { name: string; visible: boolean; color: string }[]
   titleBlock: TitleBlock
   underlays: Underlay[]
+  revisions?: import('../engine/revisions').ShowRevision[]
+  production?: import('../engine/production').ProductionData
+  variants?: import('../engine/production').ShowVariant[]
+  activeVariant?: string
+  loadIn?: import('../engine/loadIn').LoadInTask[]
+  paperwork?: import('../lib/paperwork').PaperworkAttachment[]
+  venueReference?: import('../engine/venueTemplates').VenueReference
   settings: {
     safetyFactorTruss: number
     deflectionLimit: number // span / N
@@ -335,5 +355,7 @@ export interface AudioSettings {
   haasMs: number
   audience: { x0: number; x1: number; y0: number; y1: number } // stage coords (house is −Y)
   showSpl: boolean
-  splFreq: 'broadband' | '1k' | '4k'
+  splFreq: import('../engine/splBands').SplBand
+  splReferenceDb?: number
+  splSourceId?: string
 }

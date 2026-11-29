@@ -113,6 +113,58 @@ For mapping, select an existing wall, deck, or set piece and choose **Map front*
 
 Throw and blend calculations use a flat reference plane with matching, perpendicular projectors. The preview projects onto the target's geometry, so the image changes with surface depth. For show setup, calibrate masks, warp and edge blends on the projector or media server. Check the manufacturer's lens tables for exact focus and placement limits.
 
+## Individual truss chords
+
+Choose **Global Truss F45 five-chord** in Truss for the 400 mm profile with a bottom centre chord. Select a fixture or flown load and choose the truss, chord and station under **Truss chord mounting** in the Inspector. Ladder, triangle, box and ring profiles expose their own chord options. Mounts follow truss moves and rotations and appear on the fixture schedule.
+
+The F45 profile is for layout. Use the [manufacturer’s table](https://shop.globaltruss.de/out/media/download/globaltruss/Datasheet_F45_E.pdf) to verify clamp fit, local chord loads and allowable spans. The beam model does not assess chord capacity or torsion.
+
+## Show preflight, revisions and handover
+
+- In **Plot & Paperwork**, open **Show paperwork tools**. Findings combine structural, DMX, power, media, and projection checks. Select a finding to open the relevant step and, where possible, select the affected object. The PDF export window also includes the preflight checklist.
+- Save named comparison points in **Revisions**. Compare the current show with a saved revision to see added, removed, moved and repatched equipment. Revisions are comparison records. Use a separate project file if you need to restore an earlier layout.
+- **Handover** creates a ZIP with the OpenRig project, linked media and available fixture profiles in use, a PDF of plans and equipment schedules, and a preflight report. It also includes a comparison against the last saved revision when available. Extract the whole ZIP before opening **Show.orig** and keep the assets folder beside it.
+
+In the projection Inspector, open **Calibration & masks** for numbered test patterns, per-projector image offsets and crop masks. **Export test patterns** saves one full-raster PNG per projector and a CSV of the offsets and masks. Apply those settings on the projector or media server.
+
+## Cable routes, stock, variants and crew paperwork
+
+- Open **Plot & Paperwork → Show paperwork tools → Cable routes**. Name the cable and its endpoints, enter slack, cable stock sizes and the applicable run limit, then add waypoints. **Draw waypoints in 3D** links equipment you click or adds floor points. Set waypoint height in the route editor for risers and drops. Choose truss end A or B where needed. Stock selection uses one continuous cable. The schedule includes text for both ends.
+- In **Pick list**, enter spare quantities, stock counts and unit estimates. A blank stock field stays unknown. Export the complete pick list or known hire shortages as CSV.
+- In **Variants**, create an alternative from the current layout. Switching preserves edits to the previous variant. Compare power, flown weight, patch and entered unit estimates in the table, or choose a variant for detailed changes. Stock and unit prices are shared.
+- In **Crew & labels**, generate installation sheets for trusses, LED walls, PA and projection positions. For stickers, assign case names to group equipment. Lighting labels show fixture ID, position, universe and address. Choose an A4 layout and print at actual size. Turn on cable labels to print both ends.
+- Drag the vertical dividers to resize the panes. Double-click a divider to reset it. In top or 3D view, drag truss, motors, speakers, set pieces, focus points or downloaded fixtures from the left pane into the drawing.
+
+## Venue templates, imported paperwork and crew check-offs
+
+- In **Venue & Stage**, save a venue template with its drawings, rig points, stage pieces, access notes and reviewed date. When adding it to a show, choose whether to apply its house circuits and voltage, then confirm the venue details for the new show.
+- Under **Plot & Paperwork**, use **Import paperwork** for PDFs and images. Choose which imported pages to include in the PDF checklist. The filename becomes the drawing name. Multi-page sources keep their source page numbers as well as the pack’s sheet numbers. Export Word and spreadsheet documents to PDF first.
+- In **Crew & labels**, turn on **Print offline QR codes**. A phone can read the short equipment details directly from a label. Open the crew HTML file and search by fixture, case or cable, or paste the QR text for the full entry.
+- In **Load-in**, build a starter sequence or add your own checks. Assign departments, positions and prerequisites. Open checks appear in preflight and handover. The offline crew file supports device-local check-offs and can download a check-off record. The desktop project keeps its own checklist.
+- Use **Compare console patch** in **Console Export** to review an incoming MVR or CSV. Accept changes one field at a time. CSV files need a Fixture ID column and can include Previous Fixture ID, Mode, Position, Universe, Address, and X/Y/Z columns with explicit metre or millimetre units.
+
+## Frequency-specific SPL mapping
+
+In **Audio / PA**, set the audience X and Y limits and listening height, then enable **Show SPL map**. Choose broadband, subwoofers, or an octave band from 31.5 Hz to 16 kHz. Use **Map source** to isolate a cabinet or array. Use a fixed colour scale when comparing bands.
+
+Select a speaker and open **Octave-band data** to enter or import a CSV with octave centre, SPL at 1 m, and optional horizontal and vertical −6 dB beamwidths. Without supplied band data, OpenRig uses catalogue maximum SPL and generic band estimates. The map estimates direct sound. Room reflections, room modes, and phase interference are outside this model.
+
+The heat map appears in 3D and on the **Audio plan** preview. Include **Audience SPL Map** in PDF export to print the active band with its legend.
+
+## Stage details and drawing checks
+
+- **Draping** includes masking legs, borders, backdrops, split travellers and gauze. Set the finished opening, drop and cloth fullness. **Furniture** includes generic presets and supports importing preset JSON. Use **Save preset JSON** for the format.
+- **Lighting → Special FX** places atmospheric effects and passive pyrotechnic markers on the plan. Use the manufacturer specifications to verify mains draw.
+- In the **Checks** pane, choose errors, warnings or both. Turn on **On drawing** to mark affected objects. Click a finding to focus the view. Enable **Drag objects** in the view toolbar to move unlocked objects directly.
+- Moving-head placement uses a clearance estimate based on fixture dimensions and available pan/tilt attributes. Confirm the full movement envelope against the manufacturer’s data.
+- Projection screens can use a fixed frame or a motorised casing. Choose ground legs, EasyFly, rated frame eyes or applicable wall/ceiling brackets. Enter the installed screen weight and confirm the attachment ratings and pick positions.
+- To combine separated LED sections, use **LED Setup → Ports → Use controller from** on each secondary wall. Configure shared processor count and ports on the canvas. Use the pixel gaps and section offsets to build the content raster and verify it in the controller software.
+- The SPL map can show a single array or all sources, including an LF view with omni or approximate cardioid subs. Auto-splay uses the audience distances and discrete cabinet angles when available. Confirm the final deployment with manufacturer prediction data and on-site measurements.
+
+## Console focus positions
+
+Select a fixture to see its patch, wattage and circuit at the top of the Inspector. A proposed power-plan circuit is listed separately from a circuit written to the fixture. Assign fixtures to focus points in **Lighting**. **Console Export** can write focus points and aiming links into MVR, or export a CSV of stage XYZ coordinates and the fixture IDs assigned to each focus. For grandMA3, export a Position command sheet and choose the first empty Position preset slot. Review the command blocks, verify XYZ mode and the MArker space in a copy of the show, and confirm each target in 3D before storing it.
+
 ## Images for renders
 
 Select a screen, projection target, or set piece and click **Choose image** in the Inspector. Drop an image into the preview, browse for a file, or reuse an image shown under **Project and recent images**. Click **Apply image** when the preview shows the artwork you want. New still images are saved inside the project so they travel with the file. Video sources still use their original files.

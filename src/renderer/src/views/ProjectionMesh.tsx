@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { DoubleSide, Vector2, type BufferGeometry, type Texture } from 'three'
-import { projectionPlan, projectionSurface, type ProjectionPlan } from '../engine/projection'
+import { CanvasTexture, DataTexture, DoubleSide, FloatType, RGBAFormat, SRGBColorSpace, Vector2, type BufferGeometry, type Texture } from 'three'
+import { projectionPlan, projectionSurface, projectorAlignment, type ProjectionPlan } from '../engine/projection'
 import type { BoxObj } from '../lib/types'
 import { useStore } from '../lib/store'
+import { calibrationAtlas } from './calibrationPattern'
 import { mediaTexture } from './media'
 
 type Surface = ReturnType<typeof projectionSurface>
@@ -15,13 +16,14 @@ export function ProjectionMesh({ screen, geometry }: { screen: BoxObj; geometry?
   const plan = useMemo(() => projectionPlan(surface.width, surface.height, config), [surface.width, surface.height, config])
   const segments = useMemo(() => {
     if (!plan) return new Float32Array()
-    return new Float32Array(plan.tiles.flatMap(({ x, z }) =>
-      [-1, 1].flatMap((dx) => [-1, 1].flatMap((dz) => [
+    return new Float32Array(plan.tiles.flatMap(({ x, z }, i) => {
+      const a = projectorAlignment(config, i)
+      return [-1, 1].flatMap((dx) => [-1, 1].flatMap((dz) => [
         x + offsetX, lens, z + offsetV,
-        x + offsetX + dx * plan.tileW / 2, face, z + offsetV + dz * plan.tileH / 2
+        x + offsetX + a.x + dx * plan.tileW / 2, face, z + offsetV + a.v + dz * plan.tileH / 2
       ]))
-    ))
-  }, [plan, face, lens, offsetX, offsetV])
+    }))
+  }, [plan, face, lens, offsetX, offsetV, config])
   if (!plan) return null
   return <>
     <group rotation={[-(overhead ? Math.PI / 2 : 0), 0, 0]}>
@@ -34,7 +36,7 @@ export function ProjectionMesh({ screen, geometry }: { screen: BoxObj; geometry?
         <lineBasicMaterial color={plan.fits ? '#8dccff' : '#ff9d62'} transparent opacity={0.45} />
       </lineSegments>}
     </group>
-    {config.surface && <ProjectedSurface object={screen} geometry={geometry} surface={surface} plan={plan} />}
+    {(config.surface || config.calibration || config.alignment) && <ProjectedSurface object={screen} geometry={geometry} surface={surface} plan={plan} />}
   </>
 }
 
@@ -61,6 +63,9 @@ uniform sampler2D artwork;
 uniform bool hasArtwork;
 uniform bool video;
 uniform float brightness;
+uniform sampler2D layoutData;
+uniform bool calibration;
+uniform sampler2D pattern;
 varying vec3 localPosition;
 varying vec3 localNormal;
 void main() {
@@ -70,15 +75,22 @@ void main() {
   vec2 tile = clamp(floor(point / pitch + gridCentre + 0.5), vec2(0.0), gridCentre * 2.0);
   vec2 centre = (tile - gridCentre) * pitch;
   float depth = p.y - lensDepth;
-  if (depth <= 0.001 || dot(n, vec3(centre.x - point.x, -depth, centre.y - point.y)) <= 0.0) discard;
+  float direction = sign(faceDepth - lensDepth);
+  if (depth * direction <= 0.001 || dot(n, vec3(centre.x - point.x, -depth, centre.y - point.y)) <= 0.0) discard;
   vec2 reference = centre + (point - centre) * (faceDepth - lensDepth) / depth;
-  vec2 inTile = (reference - centre) / tileSize;
-  if (any(greaterThan(abs(inTile), vec2(0.5)))) discard;
+  vec2 counts = gridCentre * 2.0 + 1.0;
+  float index = (counts.y - 1.0 - tile.y) * counts.x + tile.x;
+  reference -= texture2D(layoutData, vec2((index * 2.0 + 0.5) / 288.0, 0.5)).xy;
+  vec2 inTile = (reference - centre) / tileSize + 0.5;
+  vec4 mask = texture2D(layoutData, vec2((index * 2.0 + 1.5) / 288.0, 0.5));
+  if (inTile.x < mask.x || inTile.x > 1.0 - mask.y || inTile.y < mask.w || inTile.y > 1.0 - mask.z) discard;
   vec2 uv = reference / canvasSize + 0.5;
   vec2 grid = abs(fract(uv * 10.0 + 0.5) - 0.5);
   float line = 1.0 - smoothstep(0.008, 0.025, min(grid.x, grid.y));
   vec4 color = vec4(mix(vec3(0.025, 0.10, 0.19), vec3(0.22, 0.64, 1.0), line), 1.0);
-  if (hasArtwork) {
+  if (calibration) {
+    color = texture2D(pattern, (tile + inTile) / counts);
+  } else if (hasArtwork) {
     color = texture2D(artwork, uv);
     if (video) color = sRGBTransferEOTF(color);
   }
@@ -103,6 +115,26 @@ function ProjectedSurface({ object, geometry, surface, plan }: {
     }
     return () => { live = false }
   }, [kind, path, imageData])
+  const config = object.projection!
+  const pattern = useMemo(() => {
+    if (!config.calibration) return null
+    const texture = new CanvasTexture(calibrationAtlas(plan.columns, plan.rows))
+    texture.colorSpace = SRGBColorSpace
+    return texture
+  }, [config.calibration, plan.columns, plan.rows])
+  useEffect(() => () => pattern?.dispose(), [pattern])
+  const alignment = config.alignment
+  const layout = useMemo(() => {
+    const data = new Float32Array(288 * 4)
+    for (let i = 0; i < 144; i++) {
+      const a = projectorAlignment({ alignment }, i)
+      data.set([a.x, a.v, 0, 0, a.left, a.right, a.top, a.bottom], i * 8)
+    }
+    const texture = new DataTexture(data, 288, 1, RGBAFormat, FloatType)
+    texture.needsUpdate = true
+    return texture
+  }, [alignment])
+  useEffect(() => () => layout.dispose(), [layout])
   const uniforms = {
     pitch: { value: new Vector2(plan.pitchX, plan.pitchY) },
     tileSize: { value: new Vector2(plan.tileW, plan.tileH) },
@@ -112,7 +144,9 @@ function ProjectedSurface({ object, geometry, surface, plan }: {
     lensDepth: { value: surface.lens }, faceDepth: { value: surface.face },
     overhead: { value: surface.overhead }, artwork: { value: texture },
     hasArtwork: { value: !!texture }, video: { value: kind === 'video' },
-    brightness: { value: media?.brightness ?? 1 }
+    brightness: { value: media?.brightness ?? 1 },
+    calibration: { value: !!pattern }, pattern: { value: pattern },
+    layoutData: { value: layout }
   }
   return <>{(geometry ?? [undefined]).map((g, i) =>
     <mesh key={i} geometry={g} raycast={() => {}} renderOrder={1}>

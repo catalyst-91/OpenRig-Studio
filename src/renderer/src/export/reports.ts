@@ -1,3 +1,4 @@
+import { chordDescription } from '../engine/trussChords'
 import { housePoints, reviewedHousePoint } from '../engine/houseRigging'
 // Paperwork: HTML tables used on screen and in the PDF set. All lengths to the millimetre.
 import { SPEAKER_ROLES } from '../lib/types'
@@ -23,12 +24,12 @@ function table(head: string[], rows: (string | number)[][], foot?: (string | num
 export function instrumentSchedule(p: Project) {
   const fx = p.objects.filter((o): o is FixtureObj => o.kind === 'fixture').sort((a, b) => (a.position ?? '').localeCompare(b.position ?? '') || a.unit - b.unit || a.fid - b.fid)
   return table(
-    ['Position', 'Unit', 'Fixture ID', 'Type', 'Mode', 'Univ.Addr', 'Purpose', 'Colour', 'X mm', 'Y mm', 'Z mm', 'Weight kg'],
+    ['Position', 'Unit', 'Fixture ID', 'Type', 'Mode', 'Univ.Addr', 'Purpose', 'Colour', 'X mm', 'Y mm', 'Z mm', 'Weight kg', 'Truss / chord'],
     fx.map((f) => {
       const ft = p.fixtureTypes[f.typeId]
-      return [f.position ?? '', f.unit, f.fid, `${ft?.manufacturer ?? ''} ${ft?.shortName || ft?.name || ''}`, f.mode, f.address ? `${f.universe}.${String(f.address).padStart(3, '0')}` : '—', f.purpose ?? '', f.color ?? '', mm(f.pos.x), mm(f.pos.y), mm(f.pos.z), kg((ft?.weightKg ?? 0) + f.clampKg)]
+      return [f.position ?? '', f.unit, f.fid, `${ft?.manufacturer ?? ''} ${ft?.shortName || ft?.name || ''}`, f.mode, f.address ? `${f.universe}.${String(f.address).padStart(3, '0')}` : '—', f.purpose ?? '', f.color ?? '', mm(f.pos.x), mm(f.pos.y), mm(f.pos.z), kg((ft?.weightKg ?? 0) + f.clampKg), chordDescription(p, f)]
     }),
-    ['', '', `${fx.length} fixtures`, '', '', '', '', '', '', '', '', kg(fx.reduce((s, f) => s + (p.fixtureTypes[f.typeId]?.weightKg ?? 0) + f.clampKg, 0))]
+    ['', '', `${fx.length} fixtures`, '', '', '', '', '', '', '', '', kg(fx.reduce((s, f) => s + (p.fixtureTypes[f.typeId]?.weightKg ?? 0) + f.clampKg, 0)), '']
   )
 }
 

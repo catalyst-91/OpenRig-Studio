@@ -1,3 +1,5 @@
+import { sharedLedTiming } from '../engine/ledCanvas'
+import { LedSharedCanvas } from './LedSharedCanvas'
 // LED setup: pick the panel, processing and rigging, then drag data and power cables across the
 // panels to set the run order. Runs that break the panel's data (pixels per port at the chosen bit
 // depth / frame rate) or power (link-through / circuit) limits are flagged as you draw.
@@ -37,7 +39,8 @@ export function LedSetupModal() {
 
   if (!o) return <Modal title="LED setup" onClose={close}><p className="hint">Add a screen in Venue & Stage first.</p></Modal>
   const led: LedConfig = o.led ?? { panelId: LED_PANELS[0].id }
-  const b = ledBuild({ ...o, led }, elec)!
+  const controller = led.canvasLeader ? walls.find((wall) => wall.id === led.canvasLeader && wall.led && !wall.led.canvasLeader) : undefined
+  const b = ledBuild({ ...o, led: controller ? { ...led, ...sharedLedTiming(controller) } : led }, elec)!
   const setLed = (patch: Partial<LedConfig>) => update(o.id, { led: { ...led, ...patch } })
 
   const copyCabling = (mirror: boolean) => {
@@ -60,7 +63,7 @@ export function LedSetupModal() {
     const angle = o.rot.z * Math.PI / 180
     copy.pos.x += Math.cos(angle) * (o.size.x + 0.5)
     copy.pos.y += Math.sin(angle) * (o.size.x + 0.5)
-    copy.led = structuredClone(led)
+    copy.led = { ...structuredClone(led), canvasLeader: undefined, canvasPortRoutes: undefined }
     useStore.getState().addObjects([copy])
     set({ ledSetup: copy.id })
     setSel(null)
@@ -190,6 +193,7 @@ export function LedSetupModal() {
             </div>
             {copyMessage && <p className="hint" role="status">{copyMessage}</p>}
           </div>}
+          {controller && <p className="hint">Timing and ports follow {controller.name}.</p>}
           <Field label="Panel">
             <select value={led.panelId} onChange={(e) => setLed({ panelId: e.target.value, panelW: undefined, panelH: undefined, maxW: undefined, avgW: undefined, kg: undefined, rigId: undefined, dataRuns: undefined, powerRuns: undefined, hidden: undefined, portRoutes: undefined })}>
               {[...new Set(LED_PANELS.map((p) => p.maker))].map((m) => (
@@ -198,7 +202,7 @@ export function LedSetupModal() {
             </select>
           </Field>
           <Field label="Processor">
-            <select value={b.proc.id} onChange={(e) => {
+            <select value={b.proc.id} disabled={!!controller} onChange={(e) => {
               const processor = LED_PROCESSORS.find((item) => item.id === e.target.value)
               setLed({ processorId: e.target.value, portRoutes: undefined,
                 ...(processor?.supportedDepths && !processor.supportedDepths.includes(b.bitDepth) ? { bitDepth: processor.supportedDepths[0] } : {}),
@@ -210,11 +214,11 @@ export function LedSetupModal() {
           {b.proc.notes && <p className="hint">{b.proc.notes}</p>}
           <Field label="Bit depth">
             <div className="seg">
-              {([8, 10, 12] as const).map((d) => <button key={d} disabled={!!b.proc.supportedDepths && !b.proc.supportedDepths.includes(d)} className={b.bitDepth === d ? 'on' : ''} onClick={() => setLed({ bitDepth: d })}>{d}-bit</button>)}
+              {([8, 10, 12] as const).map((d) => <button key={d} disabled={!!controller || !!b.proc.supportedDepths && !b.proc.supportedDepths.includes(d)} className={b.bitDepth === d ? 'on' : ''} onClick={() => setLed({ bitDepth: d })}>{d}-bit</button>)}
             </div>
           </Field>
           <Field label="Frame rate">
-            <select value={b.fps} onChange={(e) => setLed({ fps: Number(e.target.value) })}>
+            <select value={b.fps} disabled={!!controller} onChange={(e) => setLed({ fps: Number(e.target.value) })}>
               {[24, 25, 30, 50, 60, 100, 120].filter((f) => f <= (b.proc.maxFps ?? 120) || f === b.fps).map((f) => <option key={f} value={f}>{f} Hz</option>)}
             </select>
           </Field>
@@ -260,7 +264,7 @@ export function LedSetupModal() {
             {mode === 'panels' && <span className="led-lim">Click or drag to leave panels out (cut-outs, stepped edges)</span>}
           </div>
 
-          {mode === 'ports' ? <LedConnections key={o.id} led={led} build={b} setLed={setLed} /> : <>
+          {mode === 'ports' ? <><LedSharedCanvas wall={o} />{!led.canvasLeader && <LedConnections key={o.id} led={led} build={b} setLed={setLed} />}</> : <>
           <div className="led-canvas">
             <svg viewBox={`-1 -1 ${gw + 2} ${gh + 2}`} width={gw + 2} height={gh + 2} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} style={{ touchAction: 'none' }}>
               {Array.from({ length: b.cols * b.rows }, (_, i) => {

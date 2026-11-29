@@ -1,3 +1,4 @@
+import { splColor, splGrid } from '../engine/acoustics'
 // SVG drawings in stage coordinates, used both on screen and in the PDF set.
 import type { FixtureObj, Project, SceneObj, SpeakerType, TrussObj } from '../lib/types'
 import { findSpeaker, findTruss } from '../library/builtin'
@@ -11,6 +12,7 @@ export interface PlotOpts {
   height: number
   labels?: boolean
   legend?: boolean
+  spl?: boolean
   dark?: boolean
   scaleDenominator?: number // for PDF (1:N at 96dpi) – undefined = fit
 }
@@ -66,6 +68,13 @@ function fixtureSymbol(cls: string, size: number, fill: string, stroke: string) 
 
 export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: SpeakerType[] = []): string {
   const b = bounds(p, o.kind)
+  const heat = o.kind === 'audio' && (o.spl ?? p.settings.audio?.showSpl) ? splGrid(p, userSpeakers, 1) : undefined
+  if (heat) {
+    b.minX = Math.min(b.minX, heat.x0 - 1.5)
+    b.maxX = Math.max(b.maxX, heat.x1 + 1.5)
+    b.minY = Math.min(b.minY, heat.y0 - 1.5)
+    b.maxY = Math.max(b.maxY, heat.y1 + 1.5)
+  }
   const ink = o.dark ? '#d6d9de' : '#111'
   const faint = o.dark ? '#3a3f47' : '#d8d8d8'
   const faint2 = o.dark ? '#2a2e34' : '#eeeeee'
@@ -86,6 +95,25 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
   for (let x = Math.ceil(b.minX); x <= b.maxX; x++) g.push(`<line x1="${X(x)}" y1="0" x2="${X(x)}" y2="${H}" stroke="${x % 5 === 0 ? faint : faint2}" stroke-width="${x === 0 ? 1.2 : 0.6}"/>`)
   for (let y = Math.ceil(b.minY); y <= b.maxY; y++) g.push(`<line x1="0" y1="${Y(y)}" x2="${W}" y2="${Y(y)}" stroke="${y % 5 === 0 ? faint : faint2}" stroke-width="${y === 0 ? 1.2 : 0.6}"/>`)
   out.push(`<g>${g.join('')}</g>`)
+  if (heat && Number.isFinite(heat.max) && heat.dx > 0 && heat.dy > 0) {
+    const colors = new Map<number, string[]>()
+    for (let row = 0; row < heat.ny; row++) {
+      for (let col = 0; col < heat.nx; col++) {
+        const db = Math.max(0, Math.min(24, Math.round(heat.reference - heat.data[row * heat.nx + col])))
+        const cells = colors.get(db) ?? []
+        const x = heat.x0 + col * heat.dx
+        const y = heat.y0 + row * heat.dy
+        const left = X(Math.max(heat.x0, x - heat.dx / 2))
+        const top = Y(Math.min(heat.y1, y + heat.dy / 2))
+        const w = X(Math.min(heat.x1, x + heat.dx / 2)) - left
+        const h = Y(Math.max(heat.y0, y - heat.dy / 2)) - top
+        cells.push(`M${left.toFixed(2)} ${top.toFixed(2)}h${w.toFixed(2)}v${h.toFixed(2)}h-${w.toFixed(2)}z`)
+        if (!colors.has(db)) colors.set(db, cells)
+      }
+    }
+    out.push('<g opacity="0.72" aria-label="Audience SPL heat map">' +
+      [...colors].map(([db, cells]) => `<path fill="rgb(${splColor(heat.reference - db, heat.reference).join(',')})" d="${cells.join(' ')}"/>`).join('') + '</g>')
+  }
   // centre line / datum labels
   if (o.kind === 'lighting' || o.kind === 'rigging' || o.kind === 'audio') {
     out.push(`<text x="${X(0) + 3}" y="12" font-size="9" fill="${ink}">CL</text><text x="4" y="${Y(0) - 3}" font-size="9" fill="${ink}">DS edge (Y=0)</text>`)
@@ -259,6 +287,17 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
     out.push(`<line x1="${W}" y1="0" x2="${W}" y2="${H}" stroke="${faint}"/>`)
     out.push(`<text x="${lx}" y="20" font-size="11" font-weight="700" fill="${ink}">${o.kind === 'rigging' ? 'RIGGING KEY' : o.kind === 'audio' ? 'AUDIO KEY' : 'INSTRUMENT KEY'}</text>`)
     let ly = 40
+    if (heat) {
+      out.push(`<text x="${lx}" y="43" font-size="11" fill="${ink}">${esc(heat.band)} · direct SPL</text>`)
+      if (Number.isFinite(heat.max)) {
+        out.push(`<text x="${lx}" y="59" font-size="9" fill="${ink}">${heat.min.toFixed(1)} – ${heat.max.toFixed(1)} dB at ${heat.z.toFixed(2)} m</text>`)
+        for (const [i, step] of [0, 6, 12, 18, 24].entries()) {
+          const y = 71 + 16 * i, level = heat.reference - step
+          out.push(`<rect x="${lx}" y="${y}" width="17" height="11" fill="rgb(${splColor(level, heat.reference).join(',')})"/><text x="${lx + 22}" y="${y + 10}" font-size="9" fill="${ink}">${level.toFixed(0)} dB</text>`)
+        }
+        out.push(`<text x="${lx}" y="166" font-size="8.5" fill="${ink}">Cabinets with band data: ${heat.supplied}</text><text x="${lx}" y="180" font-size="8.5" fill="${ink}">Estimated: ${heat.estimated} · no room reflections</text>`)
+      } else out.push(`<text x="${lx}" y="59" font-size="9" fill="${ink}">No qualifying speaker data</text>`)
+    }
     if (o.kind === 'lighting' || o.kind === 'front' || o.kind === 'side') {
       const counts = new Map<string, number>()
       p.objects.forEach((f) => f.kind === 'fixture' && counts.set(f.typeId, (counts.get(f.typeId) ?? 0) + 1))

@@ -108,6 +108,10 @@ const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new TH
 
 export function setGeometry(o: BoxObj): THREE.BufferGeometry[] {
   const { x: w, y: d, z: h } = o.size
+  if (o.furnitureParts?.length) return o.furnitureParts.map((part) => {
+    const g = new THREE.BoxGeometry(w * part.size.x, d * part.size.y, h * part.size.z)
+    return g.translate(w * part.pos.x, d * part.pos.y, h * part.pos.z)
+  })
   switch (o.shape) {
     case 'cylinder': {
       const g = new THREE.CylinderGeometry(w / 2, w / 2, h, 48)
@@ -150,12 +154,12 @@ export function setGeometry(o: BoxObj): THREE.BufferGeometry[] {
       return [g]
     }
     case 'drape': {
-      const segs = Math.max(16, Math.round(w * 12))
+      const segs = Math.max(16, Math.min(720, Math.round(w * 12)))
       const g = new THREE.PlaneGeometry(w, h, segs, 1)
       g.rotateX(Math.PI / 2) // into the X–Z plane, facing −Y
       const pos = g.attributes.position as THREE.BufferAttribute
       const folds = Math.max(2, Math.round(w / 0.3))
-      for (let i = 0; i < pos.count; i++) pos.setY(i, Math.sin((pos.getX(i) / w + 0.5) * folds * Math.PI * 2) * Math.min(0.08, d / 2))
+      for (let i = 0; i < pos.count; i++) pos.setY(i, Math.sin((pos.getX(i) / w + 0.5) * folds * Math.PI * 2) * Math.min(0.08, d / 2) * Math.min(1, Math.max(0, (o.drapeFullness ?? 2) - 1)))
       g.computeVertexNormals()
       return [g]
     }
@@ -187,7 +191,7 @@ export function useImageTexture(url?: string) {
 }
 
 export function SetPieceMesh({ o, selected, realistic, selColor }: { o: BoxObj; selected: boolean; realistic: boolean; selColor: string }) {
-  const geos = useMemo(() => setGeometry(o), [o.shape, o.size.x, o.size.y, o.size.z, o.steps])
+  const geos = useMemo(() => setGeometry(o), [o.shape, o.size.x, o.size.y, o.size.z, o.steps, o.drapeFullness, o.furnitureParts])
   const mat = useMemo(() => setMaterial(o.material, o.color, realistic, o.opacity ?? 1), [o.material, o.color, realistic, o.opacity])
   const img = useImageTexture(o.image)
   const sel = useMemo(() => new THREE.MeshStandardMaterial({ color: selColor, roughness: 0.6, transparent: true, opacity: 0.85 }), [selColor])

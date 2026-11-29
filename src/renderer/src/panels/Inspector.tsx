@@ -1,3 +1,6 @@
+import { ChordMount } from './ChordMount'
+import { planPower } from '../engine/power'
+import { footprintOf } from '../engine/patchcheck'
 import { ProjectionFields } from './Projection'
 import { offerLedSupport } from './VenueRigging'
 import { housePoints, reviewedHousePoint } from '../engine/houseRigging'
@@ -68,6 +71,7 @@ function Single({ o, analysis }: { o: SceneObj; analysis: Analysis }) {
   const u = (patch: Partial<SceneObj>) => update(o.id, patch)
   return (
     <div className="pb">
+      {o.kind === 'fixture' && <FixtureAssignments fixture={o} />}
       <div className="section">
         <h4>{kindLabel(o.kind)}</h4>
         <Field label="Name"><Txt value={o.name} onChange={(name) => u({ name })} /></Field>
@@ -82,6 +86,7 @@ function Single({ o, analysis }: { o: SceneObj; analysis: Analysis }) {
       </div>
       {o.kind === 'truss' && <TrussFields o={o} analysis={analysis} />}
       {o.kind === 'hoist' && <HoistFields o={o} analysis={analysis} />}
+      {(o.kind === 'fixture' || (o.kind === 'box' && o.role === 'load')) && <ChordMount object={o} />}
       {o.kind === 'fixture' && <FixtureFields o={o} analysis={analysis} />}
       {o.kind === 'speaker' && <SpeakerFields o={o} analysis={analysis} />}
       {o.kind === 'box' && <BoxFields o={o} />}
@@ -384,6 +389,39 @@ function HoistFields({ o, analysis }: { o: HoistObj; analysis: Analysis }) {
   )
 }
 
+function FixtureAssignments({ fixture }: { fixture: FixtureObj }) {
+  const project = useStore((s) => s.project)
+  const power = useMemo(() => planPower(project), [project])
+  const fixtureType = project.fixtureTypes[fixture.typeId]
+  const watts = fixture.powerW ?? fixtureType?.powerW
+  const load = power.loads.find((l) => l.id === fixture.id)
+  const house = power.house.find((h) => h.loads.some((l) => l.id === fixture.id))
+  const distro = power.distros.find((d) => d.circuits.some((c) => c.loads.some((l) => l.id === fixture.id)))
+  const index = distro?.circuits.findIndex((c) => c.loads.some((l) => l.id === fixture.id)) ?? -1
+  const planned = house ? { name: house.name, phase: house.phase, breaker: house.amps }
+    : distro && index >= 0 ? { name: distro.name + '/' + (index + 1), phase: distro.circuits[index].phase,
+      breaker: distro.circuits[index].breakerA } : undefined
+  const footprint = footprintOf(project, fixture)
+  const end = fixture.address + footprint - 1
+  const patch = fixture.address > 0 ? fixture.universe + '.' + String(fixture.address).padStart(3, '0') : undefined
+  return <div className="section fixture-assignments">
+    <h4>Fixture {fixture.fid} · Patch & power</h4>
+    <div className="kv">
+      <span>Position</span><span>{fixture.position?.trim() || 'Not assigned'}</span>
+      <span>DMX patch</span><span className={patch && end > 512 ? 'bad' : ''}>
+        {patch ? patch + (end > fixture.address ? '–' + String(end).padStart(3, '0') : '') : 'Not assigned'}
+      </span>
+      <span>Mode / channels</span><span>{fixture.mode ? fixture.mode + ' · ' + footprint + ' ch' : 'Not assigned'}</span>
+      <span>Power draw</span><span>{watts !== undefined && watts > 0 ? watts + ' W' + (load ? ' · ' + load.amps.toFixed(2) + ' A at ' + power.settings.voltage + ' V' : '') : 'Not assigned'}</span>
+      <span>Assigned circuit</span><span>{fixture.circuit?.trim() || 'Not assigned'}</span>
+      {planned && <>
+        <span>Power plan</span><span>{planned.name} · {planned.phase} · {planned.breaker} A</span>
+      </>}
+    </div>
+    {patch && end > 512 && <p className="bad">Patch runs past channel 512.</p>}
+  </div>
+}
+
 function FixtureFields({ o, analysis }: { o: FixtureObj; analysis: Analysis }) {
   const update = useStore((s) => s.updateObj)
   const ft = useStore((s) => s.project.fixtureTypes[o.typeId])
@@ -608,6 +646,7 @@ function SetFields({ o }: { o: BoxObj }) {
           <option value="drape">Drape</option>
         </select>
       </Field>
+      {o.shape === 'drape' && <Field label="Cloth fullness"><Num value={o.drapeFullness ?? 2} min={1} max={3} step={.1} onChange={(drapeFullness) => update(o.id, { drapeFullness })} /></Field>}
       {o.shape === 'stairs' && <Field label="Treads"><Num value={o.steps ?? 5} min={1} max={40} onChange={(steps) => update(o.id, { steps })} /></Field>}
       {o.shape === 'stairs' && <p className="hint">Riser {(o.size.z / (o.steps ?? 5) * 1000).toFixed(0)} mm, going {(o.size.y / (o.steps ?? 5) * 1000).toFixed(0)} mm.</p>}
       <Field label="Surface">

@@ -1,3 +1,4 @@
+import { ledCanvasIndex } from '../engine/ledCanvas'
 // PDF pages for LED walls: data cabling, power cabling and the build/rigging sheet.
 import type { BoxObj, Project } from '../lib/types'
 import { cellRC, elecOf, ledBuild, runColour, type LedBuild } from '../engine/led'
@@ -54,19 +55,26 @@ export function ledCablingReport(p: Project, kind: 'data' | 'power') {
   const elec = elecOf(p.power)
   const walls = ledWalls(p)
   if (!walls.length) return '<p>No LED walls have panel data yet.</p>'
+  const canvases = kind === 'data' ? ledCanvasIndex(p) : undefined
   return walls.map((w) => {
-    const b = ledBuild(w, elec)!
+    const shared = canvases?.get(w.id)
+    const b = shared ? ledBuild({ ...w, led: { ...w.led!, processorId: shared.proc.id,
+      bitDepth: shared.leader.led?.bitDepth, fps: shared.leader.led?.fps, redundant: shared.leader.led?.redundant } }, elec)! : ledBuild(w, elec)!
+    const redundant = shared ? shared.leader.led?.redundant : w.led?.redundant
     const runs = kind === 'data' ? b.dataRuns : b.powerRuns
+    const map = shared?.mapping.find((item) => item.id === w.id)
+    const sharedNote = map && shared ? '<p>Shared canvas ' + esc(shared.leader.name) + ' · ' + shared.raster.w + ' × ' + shared.raster.h +
+      ' px · section offset X ' + map.x + ', Y ' + map.y + ' px</p>' : ''
     const head = kind === 'data'
-      ? `<p class="note"><b>${esc(w.name)}</b> – ${b.cols} × ${b.rows} ${esc(b.panel.maker)} ${esc(b.panel.name)}, ${b.resW} × ${b.resH} px. ${esc(b.proc.name)}, ${b.bitDepth}-bit, ${b.fps} Hz: ${b.portPx.toLocaleString('en-GB')} px per port → max ${b.dataLimit} panels per run (${esc(b.dataWhy)}). ${b.dataRuns.length} runs, ${b.ports} ports${w.led?.redundant ? ' (redundant loop)' : ''}, ${b.processors} processor${b.processors > 1 ? 's' : ''}. Viewed from the front; rows A… from the top.</p>`
+      ? `<p class="note"><b>${esc(w.name)}</b> – ${b.cols} × ${b.rows} ${esc(b.panel.maker)} ${esc(b.panel.name)}, ${b.resW} × ${b.resH} px. ${esc(b.proc.name)}, ${b.bitDepth}-bit, ${b.fps} Hz: ${b.portPx.toLocaleString('en-GB')} px per port → max ${b.dataLimit} panels per run (${esc(b.dataWhy)}). ${b.dataRuns.length} runs, ${b.ports} ports${redundant ? ' (redundant loop)' : ''}, ${b.processors} processor${b.processors > 1 ? 's' : ''}. Viewed from the front; rows A… from the top.</p>`
       : `<p class="note"><b>${esc(w.name)}</b> – ${b.n} panels at ${b.maxPer} W max / ${b.avgPer} W avg. ${elec.voltage} V, ${elec.circuitA} A circuits at ${Math.round(elec.derate * 100)} %: max ${b.powerLimit} panels per run (${esc(b.powerWhy)}). Total ${(b.maxW / 1000).toFixed(2)} kW, ${b.ampsMax.toFixed(1)} A single-phase or ${b.ampsPerPhase.toFixed(1)} A per phase balanced. Connector: ${esc(b.panel.powerConn ?? 'power link')}.</p>`
-    const portLabel = (id?: string) => id ? b.portPlan.outputs.find((port) => port.id === id)?.label ?? `${id} · unavailable` : 'Unconnected'
+    const portLabel = (id?: string) => id ? (shared?.ports.outputs ?? b.portPlan.outputs).find((port) => port.id === id)?.label ?? `${id} · unavailable` : 'Unconnected'
     const rows = runs.map((r, k) => {
       const sw = `<span style="display:inline-block;width:10px;height:10px;background:${runColour(kind, k)};margin-right:5px"></span>`
       const from = r.run.cells.length ? cellName(r.run.cells[0], b.cols) : '–'
       const to = r.run.cells.length ? cellName(r.run.cells[r.run.cells.length - 1], b.cols) : '–'
-      const route = b.portPlan.routes[r.run.id]
-      const connections = [portLabel(route?.primary), ...(w.led?.redundant ? [portLabel(route?.secondary)] : [])]
+      const route = (shared ? shared.ports.routes[w.id + ':' + r.run.id] : b.portPlan.routes[r.run.id])
+      const connections = [portLabel(route?.primary), ...(redundant ? [portLabel(route?.secondary)] : [])]
       const status = r.over ? 'OVER LIMIT'
         : kind === 'data' && connections.some((connection) => connection === 'Unconnected' || connection.endsWith(' · unavailable')) ? 'CHECK PORTS'
         : r.jumps ? `${r.jumps} long jumper${r.jumps > 1 ? 's' : ''}` : 'OK'
@@ -75,10 +83,10 @@ export function ledCablingReport(p: Project, kind: 'data' | 'power') {
         : [`${sw}${esc(r.run.name)}`, from, to, r.count, `${(r.watts / 1000).toFixed(2)} kW`, `${r.amps.toFixed(1)} A`, `${Math.round(r.util * 100)}%`, status]
     })
     const t = kind === 'data'
-      ? table(['Run', 'Primary output', ...(w.led?.redundant ? ['Secondary output'] : []), 'First panel', 'Last panel', 'Panels', 'Pixels', 'Port load', 'Status'], rows, true)
+      ? table(['Run', 'Primary output', ...(redundant ? ['Secondary output'] : []), 'First panel', 'Last panel', 'Panels', 'Pixels', 'Port load', 'Status'], rows, true)
       : table(['Run / circuit', 'First panel', 'Last panel', 'Panels', 'Load (max)', 'Current', 'Of limit', 'Status'], rows, true)
     const un = kind === 'data' ? b.unassignedData : b.unassignedPower
-    return `<div class="led-sheet">${head}<div class="drawing" style="text-align:center">${ledRunSvg(b, kind)}</div>${t}${kind === 'data' && b.portPlan.warnings.length ? `<ul class="note">${b.portPlan.warnings.map((warning) => `<li>${esc(warning)}</li>`).join('')}</ul>` : ''}${un.length ? `<p class="note" style="color:#c0392b">Not connected: ${un.map((c) => cellName(c, b.cols)).join(', ')}</p>` : ''}</div>`
+    return `<div class="led-sheet">${head}${sharedNote}<div class="drawing" style="text-align:center">${ledRunSvg(b, kind)}</div>${t}${kind === 'data' && (shared?.warnings ?? b.portPlan.warnings).length ? `<ul class="note">${(shared?.warnings ?? b.portPlan.warnings).map((warning) => `<li>${esc(warning)}</li>`).join('')}</ul>` : ''}${un.length ? `<p class="note" style="color:#c0392b">Not connected: ${un.map((c) => cellName(c, b.cols)).join(', ')}</p>` : ''}</div>`
   }).join('<div style="page-break-after:always"></div>')
 }
 

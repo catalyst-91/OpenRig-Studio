@@ -1,3 +1,6 @@
+import { StageDetails } from './StageDetails'
+import { SpecialEffects } from './SpecialEffects'
+import { placementDrag, sceneryDrag } from '../lib/placementDrag'
 import { ImagePickerButton, ObjectArtwork } from './ImagePicker'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ProjectionSide } from './Projection'
@@ -47,10 +50,19 @@ export function StepPanel({ analysis }: { analysis: Analysis }) {
         {step === 'led' && <LedSide />}
         {step === 'projection' && <ProjectionSide />}
         {step === 'structural' && <StructuralStep analysis={analysis} />}
-        {step === 'patch' && <PatchPowerSide />}
+        {step === 'patch' && <>
+          <div className="btns">
+            <button className="btn small" onClick={() => useStore.getState().set({ showTools: 'cables' })}>Cable routes…</button>
+            <button className="btn small" onClick={() => useStore.getState().set({ showTools: 'pick' })}>Pick list…</button>
+          </div>
+          <PatchPowerSide />
+        </>}
         {step === 'visualise' && <VisualiseSide />}
         {step === 'plot' && <PlotSide />}
-        {step === 'export' && <ExportSide />}
+        {step === 'export' && <>
+          <button className="btn" onClick={() => useStore.getState().set({ showTools: 'preflight' })}>Run preflight…</button>
+          <ExportSide />
+        </>}
       </div>
     </>
   )
@@ -79,11 +91,13 @@ function VenueStep() {
       </div>
       <StageBuilder />
       <SetDesign />
+      <StageDetails floor={stageTop(p.objects)} />
       <div className="section">
         <h4>Venue drawings</h4>
         <p className="hint">Import a PDF page or DXF layers as a scaled underlay. Vectorworks and AutoCAD files: export DXF, PDF or MVR first.</p>
         <div className="btns">
           <button className="btn" onClick={() => set({ showUnderlay: true })}>Import PDF / DXF…</button>
+          <button className="btn" onClick={() => set({ showVenueTemplates: true })}>Venue templates…</button>
         </div>
         <UnderlayList />
       </div>
@@ -273,9 +287,9 @@ function SetDesign() {
       <h4>Set design</h4>
       <div className="set-pick">
         {SET_PIECES.map((x) => (
-          <button key={x.id} className="btn small" onClick={() => addObjects(makeSetPiece(x.id, stageTop(objects)))}>{x.label}</button>
+          <button key={x.id} className="btn small" {...sceneryDrag(() => makeSetPiece(x.id, stageTop(objects)))} onClick={() => addObjects(makeSetPiece(x.id, stageTop(objects)))}>{x.label}</button>
         ))}
-        <button className="btn small" onClick={() => set({ placing: { kind: 'box', typeId: 'box' } })}>Custom block…</button>
+        <button className="btn small" {...placementDrag({ kind: 'box', typeId: 'box' })} onClick={() => set({ placing: { kind: 'box', typeId: 'box' } })}>Custom block…</button>
       </div>
       <h5 style={{ margin: '10px 0 4px' }}>Set pictures</h5>
       <p className="hint" style={{ margin: '0 0 6px' }}>Bring in renders, scenic art or photos. A cut-out knocks out the plain background so only the piece shows.</p>
@@ -336,7 +350,7 @@ function RiggingStep() {
         <h4>Hoists & supports</h4>
         <div className="list">
           {HOIST_TYPES.map((h) => (
-            <div key={h.id} className={`li${placing?.typeId === h.id ? ' on' : ''}`} onClick={() => set({ placing: { kind: 'hoist', typeId: h.id }, status: `Click in the view to place ${h.name}. Shift-click to keep placing.` })}>
+            <div key={h.id} {...placementDrag({ kind: 'hoist', typeId: h.id })} className={`li${placing?.typeId === h.id ? ' on' : ''}`} onClick={() => set({ placing: { kind: 'hoist', typeId: h.id }, status: `Click in the view to place ${h.name}. Shift-click to keep placing.` })}>
               <Tile cat="rigging">{h.id === 'tower-gs' ? <Glyph.ground /> : <Glyph.hoist />}</Tile>
               <div className="t"><div className="a">{h.name}</div><div className="b">{h.capacityKg} kg WLL · body {h.bodyKg} kg{h.chainKgPerM ? ` · chain ${h.chainKgPerM} kg/m` : ''}</div></div>
               <span className="tag">{h.standard}</span>
@@ -406,10 +420,10 @@ function TrussStep() {
         </div>
         <div className="list" style={{ maxHeight: 280 }}>
           {TRUSS_TYPES.map((t) => (
-            <div key={t.id} className={`li${placing?.typeId === t.id ? ' on' : ''}`} onClick={() => set({ placing: { kind: 'truss', typeId: t.id, vertical }, status: `Click in the view to place ${vertical ? 'an upright' : 'a run'} of ${t.model}` })}>
+            <div key={t.id} {...placementDrag({ kind: 'truss', typeId: t.id, vertical })} className={`li${placing?.typeId === t.id ? ' on' : ''}`} onClick={() => set({ placing: { kind: 'truss', typeId: t.id, vertical }, status: `Click in the view to place ${vertical ? 'an upright' : 'a run'} of ${t.model}` })}>
               <Tile cat="truss">{vertical ? <Glyph.upright /> : <Glyph.truss />}</Tile>
               <div className="t"><div className="a">{t.maker} {t.model}</div><div className="b">{t.layoutOnly ? 'Layout geometry only' : `${t.weightPerM} kg/m · M ${t.allowMoment} kNm · V ${t.allowShear} kN`}</div></div>
-              <span className="tag">{t.shape}</span>
+              <span className="tag">{t.fifthChord ? '5 chord' : t.shape}</span>
             </div>
           ))}
         </div>
@@ -462,7 +476,7 @@ function TrussJoints() {
 
 // ---------------- 4 lighting ----------------
 function LightingStep() {
-  const [tab, setTab] = useState<'local' | 'share'>('local')
+  const [tab, setTab] = useState<'local' | 'share' | 'fx'>('local')
   const [q, setQ] = useState('')
   const set = useStore((s) => s.set)
   return (
@@ -470,11 +484,12 @@ function LightingStep() {
       <div className="tabs">
         <button className={tab === 'local' ? 'on' : ''} onClick={() => setTab('local')}>GDTF Files</button>
         <button className={tab === 'share' ? 'on' : ''} onClick={() => setTab('share')}>GDTF Share</button>
+        <button className={tab === 'fx' ? 'on' : ''} onClick={() => setTab('fx')}>Special FX</button>
       </div>
       <input type="search" aria-label="Search GDTF fixtures" placeholder="Search by maker or model…" value={q} onChange={(e) => setQ(e.target.value)} />
-      {tab === 'local' ? <GdtfFiles query={q} /> : <ShareLib query={q} />}
+      {tab === 'local' ? <GdtfFiles query={q} /> : tab === 'share' ? <ShareLib query={q} /> : <SpecialEffects query={q} />}
       <div className="btns" style={{ marginTop: 10 }}>
-        <button className="btn" onClick={() => set({ placing: { kind: 'focus', typeId: 'focus' }, status: 'Click to place a focus point' })}>Place focus point</button>
+        <button className="btn" {...placementDrag({ kind: 'focus', typeId: 'focus' })} onClick={() => set({ placing: { kind: 'focus', typeId: 'focus' }, status: 'Click to place a focus point' })}>Place focus point</button>
       </div>
       <LightingHang />
     </>
@@ -510,7 +525,7 @@ function FixtureList({ types, query }: { types: FixtureType[]; query: string }) 
           <div key={maker}>
             <div className="group-h">{maker}</div>
             {list.map((t) => (
-              <div key={t.id} className={`li${placing?.typeId === t.id ? ' on' : ''}`} onClick={() => pick(t)}>
+              <div key={t.id} {...(t.gdtfPath ? placementDrag({ kind: 'fixture', typeId: t.id }, t) : {})} className={`li${placing?.typeId === t.id ? ' on' : ''}`} onClick={() => pick(t)}>
                 <Tile cat="lighting">{(() => { const G = fixtureGlyph(t.cls); return <G /> })()}</Tile>
                 <div className="t"><div className="a">{t.shortName || t.name}</div><div className="b">{t.weightKg} kg{t.powerW ? ` · ${t.powerW} W` : ''} · {t.modes.length} mode{t.modes.length === 1 ? '' : 's'}</div></div>
                 <span className="tag">{t.cls}</span>
@@ -744,7 +759,7 @@ function AudioStep() {
           <div key={m}>
             <div className="group-h">{m}</div>
             {all.filter((s) => s.maker === m).map((s) => (
-              <div key={s.id} className={`li${placing?.typeId === s.id ? ' on' : ''}`} onClick={() => set({ placing: { kind: 'speaker', typeId: s.id, speakerRole: fill || undefined }, status: `Click in the view to place ${s.model}` })}>
+              <div key={s.id} {...placementDrag({ kind: 'speaker', typeId: s.id, speakerRole: fill || undefined })} className={`li${placing?.typeId === s.id ? ' on' : ''}`} onClick={() => set({ placing: { kind: 'speaker', typeId: s.id, speakerRole: fill || undefined }, status: `Click in the view to place ${s.model}` })}>
                 <Tile cat="audio">{s.kind === 'line-array' ? <Glyph.array /> : s.kind === 'sub' ? <Glyph.sub /> : <Glyph.speaker />}</Tile>
                 <div className="t"><div className="a">{s.model}</div><div className="b">{s.weightKg} kg · {Math.round(s.dims.w * 1000)}×{Math.round(s.dims.h * 1000)}×{Math.round(s.dims.d * 1000)} mm</div></div>
                 <span className="tag">{s.kind === 'line-array' ? 'line array' : s.kind}</span>
