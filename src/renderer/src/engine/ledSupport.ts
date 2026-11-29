@@ -4,7 +4,7 @@ import { findHoist, findTruss } from '../library/builtin'
 import { defaultRig, rigStack } from '../library/hardware'
 import { analyse } from './analysis'
 import { housePoints, reviewedHousePoint } from './houseRigging'
-import { elecOf, ledBuild } from './led'
+import { elecOf, ledBend, ledBuild } from './led'
 
 export interface LedSupportOptions {
   trussId: string
@@ -15,6 +15,7 @@ export interface LedSupportOptions {
 }
 
 export function planLedSupport(project: Project, wall: BoxObj, options: LedSupportOptions) {
+  if (ledBend(wall)) return { error: 'A curved wall needs a matching support layout. Place and verify the individual picks in Rigging.' }
   const led = ledBuild(wall, elecOf(project.power))
   if (!led || led.mount !== 'flown' || !led.hang.length) return { error: 'Select a flown wall with hanging hardware first.' }
   if (project.objects.some((o) => o.kind === 'truss' && o.ledWallId === wall.id)) return { error: 'This wall already has a dedicated truss.' }

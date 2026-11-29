@@ -505,7 +505,7 @@ function SpeakerFields({ o, analysis }: { o: SpeakerArrayObj; analysis: Analysis
           </select>
         </Field>
         <Field label="Quantity">
-          <Num value={o.count} min={1} max={32} onChange={(count) => u({ count, splays: Array.from({ length: Math.max(0, count - 1) }, (_, i) => o.splays[i] ?? o.splays[o.splays.length - 1] ?? 2) })} />
+          <Num value={o.count} min={1} max={32} onChange={(count) => u({ count, splays: Array.from({ length: Math.max(0, count - 1) }, (_, i) => o.splays[i] ?? o.splays[o.splays.length - 1] ?? (t.minSplay === t.maxSplay ? t.minSplay ?? 2 : 2)) })} />
         </Field>
         <Field label="Ground stack"><input type="checkbox" checked={o.stack} onChange={(e) => u({ stack: e.target.checked })} /></Field>
         {t.rigging && <p className="hint">{t.rigging}</p>}
@@ -575,12 +575,12 @@ function SpeakerFields({ o, analysis }: { o: SpeakerArrayObj; analysis: Analysis
       </div>
       {o.count > 1 && (
         <div className="section">
-          <h4>Inter-element angles {t.maxSplay ? `(0–${t.maxSplay}°)` : ''}</h4>
+          <h4>Inter-element angles {t.minSplay === t.maxSplay && t.minSplay ? `(${t.minSplay}° fixed)` : t.maxSplay ? `(0–${t.maxSplay}°)` : ''}</h4>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
             {o.splays.map((a, i) => (
               <div key={i}>
                 <div style={{ fontSize: 10, color: 'var(--text-faint)' }}>{i + 1}–{i + 2}</div>
-                <Num value={a} step={0.5} min={0} max={t.maxSplay ?? 15} onChange={(v) => u({ splays: o.splays.map((x, j) => (j === i ? v : x)) })} />
+                <Num value={t.minSplay === t.maxSplay ? t.minSplay ?? a : a} disabled={t.minSplay === t.maxSplay && t.minSplay !== undefined} step={0.5} min={t.minSplay ?? 0} max={t.maxSplay ?? 15} onChange={(v) => u({ splays: o.splays.map((x, j) => (j === i ? v : x)) })} />
               </div>
             ))}
           </div>
@@ -593,7 +593,7 @@ function SpeakerFields({ o, analysis }: { o: SpeakerArrayObj; analysis: Analysis
           {!o.stack && o.pickMode === 'front-rear' && <><span>Front pick</span><span className={g.front < 0 ? 'bad' : ''}>{g.front.toFixed(1)} kg</span><span>Rear pick</span><span className={g.rear < 0 ? 'bad' : ''}>{g.rear.toFixed(1)} kg</span></>}
           {!o.stack && <><span>Bottom trim</span><span>{mmTxt(o.pos.z + g.bottomZ)}</span></>}
           <span>Array length</span><span>{mmTxt(Math.abs(g.bottomZ))}</span>
-          <span>Total splay</span><span>{(o.siteAngle + o.splays.reduce((s, x) => s + x, 0)).toFixed(1)}°</span>
+          <span>Total splay</span><span>{(g.els.at(-1)?.angle ?? o.siteAngle).toFixed(1)}°</span>
           <span>Attached to</span><span>{analysis.attached[o.id] ?? '—'}</span>
         </div>
         {t.approx && <p className="hint" style={{ marginTop: 6 }}>Approximate data. Confirm in the manufacturer's prediction software.</p>}
@@ -697,7 +697,7 @@ function LedWallFields({ o }: { o: BoxObj }) {
     <>
       <h4 style={{ marginTop: 10 }}>LED wall</h4>
       <Field label="Panel">
-        <select value={led.panelId} onChange={(e) => setLed({ panelId: e.target.value, panelW: undefined, panelH: undefined, maxW: undefined, avgW: undefined, kg: undefined, rigId: undefined, dataRuns: undefined, powerRuns: undefined, hidden: undefined, portRoutes: undefined })}>
+        <select value={led.panelId} onChange={(e) => setLed({ panelId: e.target.value, bendDeg: undefined, panelW: undefined, panelH: undefined, maxW: undefined, avgW: undefined, kg: undefined, rigId: undefined, dataRuns: undefined, powerRuns: undefined, hidden: undefined, portRoutes: undefined })}>
           {[...new Set(LED_PANELS.map((p) => p.maker))].map((m) => (
             <optgroup key={m} label={m}>{LED_PANELS.filter((p) => p.maker === m).map((p) => <option key={p.id} value={p.id}>{p.name} · {p.pitch} mm</option>)}</optgroup>
           ))}

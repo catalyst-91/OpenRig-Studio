@@ -9,7 +9,7 @@ import { SPAN_CASES, SPAN_SUPPORTS, aluminiumEI, allowableForSpan, solveBeam, ty
 import { TIERS, type MachineProfile } from '../engine/perf'
 import { openPdf, pdfPageUnderlay, parseDxf, dxfUnderlay, type PdfInfo, type DxfInfo } from '../library/underlay'
 import { autoSplay } from '../engine/acoustics'
-import { balancedPickOffset } from '../engine/analysis'
+import { arrayPickPoints, balancedPickOffset } from '../engine/analysis'
 import { defaultRig } from '../library/hardware'
 import { Field, MM, Modal, Num, mmTxt } from './ui'
 
@@ -322,14 +322,17 @@ export function AssistantModal() {
       const sp = findSpeaker(c.paType)
       const bump = sp.bumperId ? findSpeaker(sp.bumperId) : undefined
       for (const side of [-1, 1]) {
-        const a = makeArray(c.paType, { x: side * (c.stageW / 2 + 1.5), y: -0.5, z: c.paTrim }, c.paCount, bump?.weightKg ?? 60, side < 0 ? 'PA L' : 'PA R')
+        const a = makeArray(c.paType, { x: side * (c.stageW / 2 + 1.5), y: -0.5, z: c.paTrim }, Math.min(c.paCount, sp.maxFlownElements ?? c.paCount), bump?.weightKg ?? 60, side < 0 ? 'PA L' : 'PA R')
         a.role = 'main'
         const as = autoSplay(a, [], 4, 40, 1.6)
         a.siteAngle = as.siteAngle
         a.splays = as.splays
         a.pickOffset = balancedPickOffset(a)
         objs.push(a)
-        for (const off of [a.pickOffset - a.pickSpacing / 2, a.pickOffset + a.pickSpacing / 2]) objs.push(makeHoist('h1000-d8p', { x: a.pos.x, y: a.pos.y + off, z: c.paTrim }, `PA${side < 0 ? 'L' : 'R'}${off < 0 ? 'F' : 'R'}`, c.paTrim + 4))
+        for (const [i, pick] of arrayPickPoints(a).entries()) {
+          const suffix = a.pickMode === 'single' ? '' : i === 0 ? 'F' : 'R'
+          objs.push(makeHoist('h1000-d8p', pick, `PA${side < 0 ? 'L' : 'R'}${suffix}`, c.paTrim + 4))
+        }
       }
       if (c.subs) {
         for (let i = 0; i < c.subCount; i++) {

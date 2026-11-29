@@ -1,3 +1,4 @@
+import { ledArcPoint, ledBend, ledGrid } from '../engine/led'
 import { splColor, splGrid } from '../engine/acoustics'
 // SVG drawings in stage coordinates, used both on screen and in the PDF set.
 import type { FixtureObj, Project, SceneObj, SpeakerType, TrussObj } from '../lib/types'
@@ -128,11 +129,32 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
     if (s.kind !== 'box' || !vis(s)) continue
     const [w, h] = o.kind === 'front' ? [s.size.x, s.size.z] : o.kind === 'side' ? [s.size.y, s.size.z] : [s.size.x, s.size.y]
     const [x, y] = elevPt(s.pos)
-    out.push(`<rect x="${x - px(w) / 2}" y="${y - px(h) / 2}" width="${px(w)}" height="${px(h)}" fill="${o.dark ? '#262a30' : '#f2f2f2'}" stroke="${ink}" stroke-width="0.8" transform="${o.kind === 'lighting' || o.kind === 'rigging' || o.kind === 'audio' ? `rotate(${-s.rot.z} ${x} ${y})` : ''}"/>`)
+    const rect = (rx: number, ry: number, rw: number, rh: number, transform = '') =>
+      `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${o.dark ? '#262a30' : '#f2f2f2'}" stroke="${ink}" stroke-width="0.8" transform="${transform}"/>`
+    const plan = o.kind === 'lighting' || o.kind === 'rigging' || o.kind === 'audio'
+    const bend = s.led?.bendDeg ? ledBend(s) : 0
+    if (plan && bend) {
+      const { cols } = ledGrid(s)
+      const segments = Math.max(8, cols * 4)
+      const edge = (depth: number) => Array.from({ length: segments + 1 }, (_, i) => {
+        const [along, offset] = ledArcPoint(w * (i / segments - .5), depth, w, bend * cols)
+        return `${x + px(along)},${y - px(offset)}`
+      })
+      const points = [...edge(-s.size.y / 2), ...edge(s.size.y / 2).reverse()]
+      out.push(`<polygon points="${points.join(' ')}" fill="${o.dark ? '#262a30' : '#f2f2f2'}" stroke="${ink}" transform="rotate(${-s.rot.z} ${x} ${y})"/>`)
+    } else if (o.kind === 'front' && s.led?.hidden?.length) {
+      const { cols, rows } = ledGrid(s)
+      const hidden = new Set(s.led.hidden)
+      const cellW = px(w) / cols, cellH = px(h) / rows
+      for (let i = 0; i < cols * rows; i++) {
+        if (!hidden.has(i)) out.push(rect(x - px(w) / 2 + (i % cols) * cellW, y - px(h) / 2 + Math.floor(i / cols) * cellH, cellW, cellH))
+      }
+    } else {
+      out.push(rect(x - px(w) / 2, y - px(h) / 2, px(w), px(h), plan ? `rotate(${-s.rot.z} ${x} ${y})` : ''))
+    }
     if (o.labels) {
       // name in the box's lower-left corner so it doesn't sit under trusses and fixtures crossing the middle
-      const plan = o.kind === 'lighting' || o.kind === 'rigging' || o.kind === 'audio'
-      if (plan && !s.rot.z && px(w) > 60 && px(h) > 24) out.push(`<text x="${x - px(w) / 2 + 5}" y="${y + px(h) / 2 - 5}" font-size="9" fill="${ink}" opacity="0.75">${esc(s.name)}</text>`)
+      if (plan && !bend && !s.rot.z && px(w) > 60 && px(h) > 24) out.push(`<text x="${x - px(w) / 2 + 5}" y="${y + px(h) / 2 - 5}" font-size="9" fill="${ink}" opacity="0.75">${esc(s.name)}</text>`)
       else out.push(`<text x="${x}" y="${y + 3}" font-size="9" text-anchor="middle" fill="${ink}">${esc(s.name)}</text>`)
     }
   }

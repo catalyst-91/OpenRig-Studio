@@ -1,3 +1,4 @@
+import { ledBend, ledOutlineMask } from '../engine/led'
 import { sharedLedTiming } from '../engine/ledCanvas'
 import { LedSharedCanvas } from './LedSharedCanvas'
 // LED setup: pick the panel, processing and rigging, then drag data and power cables across the
@@ -6,7 +7,7 @@ import { LedSharedCanvas } from './LedSharedCanvas'
 import { useMemo, useRef, useState } from 'react'
 import { uid, useStore } from '../lib/store'
 import type { BoxObj, LedConfig, LedRun } from '../lib/types'
-import { Modal, Field, UtilBar, mmTxt } from './ui'
+import { Modal, Field, Num, UtilBar, mmTxt } from './ui'
 import { LED_PANELS } from '../library/power'
 import { LED_PROCESSORS } from '../library/db/led'
 import { autoRuns, cellRC, copyLedCabling, elecOf, ledBuild, runColour, type LedBuild } from '../engine/led'
@@ -42,6 +43,17 @@ export function LedSetupModal() {
   const controller = led.canvasLeader ? walls.find((wall) => wall.id === led.canvasLeader && wall.led && !wall.led.canvasLeader) : undefined
   const b = ledBuild({ ...o, led: controller ? { ...led, ...sharedLedTiming(controller) } : led }, elec)!
   const setLed = (patch: Partial<LedConfig>) => update(o.id, { led: { ...led, ...patch } })
+
+  const applyOutline = (shape: Parameters<typeof ledOutlineMask>[2]) => {
+    const hidden = ledOutlineMask(b.cols, b.rows, shape, b.widthM, b.heightM)
+    if (hidden.length === b.cols * b.rows) {
+      setCopyMessage('Use a larger grid or smaller cabinets for this outline.')
+      return
+    }
+    setLed({ hidden, dataRuns: undefined, powerRuns: undefined, portRoutes: undefined, canvasPortRoutes: undefined })
+    setSel(null)
+    setCopyMessage('Applied the outline and regenerated the cable runs. Undo restores the previous layout.')
+  }
 
   const copyCabling = (mirror: boolean) => {
     const source = walls.find((wall) => wall.id === copyFrom && wall.id !== o.id)
@@ -195,7 +207,7 @@ export function LedSetupModal() {
           </div>}
           {controller && <p className="hint">Timing and ports follow {controller.name}.</p>}
           <Field label="Panel">
-            <select value={led.panelId} onChange={(e) => setLed({ panelId: e.target.value, panelW: undefined, panelH: undefined, maxW: undefined, avgW: undefined, kg: undefined, rigId: undefined, dataRuns: undefined, powerRuns: undefined, hidden: undefined, portRoutes: undefined })}>
+            <select value={led.panelId} onChange={(e) => setLed({ panelId: e.target.value, bendDeg: undefined, panelW: undefined, panelH: undefined, maxW: undefined, avgW: undefined, kg: undefined, rigId: undefined, dataRuns: undefined, powerRuns: undefined, hidden: undefined, portRoutes: undefined })}>
               {[...new Set(LED_PANELS.map((p) => p.maker))].map((m) => (
                 <optgroup key={m} label={m}>{LED_PANELS.filter((p) => p.maker === m).map((p) => <option key={p.id} value={p.id}>{p.name} · {p.pitch} mm</option>)}</optgroup>
               ))}
@@ -237,8 +249,16 @@ export function LedSetupModal() {
               {b.rigOptions.filter((r) => (b.mount === 'flown' ? ['hang-bar', 'flying-frame'] : b.mount === 'ground' ? ['ground-stack'] : ['floor-frame']).includes(r.kind)).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
           </Field>
+          {b.panel.type === 'flex' && b.panel.curve && <Field label="Bend per cabinet">
+            <Num value={ledBend(o, b.cols)} min={Math.max(b.panel.curve[0], -360 / b.cols)} max={Math.min(b.panel.curve[1], 360 / b.cols)}
+              step={b.panel.bendStep ?? 1} unit="°" onChange={(angle) => {
+                const step = b.panel.bendStep ?? 1
+                setLed({ bendDeg: Math.round(angle / step) * step })
+              }} />
+          </Field>}
           <CustomLedHardware key={o.id} led={led} build={b} setLed={setLed} />
 
+          {b.panel.sourceUrl && <a href={b.panel.sourceUrl} target="_blank" rel="noreferrer">Cabinet specifications ↗</a>}
           <Summary b={b} />
         </div>
 
@@ -261,7 +281,14 @@ export function LedSetupModal() {
                 </div>
               </>
             )}
-            {mode === 'panels' && <span className="led-lim">Click or drag to leave panels out (cut-outs, stepped edges)</span>}
+            {mode === 'panels' && <>
+              <span className="led-lim">Click or drag to leave panels out</span>
+              <div className="btns">
+                <button className="btn small" onClick={() => applyOutline('rectangle')}>Rectangle</button>
+                <button className="btn small" onClick={() => applyOutline('triangle')}>Triangle</button>
+                <button className="btn small" onClick={() => applyOutline('circle')}>Circle</button>
+              </div>
+            </>}
           </div>
 
           {mode === 'ports' ? <><LedSharedCanvas wall={o} />{!led.canvasLeader && <LedConnections key={o.id} led={led} build={b} setLed={setLed} />}</> : <>
@@ -344,7 +371,7 @@ function Summary({ b }: { b: LedBuild }) {
         <span>Power runs</span><span>{b.powerRuns.length}</span>
         <span>Weight</span><span>{b.totalKg.toFixed(0)} kg ({b.panelKg.toFixed(0)} panels + {b.rigKg.toFixed(0)} rigging + {b.cableKg.toFixed(0)} cable)</span>
         {b.mount === 'flown' && <><span>Hanging</span><span>{b.bars.length} bars · {b.hang.length} points · max {Math.max(0, ...b.hang.map((h) => h.kg)).toFixed(0)} kg/point</span></>}
-        {b.maxHigh && <><span>Max height</span><span>{b.maxHigh} panels on this rigging</span></>}
+        {!!b.maxHigh && Number.isFinite(b.maxHigh) && <><span>Max height</span><span>{b.maxHigh} panels on this rigging</span></>}
       </div>
       {warn.length > 0 && <ul className="led-warn">{warn.slice(0, 8).map((w, i) => <li key={i}><AlertTriangle size={12} /> {w}</li>)}{warn.length > 8 && <li>…and {warn.length - 8} more</li>}</ul>}
       {b.panel.approx && <p className="hint">Panel, processor and rigging figures are typical – check the manufacturer's manual.</p>}

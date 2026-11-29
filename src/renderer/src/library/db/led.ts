@@ -27,10 +27,13 @@ export interface LedPanel {
   maxHigh?: number // max panels hung from one hanging bar
   stackMax?: number // max panels ground-stacked with the standard frame
   rig?: string[] // compatible rigging items (LED_RIG ids)
+  bendStep?: number
   curve?: [number, number] // curve range in degrees (concave, convex)
   powerConn?: string
   dataConn?: string
   approx?: boolean
+  sourceUrl?: string
+  installationOnly?: boolean
 }
 
 export interface LedProcessor {
@@ -62,6 +65,7 @@ export interface LedRigItem {
   maxHigh?: number // panels high this item allows
   makers?: string[] // empty = generic
   notes?: string
+  referenceOnly?: boolean
 }
 
 /** Pixels-per-port at 8-bit/60 Hz and how 10/12-bit reduce it. Indicative figures from processor manuals. */
@@ -120,6 +124,28 @@ const P = (
   maxW, avgW, kg, type, proc, perPower230, perPower120: o.perPower120 ?? Math.max(1, Math.floor(perPower230 * 0.5)),
   maxHigh, rig: [...rig, ...G], approx: true, powerConn: o.powerConn ?? 'powerCON TRUE1', dataConn: o.dataConn ?? 'etherCON', ...o
 })
+
+const ABSEN_PL_SPEC = 'https://www.usabsen.com/wp-content/uploads/2025/02/PL-V2-Spec-NA1-PL-V2-Spec-NA1.pdf'
+
+type CabinetRow = [w: number, h: number, kg: number, pxW: number, pxH: number]
+function eventPixels(series: string, model: string, pitch: number, maxWm2: number, avgWm2: number,
+  type: LedType, path: string, rows: CabinetRow[], installationOnly = false): LedPanel[] {
+  return rows.map(([wmm, hmm, kg, pxW, pxH]) => {
+    const w = wmm / 1000, h = hmm / 1000
+    return {
+      id: 'eventpixels-' + model.toLowerCase().replace('.', '') + '-' + wmm + 'x' + hmm,
+      maker: 'Event Pixels', series, name: `${model} (${wmm} × ${hmm})`, pitch, w, h, kg, pxW, pxH, type,
+      maxW: Math.round(maxWm2 * w * h * 100) / 100, avgW: Math.round(avgWm2 * w * h * 100) / 100,
+      sourceUrl: 'https://eventpixels.com.au/' + path, installationOnly, approx: true
+    }
+  })
+}
+
+const eventFpl = (model: string, pitch: number, power: [number, number], pixels: [short: number, square: number, long: number]) =>
+  eventPixels('FPL', model, pitch, ...power, 'outdoor', 'collections/fpl-series', [
+    [750, 500, 16, pixels[1], pixels[0]], [750, 750, 23, pixels[1], pixels[1]],
+    [1000, 500, 20, pixels[2], pixels[0]], [1000, 750, 27, pixels[2], pixels[1]]
+  ], true)
 
 export const LED_DB: LedPanel[] = [
   // Manufacturer cabinet dimensions, resolution, weight and power. Accessory limits are separate.
@@ -218,6 +244,15 @@ export const LED_DB: LedPanel[] = [
 
   // ---- Absen ----
   P('absen-pl25', 'Absen', 'Polaris', 'PL2.5 Pro V2', 500, 500, 2.5, 160, 55, 7.5, 'touring', 'novastar', 14, 20, ['absen-hang-1', 'absen-hang-2', 'absen-ground', 'absen-curve'], { curve: [-10, 10] }),
+  // Absen NA specifications V20240914 (Pro) and V20240729 (Plus). Link-through per PL V2 manual.
+  P('absen-pl29-pro-half', 'Absen', 'Polaris', 'PL2.9 Pro V2 Half (500 × 500)', 500, 500, 2.97, 152.5, 51, 8, 'outdoor', 'novastar', 14, 20,
+    ['absen-hang-1', 'absen-hang-2', 'absen-ground'], { pxW: 168, pxH: 168, perPower120: 7, sourceUrl: ABSEN_PL_SPEC }),
+  P('absen-pl29-pro-full', 'Absen', 'Polaris', 'PL2.9 Pro V2 Full (500 × 1000)', 500, 1000, 2.97, 305, 102, 13, 'outdoor', 'novastar', 7, 10,
+    ['absen-hang-1', 'absen-hang-2', 'absen-ground'], { pxW: 168, pxH: 336, perPower120: 4, sourceUrl: ABSEN_PL_SPEC }),
+  P('absen-pl29-plus-half', 'Absen', 'Polaris', 'PL2.9 Plus V2 Half (500 × 500)', 500, 500, 2.97, 140, 46.75, 7.8, 'touring', 'novastar', 24, 20,
+    ['absen-hang-1', 'absen-hang-2', 'absen-ground'], { pxW: 168, pxH: 168, perPower120: 12, sourceUrl: ABSEN_PL_SPEC }),
+  P('absen-pl29-plus-full', 'Absen', 'Polaris', 'PL2.9 Plus V2 Full (500 × 1000)', 500, 1000, 2.97, 280, 93.5, 12.5, 'touring', 'novastar', 12, 10,
+    ['absen-hang-1', 'absen-hang-2', 'absen-ground'], { pxW: 168, pxH: 336, perPower120: 6, sourceUrl: ABSEN_PL_SPEC }),
   P('absen-pl39', 'Absen', 'Polaris', 'PL3.9 Pro V2 (500 × 1000)', 500, 1000, 3.9, 300, 100, 13, 'touring', 'novastar', 8, 14, ['absen-hang-1', 'absen-hang-2', 'absen-ground', 'absen-curve']),
   P('absen-ju26', 'Absen', 'JU', 'JU2.6 Lite', 500, 500, 2.6, 180, 60, 7.2, 'touring', 'novastar', 14, 16, ['absen-hang-1', 'absen-ground']),
   P('absen-a27', 'Absen', 'Acclaim', 'A27 Plus', 600, 337.5, 2.7, 135, 45, 6.8, 'fine-pitch', 'novastar', 16, 12, ['absen-hang-1', 'absen-ground']),
@@ -254,13 +289,62 @@ export const LED_DB: LedPanel[] = [
   P('chauvet-f4t', 'Chauvet Professional', 'F', 'F4T transparent', 500, 1000, 4.8, 220, 75, 7.5, 'transparent', 'novastar', 10, 14),
   P('adj-vs2', 'ADJ', 'VS', 'VS2 (500 × 500)', 500, 500, 2.5, 150, 50, 7.5, 'touring', 'novastar', 14, 12),
 
+  // Cabinet specifications and hardware references from Absen, ROE Visual and INFiLED.
+  ...([
+    ['absen-fl25', 'FL2.5 (PL2.5 Pro V2)', 2.5, 200, 170, 57.5, 7],
+    ['absen-fl26', 'FL2.6 (Flex V2)', 2.604, 192, 150, 50, 7],
+    ['absen-fl29', 'FL2.9', 2.97, 168, 124.5, 41.5, 7],
+    ['absen-saturn19c', 'Saturn SA1.9-C', 1.953, 256, 110, 36.5, 9],
+    ['absen-saturn26c', 'Saturn SA2.6-C', 2.604, 192, 135, 45, 9]
+  ] as const).map(([id, name, pitch, pixels, maxW, avgW, kg]): LedPanel => {
+    const saturn = id.includes('saturn')
+    return {
+      id, name, maker: 'Absen', series: saturn ? 'Saturn-C' : 'Flex', w: .5, h: .5, pitch, pxW: pixels, pxH: pixels,
+      maxW, avgW, kg, type: 'flex', proc: 'novastar', curve: saturn ? [-30, 30] : [-45, 45], bendStep: saturn ? 1.25 : undefined,
+      maxHigh: saturn ? undefined : 2, rig: saturn ? ['absen-saturn-flex-hang', 'absen-saturn-flex-stack'] : ['absen-flex-block', 'absen-flex-stack'],
+      sourceUrl: saturn ? 'https://www.absen.com/product/sa-c-series' : 'https://www.usabsen.com/wp-content/uploads/2024/04/-FL-Series-Cutsheet-NA-20240204.pdf',
+      approx: true
+    }
+  }),
+  { id: 'roe-ruby-c15f', maker: 'ROE Visual', series: 'Ruby-C', name: 'Ruby RB-C1.5F', type: 'flex', proc: 'megapixel',
+    w: .5, h: .5, pitch: 1.5625, pxW: 320, pxH: 320, kg: 8.58, maxW: 140, avgW: 70, curve: [-20, 20], maxHigh: 20, stackMax: 12,
+    rig: ['roe-ruby-c-hang', 'roe-ruby-c-stack'], sourceUrl: 'https://www.roevisual.com/us-en/products/ruby-c', approx: true },
+  { id: 'infiled-xmk3-195', maker: 'INFiLED', series: 'Xmk3', name: 'Xmk3 1.95 M2', type: 'flex', proc: 'novastar',
+    w: .5, h: .5, pitch: 1.953, pxW: 256, pxH: 256, kg: 7.7, maxW: 150, avgW: 50, curve: [-45, 45], maxHigh: 18, stackMax: 18,
+    rig: ['infiled-xmk3-hang', 'infiled-xmk3-stack'], sourceUrl: 'https://www.infiled.com/products-infiled/il-rss-irx1-95m2mk3/', approx: true },
+
   // ---- Flex / creative ----
   P('roe-strip-flex', 'ROE Visual', 'Topaz', 'Topaz flexible 2.8', 480, 240, 2.8, 60, 20, 1.2, 'flex', 'brompton', 30, 0),
-  P('generic-flex-320', 'Generic', 'Flex', 'Flexible module 320 × 160', 320, 160, 2.5, 30, 10, 0.4, 'flex', 'novastar', 40, 0)
+  P('generic-flex-320', 'Generic', 'Flex', 'Flexible module 320 × 160', 320, 160, 2.5, 30, 10, 0.4, 'flex', 'novastar', 40, 0),
+  ...eventPixels('TUNA', 'TUNA2.6', 2.6, 665, 222, 'outdoor', 'collections/tuna-series-outdoor', [[500, 500, 7.6, 192, 192], [500, 1000, 12.8, 192, 384]]),
+  ...eventPixels('TUNA', 'TUNA2.9', 2.97, 480, 160, 'outdoor', 'collections/tuna-series-outdoor', [[500, 500, 7.6, 168, 168]]),
+  ...eventPixels('TUNA', 'TUNA3.9', 3.91, 720, 240, 'outdoor', 'collections/tuna-series-outdoor', [[500, 500, 7.6, 128, 128], [500, 1000, 12.8, 128, 256]]),
+  ...eventFpl('FPL3.1', 3.125, [665, 222], [160, 240, 320]),
+  ...eventFpl('FPL3.9', 3.90625, [750, 250], [128, 192, 256]),
+  ...eventFpl('FPL4.8', 4.8077, [720, 240], [104, 156, 208]),
+  ...eventPixels('FPK', 'FPK2', 2, 480, 160, 'fine-pitch', 'collections/indoor-installation',
+    [[512, 576, 8, 256, 288], [768, 576, 12, 384, 288], [1024, 576, 15, 512, 288]], true),
+  ...eventPixels('FPK', 'FPK2.6', 2.667, 480, 160, 'fine-pitch', 'collections/indoor-installation',
+    [[512, 576, 8, 192, 216], [768, 576, 12, 288, 216], [1024, 576, 15, 384, 216]], true),
+  ...eventPixels('FPX', 'FPX1.9', 1.953, 650, 217, 'fine-pitch', 'collections/indoor-installation',
+    [[500, 250, 3, 256, 128], [500, 500, 6, 256, 256], [1000, 500, 18, 512, 256]], true),
+  ...eventPixels('FPX', 'FPX2.4', 2.404, 650, 217, 'fine-pitch', 'collections/indoor-installation',
+    [[500, 500, 6, 208, 208], [1000, 500, 18, 416, 208]], true),
+  ...eventPixels('VD', 'VD3IP', 3, 1000, 600, 'touring', 'products/vd3ip', [[576, 576, 12.5, 192, 192]]),
+  ...eventPixels('VD', 'VD2.6IP500MI', 2.604, 640, 200, 'touring', 'products/vd2-6ip500mi', [[500, 500, 7.1, 192, 192]]),
+  ...eventPixels('VD', 'VD3.91IT500XC', 3.91, 600, 240, 'transparent', 'products/vd3-91it', [[500, 500, 4, 128, 64]]),
 ]
 
 /** LED rigging and support hardware. Indicative weights and limits. */
 export const LED_RIG: LedRigItem[] = [
+  { id: 'absen-flex-block', name: 'Absen Flex independent hanging block', kind: 'hang-bar', wide: 1, kg: 0, maxHigh: 2, referenceOnly: true },
+  { id: 'absen-flex-stack', name: 'Absen Flex stacking system with curve connections', kind: 'ground-stack', wide: 1, kg: 0, referenceOnly: true },
+  { id: 'absen-saturn-flex-hang', name: 'Absen Saturn-C compatible hanging assembly', kind: 'hang-bar', wide: 1, kg: 0, referenceOnly: true },
+  { id: 'absen-saturn-flex-stack', name: 'Absen Saturn-C compatible stacking assembly', kind: 'ground-stack', wide: 1, kg: 0, referenceOnly: true },
+  { id: 'roe-ruby-c-hang', name: 'ROE Ruby-C hanging bar and curve connection plate', kind: 'hang-bar', wide: 1, kg: 0, referenceOnly: true },
+  { id: 'roe-ruby-c-stack', name: 'ROE Ruby-C base bar, base truss and rear bridge', kind: 'ground-stack', wide: 1, kg: 0, referenceOnly: true },
+  { id: 'infiled-xmk3-hang', name: 'INFiLED Xmk3 compatible hanging assembly', kind: 'hang-bar', wide: 1, kg: 0, referenceOnly: true },
+  { id: 'infiled-xmk3-stack', name: 'INFiLED Xmk3 compatible stacking assembly', kind: 'ground-stack', wide: 1, kg: 0, referenceOnly: true },
   { id: 'chauvet-rb-f50', name: 'Chauvet RB-F50CM rig bar', kind: 'hang-bar', wide: 1, kg: 4, wllKg: 295, picks: 1, makers: ['Chauvet Professional'], notes: 'F-Series bar. Verify attachment configuration and panel orientation in the manufacturer manual.' },
   { id: 'chauvet-f-ground', name: 'Chauvet Ground Stack Kit', kind: 'ground-stack', wide: 4, kg: 79.4, maxHigh: 3, makers: ['Chauvet Professional'], notes: '3 m maximum stack, 2 m maximum width. Weight excludes ballast; use the manual for site-specific ballast.' },
   { id: 'generic-hang-1', name: 'Single hanging bar (1 panel)', kind: 'hang-bar', wide: 1, kg: 3, wllKg: 400, picks: 1, maxHigh: 20 },

@@ -112,7 +112,9 @@ export function CustomLedHardware({ led, build, setLed }: Props) {
     <summary>Custom hardware</summary>
     <div className="btns">
       {!item && <button className="btn small" onClick={() => {
-        const customRig: LedRigItem = { id: `custom:${uid()}`, name: 'Custom hardware', kind: LED_MOUNTS[build.mount][0], wide: 1, kg: 0 }
+        const reference = build.rig?.referenceOnly ? build.rig : undefined
+        const customRig: LedRigItem = { id: `custom:${uid()}`, name: reference?.name ?? 'Custom hardware',
+          kind: reference?.kind ?? LED_MOUNTS[build.mount][0], wide: reference?.wide ?? 1, kg: 0, maxHigh: reference?.maxHigh }
         setLed({ customRig, rigId: customRig.id })
       }}>Add custom</button>}
       <button className="btn small" onClick={() => void importHardware()}>Import JSON</button>

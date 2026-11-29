@@ -7,6 +7,7 @@ interface Chord { id: string; label: string; y: number; z: number }
 
 export function sectionChords(type: TrussType, ring = false): Chord[] {
   const s = type.chordSpacing / 2
+  const w = type.width === undefined ? s : (type.width - type.chordD) / 2
   const chord = (id: string, label: string, y: number, z: number) => ({ id, label, y, z })
   const near = ring ? 'inner' : '−Y'
   const far = ring ? 'outer' : '+Y'
@@ -18,8 +19,8 @@ export function sectionChords(type: TrussType, ring = false): Chord[] {
     chord('top', 'Top centre', 0, s * 1.155)
   ]
   return [
-    chord('bottom-near', 'Bottom ' + near, -s, -s), chord('bottom-far', 'Bottom ' + far, s, -s),
-    chord('top-far', 'Top ' + far, s, s), chord('top-near', 'Top ' + near, -s, s),
+    chord('bottom-near', 'Bottom ' + near, -w, -s), chord('bottom-far', 'Bottom ' + far, w, -s),
+    chord('top-far', 'Top ' + far, w, s), chord('top-near', 'Top ' + near, -w, s),
     ...(type.fifthChord ? [chord('bottom-centre', 'Fifth · bottom centre', 0, -s)] : [])
   ]
 }

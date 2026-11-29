@@ -1,8 +1,8 @@
 import { readLedHardware, writeLedHardware } from '../src/renderer/src/library/ledHardware'
 import { describe, it, expect } from 'vitest'
 import { newProject, makeBox, makeArray, makeHoist, makeTruss } from '../src/renderer/src/lib/store'
-import { copyLedCabling, ledBuild, snakePath } from '../src/renderer/src/engine/led'
-import { analyse } from '../src/renderer/src/engine/analysis'
+import { copyLedCabling, ledBend, ledBuild, ledOutlineMask, snakePath } from '../src/renderer/src/engine/led'
+import { analyse, arrayGeometry } from '../src/renderer/src/engine/analysis'
 import { planPower } from '../src/renderer/src/engine/power'
 import { SPEAKER_TYPES, findSpeaker, bumpersFor, findTruss } from '../src/renderer/src/library/builtin'
 import { DB_FIXTURES } from '../src/renderer/src/library/db/fixtures'
@@ -220,5 +220,51 @@ describe('LED wall cable reuse and extender outputs', () => {
     expect(build.hang).toHaveLength(2)
     expect(build.warnings.some((warning) => warning.includes('over the Custom beam WLL'))).toBe(true)
     expect(() => readLedHardware(writeLedHardware({ ...item, wide: 0 }))).toThrow()
+  })
+})
+
+describe('expanded LED and VRX libraries', () => {
+  it('uses published cabinet sizes and watts for Absen and Event Pixels', () => {
+    const half = ledBuild(wall('absen-pl29-pro-half', 1, 1))!
+    const full = ledBuild(wall('absen-pl29-pro-full', 1, 1))!
+    const tuna = ledBuild(wall('eventpixels-tuna29-500x500', 1, 1))!
+    expect([half.n, half.maxW, half.panelKg, half.resH]).toEqual([4, 610, 32, 336])
+    expect([full.n, full.maxW, full.panelKg, full.resH]).toEqual([2, 610, 26, 336])
+    expect([tuna.n, tuna.maxW, tuna.panelKg]).toEqual([4, 480, 30.4])
+  })
+
+  it('excludes unused cabinets from shaped-wall power and runs', () => {
+    const b = wall('absen-pl29-pro-half', 2.5, 2.5)
+    b.led!.hidden = ledOutlineMask(5, 5, 'circle')
+    const circle = ledBuild(b)!
+    expect(circle.n).toBe(21)
+    expect(circle.dataRuns.flatMap((run) => run.run.cells).sort((a, b) => a - b)).toEqual(circle.cells)
+    expect(circle.maxW).toBe(21 * 152.5)
+    expect(ledOutlineMask(5, 5, 'triangle')).toHaveLength(12)
+  })
+
+  it('bends flexible walls and requires verified hardware before assigning picks', () => {
+    const b = wall('absen-fl29', 2, 1)
+    b.led!.bendDeg = 30
+    expect(ledBend(b)).toBe(30)
+    expect(ledBuild(b)!.hang).toHaveLength(0)
+    const id = 'custom:verified'
+    b.led!.customRig = { id, name: 'Verified flex mount', kind: 'hang-bar', kg: 2, wllKg: 90, wide: 1 }
+    b.led!.rigId = id
+    const curved = ledBuild(b)!
+    expect(curved.hang).toHaveLength(4)
+    expect(curved.hang[0].world.y).toBeLessThan(curved.hang[1].world.y)
+    expect(curved.maxW).toBe(8 * 124.5)
+    b.led!.bendDeg = 90
+    expect(ledBend(b)).toBe(45)
+  })
+
+  it('models the VRX as fixed curvature and flags excess powered elements', () => {
+    const p = newProject()
+    const a = makeArray('jbl-vrx932lap', { x: 0, y: 2, z: 5 }, 6, 5)
+    p.objects.push(a)
+    expect(a.pickMode).toBe('single')
+    expect(arrayGeometry(a).els.map((element) => element.angle)).toEqual([0, 15, 30, 45, 60, 75])
+    expect(analyse(p).warnings.some((warning) => warning.text.includes('limit of 5'))).toBe(true)
   })
 })

@@ -3,7 +3,7 @@ import { blockedFixture } from '../engine/fixtureClearance'
 import { resolveHandoverPaths } from '../engine/handoverPaths'
 import { create } from 'zustand'
 import type { TitleBlock, FixtureObj, FixtureType, HoistObj, Project, SceneObj, SpeakerArrayObj, SpeakerType, TrussObj, Vec3, BoxObj, FocusObj } from './types'
-import { GENERIC_FIXTURES } from '../library/builtin'
+import { GENERIC_FIXTURES, findSpeaker } from '../library/builtin'
 import type { ShareEntry } from '../library/gdtf'
 import { applyJoint, findJoints, type JointCandidate } from '../engine/joints'
 import { analyse } from '../engine/analysis'
@@ -232,6 +232,7 @@ export const useStore = create<State>((set, get) => ({
         if (c.kind === 'hoist') {
           delete c.housePointId
           delete c.supportTrussId
+          delete c.directLoadId
         }
         return c
       })
@@ -339,15 +340,17 @@ export function makeFixture(p: Project, typeId: string, pos: Vec3, extra: Partia
   }
 }
 export function makeArray(typeId: string, pos: Vec3, count: number, bumperKg: number, name = 'PA L'): SpeakerArrayObj {
+  const type = findSpeaker(typeId)
+  const frame = type.bumperId ? findSpeaker(type.bumperId) : undefined
   return {
     ...base(name, 'Audio', pos),
     kind: 'speaker',
     typeId,
     count,
-    splays: Array.from({ length: Math.max(0, count - 1) }, (_, i) => Math.min(10, 1 + i * 0.8)),
+    splays: Array.from({ length: Math.max(0, count - 1) }, (_, i) => type.minSplay === type.maxSplay ? (type.minSplay ?? Math.min(10, 1 + i * 0.8)) : Math.min(10, 1 + i * 0.8)),
     siteAngle: 0,
     bumperKg,
-    pickMode: 'front-rear',
+    pickMode: frame?.rig?.picks === 1 ? 'single' : 'front-rear',
     pickSpacing: 0.6,
     frontPickFrac: 0.5,
     stack: false

@@ -1,3 +1,4 @@
+import { ledCutoutGeometry } from './ledGeometry'
 import { sectionChords } from '../engine/trussChords'
 import { SCREEN_ATTACHMENTS } from '../engine/projectionMount'
 import { SetPieceMesh } from './setMeshes'
@@ -47,7 +48,7 @@ export function trussGeometry(typeId: string, L: number, detail: TierSettings['t
   const s = t.chordSpacing / 2
   let g: THREE.BufferGeometry
   if (detail === 'box') {
-    g = new THREE.BoxGeometry(L, t.depth, t.depth)
+    g = new THREE.BoxGeometry(L, t.width ?? t.depth, t.depth)
     g.translate(L / 2, 0, 0)
   } else {
     const parts: THREE.BufferGeometry[] = []
@@ -335,6 +336,7 @@ export function SpeakerMesh({ o, selected, user }: { o: SpeakerArrayObj; selecte
 }
 
 export function BoxMesh({ o, selected }: { o: BoxObj; selected: boolean }) {
+  const cabinetGeometry = useMemo(() => ledCutoutGeometry(o), [o])
   const realistic = useStore((s) => s.renderMode === 'real')
   if (o.role !== 'screen') {
     const mat = o.material ?? (realistic && o.role === 'deck' ? 'marley-black' : undefined)
@@ -342,8 +344,8 @@ export function BoxMesh({ o, selected }: { o: BoxObj; selected: boolean }) {
   }
   return (
     <group>
-      <mesh castShadow receiveShadow>
-        <boxGeometry args={[o.size.x, o.size.y, o.size.z]} />
+      <mesh castShadow receiveShadow geometry={cabinetGeometry}>
+        {!cabinetGeometry && <boxGeometry args={[o.size.x, o.size.y, o.size.z]} />}
         <meshStandardMaterial color={selected ? SEL : o.projection ? '#d9e2eb' : '#0b0c0e'} roughness={o.projection ? 0.85 : 0.4} />
       </mesh>
       {o.projection?.screenMount && !o.projection.surface && <ProjectionScreenMount screen={o} />}

@@ -123,6 +123,13 @@ export const DB_SPEAKERS: SpeakerType[] = [
   P('meyer-mjf210', 'Meyer Sound', 'MJF-210 monitor', 30, 650, 330, 460, 135, 50, 70, { active: true, powerW: 420 }),
 
   // ---------- JBL Professional ----------
+  // JBL VRX900 user guides and JBL/Hibino VRX-AF product details.
+  L('jbl-vrx932la', 'JBL Professional', 'VRX932LA', 21, 597, 349, 376, 15, ['jbl-vrx-af'], 130, 100, 15,
+    { minSplay: 15, splaySteps: [15], maxFlownElements: 6, rigging: 'Constant-curvature cabinet with integral links' }),
+  L('jbl-vrx932la-1', 'JBL Professional', 'VRX932LA-1', 21, 597, 349, 376, 15, ['jbl-vrx-af'], 130, 100, 15,
+    { minSplay: 15, splaySteps: [15], maxFlownElements: 6, rigging: 'Constant-curvature cabinet with integral links' }),
+  L('jbl-vrx932lap', 'JBL Professional', 'VRX932LAP', 24, 597, 349, 444, 15, ['jbl-vrx-af'], 136, 100, 15,
+    { minSplay: 15, splaySteps: [15], maxFlownElements: 5, active: true, rigging: 'Constant-curvature cabinet with integral links' }),
   L('jbl-vtxa6', 'JBL Professional', 'VTX A6', 18, 560, 190, 380, 15, ['jbl-a6-bump'], 134, 110, 15, { rigging: COMP }),
   L('jbl-vtxv25', 'JBL Professional', 'VTX V25-II', 94, 1240, 400, 610, 10, ['jbl-v25-bump'], 149, 90, 10, { rigging: COMP }),
   L('jbl-vtxv20', 'JBL Professional', 'VTX V20', 55, 1020, 300, 500, 15, ['jbl-v20-bump'], 143, 100, 15, { rigging: COMP }),
@@ -220,6 +227,9 @@ export const DB_SPEAKERS: SpeakerType[] = [
   B('meyer-mina-bump', 'Meyer Sound', 'MG-MINA grid', 12, 560, 600, { maxBoxes: 16, picks: 2, pickSpanM: 0.4, stackMax: 4 }),
   B('meyer-lina-bump', 'Meyer Sound', 'MG-LINA grid', 14, 640, 600, { maxBoxes: 16, picks: 2, pickSpanM: 0.4, stackMax: 4 }),
   // JBL
+  B('jbl-vrx-af', 'JBL Professional', 'VRX-AF / VRX932LA-AF', 5, 635, 445, {
+    maxBoxes: 6, picks: 1, notes: 'Check the JBL deployment tables for array limits, pick holes and permitted suspension configurations.'
+  }, 51),
   B('jbl-a6-bump', 'JBL Professional', 'VTX A6 array frame', 14, 600, 520, { maxBoxes: 16, picks: 2, pickSpanM: 0.35, pickHoles: 15, holePitchMm: 25 }),
   B('jbl-v25-bump', 'JBL Professional', 'VTX V25 array frame', 60, 1280, 950, { maxBoxes: 24, picks: 2, pickSpanM: 0.75 }),
   B('jbl-v20-bump', 'JBL Professional', 'VTX V20 array frame', 38, 1060, 800, { maxBoxes: 18, picks: 2, pickSpanM: 0.6 }),

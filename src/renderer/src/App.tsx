@@ -19,6 +19,7 @@ import { importMVR } from './export/console'
 import { PowerTable } from './panels/PowerPanel'
 import { Boundary } from './panels/Boundary'
 import { HousePointsModal, LedSupportModal } from './panels/VenueRigging'
+import { StandaloneHoist } from './panels/StandaloneHoist'
 import { LedSetupModal } from './panels/LedSetup'
 import { CommandPalette, JoinPrompt, ShortcutsModal, Welcome, pushRecent } from './panels/Extras'
 import { useMeasure } from './views/Viewport3D'
@@ -328,6 +329,8 @@ export function App() {
             {s.placing && center === '3d' && <div className="placing-hint">Placing: click in the view · Shift-click to place several · Esc to stop</div>}
             {s.measure && center === '3d' && <div className="placing-hint">Measuring: click two points on objects or the floor · Esc to finish</div>}
             {center === '3d' && <JoinPrompt />}
+            {center === '3d' && !s.joinPrompt && !s.ledSupportWall && !s.placing && s.selection.length === 1 &&
+              analysis.standalonePicks[s.selection[0]] && <StandaloneHoist key={s.selection[0]} id={s.selection[0]} picks={analysis.standalonePicks[s.selection[0]]} />}
             {center === '3d' && <Welcome open={open} importMvr={importMvrFile} />}
           </div>
         </div>

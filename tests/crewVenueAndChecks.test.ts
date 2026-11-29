@@ -93,7 +93,7 @@ describe('crew, venue and working checks', () => {
     p.objects.push(a, b, truss)
     expect(blockedFixture(p, b)?.id).toBe(a.id)
     const warnings = analyse(p, []).warnings
-    expect(warnings.some((w) => w.id === a.id && w.level === 'error' && w.text.includes('no truss connection'))).toBe(true)
+    expect(warnings.some((w) => w.id === a.id && w.level === 'error' && w.text.includes('no truss or hoist connection'))).toBe(true)
     expect(warnings.some((w) => w.id === truss.id && w.text.includes('no connected motors'))).toBe(true)
   })
 

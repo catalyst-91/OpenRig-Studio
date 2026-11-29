@@ -29,6 +29,8 @@ export interface TrussType {
   model: string
   shape: 'box' | 'tri' | 'ladder'
   depth: number // outer size, m
+  width?: number // outer width for rectangular sections, m
+  sourceUrl?: string
   chordSpacing: number // chord centre-to-centre, m
   chordD: number // chord OD, m
   chordT: number // chord wall, m
@@ -50,6 +52,7 @@ export interface SpeakerType {
   kind: 'line-array' | 'sub' | 'point-source' | 'bumper'
   weightKg: number
   dims: { w: number; h: number; d: number } // m
+  maxFlownElements?: number
   maxSplay?: number // deg
   minSplay?: number
   splaySteps?: number[]
@@ -134,6 +137,7 @@ export interface HoistObj extends BaseObj {
   dynamicFactor: number
   pointName?: string
   supportTrussId?: string
+  directLoadId?: string
   housePointId?: string
   rig?: import('../library/hardware').RigSettings // roof attachment → motor → chain → truss attachment
 }
@@ -220,6 +224,7 @@ export type SetMaterial = 'paint' | 'stage-black' | 'marley-black' | 'marley-whi
 
 /** LED wall build: panel, processing, rigging and the data/power runs drawn in the LED configuration window. */
 export interface LedConfig {
+  bendDeg?: number // horizontal arc angle per flexible cabinet
   panelId: string
   panelW?: number
   panelH?: number

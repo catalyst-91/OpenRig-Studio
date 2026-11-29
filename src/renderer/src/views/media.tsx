@@ -1,3 +1,4 @@
+import { ledCutoutGeometry } from './ledGeometry'
 import { useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
 import type { BoxObj, Underlay } from '../lib/types'
@@ -72,6 +73,7 @@ export async function listCameras() {
 export function ScreenFace({ o }: { o: BoxObj }) {
   const [tex, setTex] = useState<THREE.Texture | null>(null)
   const m = o.media
+  const cabinetGeometry = useMemo(() => tex ? ledCutoutGeometry(o, true) : undefined, [o, tex])
   useEffect(() => {
     let live = true
     if (!m || m.kind === 'none') return setTex(null)
@@ -84,8 +86,8 @@ export function ScreenFace({ o }: { o: BoxObj }) {
   if (!tex) return null
   const b = m?.brightness ?? 1
   return (
-    <mesh position={[0, -o.size.y / 2 - 0.002, 0]} rotation={[Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[o.size.x, o.size.z]} />
+    <mesh position={[0, -o.size.y / 2 - 0.002, 0]} rotation={[Math.PI / 2, 0, 0]} geometry={cabinetGeometry}>
+      {!cabinetGeometry && <planeGeometry args={[o.size.x, o.size.z]} />}
       <meshBasicMaterial map={tex} color={new THREE.Color(b, b, b)} toneMapped={false} side={THREE.DoubleSide} />
     </mesh>
   )

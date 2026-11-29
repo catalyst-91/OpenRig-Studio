@@ -1,3 +1,4 @@
+import { VendorCatalogue } from './VendorCatalogue'
 import { StageDetails } from './StageDetails'
 import { SpecialEffects } from './SpecialEffects'
 import { placementDrag, sceneryDrag } from '../lib/placementDrag'
@@ -410,6 +411,7 @@ function TrussStep() {
   const [q, setQ] = useState({ type: TRUSS_TYPES[0].id, len: 10, trim: 7, y: 2 })
   const [vertical, setVertical] = useState(false)
   const [diameter, setDiameter] = useState(4)
+  const [catalogueQuery, setCatalogueQuery] = useState('')
   return (
     <>
       <div className="section">
@@ -423,6 +425,7 @@ function TrussStep() {
             <div key={t.id} {...placementDrag({ kind: 'truss', typeId: t.id, vertical })} className={`li${placing?.typeId === t.id ? ' on' : ''}`} onClick={() => set({ placing: { kind: 'truss', typeId: t.id, vertical }, status: `Click in the view to place ${vertical ? 'an upright' : 'a run'} of ${t.model}` })}>
               <Tile cat="truss">{vertical ? <Glyph.upright /> : <Glyph.truss />}</Tile>
               <div className="t"><div className="a">{t.maker} {t.model}</div><div className="b">{t.layoutOnly ? 'Layout geometry only' : `${t.weightPerM} kg/m · M ${t.allowMoment} kNm · V ${t.allowShear} kN`}</div></div>
+              {t.sourceUrl && <a href={t.sourceUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Specs ↗</a>}
               <span className="tag">{t.fifthChord ? '5 chord' : t.shape}</span>
             </div>
           ))}
@@ -446,6 +449,11 @@ function TrussStep() {
           piece: 'ring', ringDiameter: diameter
         }])}>Add round truss</button>
       </div>
+      <details className="section">
+        <summary>Global Truss &amp; CLS catalogues</summary>
+        <input type="search" aria-label="Search truss catalogue" placeholder="Search item or part number…" value={catalogueQuery} onChange={(e) => setCatalogueQuery(e.target.value)} />
+        <VendorCatalogue vendors={['Global Truss', 'CLS']} query={catalogueQuery} />
+      </details>
       <TrussJoints />
       <div className="btns"><button className="btn" onClick={() => set({ showRigCalc: true })}>Span calculator…</button></div>
     </>
@@ -476,18 +484,25 @@ function TrussJoints() {
 
 // ---------------- 4 lighting ----------------
 function LightingStep() {
-  const [tab, setTab] = useState<'local' | 'share' | 'fx'>('local')
+  const [tab, setTab] = useState<'local' | 'share' | 'catalogue' | 'fx'>('local')
   const [q, setQ] = useState('')
+  const [maker, setMaker] = useState('')
   const set = useStore((s) => s.set)
   return (
     <>
       <div className="tabs">
         <button className={tab === 'local' ? 'on' : ''} onClick={() => setTab('local')}>GDTF Files</button>
         <button className={tab === 'share' ? 'on' : ''} onClick={() => setTab('share')}>GDTF Share</button>
+        <button className={tab === 'catalogue' ? 'on' : ''} onClick={() => setTab('catalogue')}>Catalogues</button>
         <button className={tab === 'fx' ? 'on' : ''} onClick={() => setTab('fx')}>Special FX</button>
       </div>
       <input type="search" aria-label="Search GDTF fixtures" placeholder="Search by maker or model…" value={q} onChange={(e) => setQ(e.target.value)} />
-      {tab === 'local' ? <GdtfFiles query={q} /> : tab === 'share' ? <ShareLib query={q} /> : <SpecialEffects query={q} />}
+      {tab === 'local' && <GdtfFiles query={q} />}
+      {tab === 'share' && <ShareLib query={q} maker={maker} onMaker={setMaker} />}
+      {tab === 'catalogue' && <VendorCatalogue vendors={['Event Lighting', 'Show Technology Australia', 'Chauvet Professional', 'Martin', 'ACME', 'Astera']} query={q} searchGdtf={(name, vendor) => {
+        setQ(name); setMaker(vendor === 'Show Technology Australia' ? '' : vendor); setTab('share')
+      }} />}
+      {tab === 'fx' && <SpecialEffects query={q} />}
       <div className="btns" style={{ marginTop: 10 }}>
         <button className="btn" {...placementDrag({ kind: 'focus', typeId: 'focus' })} onClick={() => set({ placing: { kind: 'focus', typeId: 'focus' }, status: 'Click to place a focus point' })}>Place focus point</button>
       </div>
@@ -539,7 +554,17 @@ function FixtureList({ types, query }: { types: FixtureType[]; query: string }) 
   )
 }
 
-function ShareLib({ query }: { query: string }) {
+const fixtureMakers: Record<string, string[]> = {
+  'Event Lighting': ['event lighting'],
+  'Show Technology Australia': ['show technology', 'showpro'],
+  'Chauvet Professional': ['chauvet professional', 'chauvet'],
+  Martin: ['martin', 'martin professional'],
+  ACME: ['acme'],
+  Astera: ['astera', 'astera led technology']
+}
+const SHARE_PAGE_SIZE = 75
+
+function ShareLib({ query, maker, onMaker }: { query: string; maker: string; onMaker: (maker: string) => void }) {
   const lib = useStore((s) => s.library)
   const set = useStore((s) => s.set)
   const [cred, setCred] = useState({ user: '', password: '', remember: true })
@@ -587,11 +612,15 @@ function ShareLib({ query }: { query: string }) {
       setBusy(false)
     }
   }
+  const [sharePage, setSharePage] = useState(0)
+  useEffect(() => setSharePage(0), [query, maker])
   const results = useMemo(() => {
     const qq = query.toLowerCase().split(/\s+/).filter(Boolean)
-    if (!qq.length) return lib.share.slice(0, 200)
-    return lib.share.filter((e) => qq.every((w) => `${e.manufacturer} ${e.fixture} ${e.longName ?? ''}`.toLowerCase().includes(w))).slice(0, 300)
-  }, [query, lib.share])
+    const aliases = fixtureMakers[maker]
+    return lib.share.filter((e) => (!aliases || aliases.includes(e.manufacturer.toLowerCase().trim())) &&
+      qq.every((w) => `${e.manufacturer} ${e.fixture} ${e.longName ?? ''}`.toLowerCase().includes(w)))
+  }, [query, maker, lib.share])
+  const shareFrom = Math.min(sharePage, Math.max(0, Math.ceil(results.length / SHARE_PAGE_SIZE) - 1)) * SHARE_PAGE_SIZE
   const place = async (e: ShareEntry) => {
     setBusy(true)
     setErr('')
@@ -632,9 +661,13 @@ function ShareLib({ query }: { query: string }) {
       {err && <p className="bad">{err}</p>}
       {lib.shareLoggedIn && (
         <>
+          <Field label="Manufacturer"><select value={maker} onChange={(e) => onMaker(e.target.value)}>
+            <option value="">All manufacturers</option>
+            {Object.keys(fixtureMakers).map((key) => <option key={key}>{key}</option>)}
+          </select></Field>
           <div className="list" style={{ marginTop: 6, maxHeight: 'calc(100vh - 420px)' }}>
             {!results.length && <p className="hint">No matching GDTF fixtures. Try a different search or refresh the list.</p>}
-            {results.map((e) => (
+            {results.slice(shareFrom, shareFrom + SHARE_PAGE_SIZE).map((e) => (
               <div key={e.rid} className="li" onClick={() => !busy && place(e)}>
                 <Tile cat="lighting"><Glyph.moving /></Tile>
                 <div className="t"><div className="a">{e.fixture}</div><div className="b">{e.manufacturer} · rev {e.revision}{e.uploader ? ` · ${e.uploader === 'Manuf.' ? 'Manufacturer' : e.uploader}` : ''}{e.modes?.length ? ` · ${e.modes.map((m) => m.dmxfootprint).join('/')} ch` : ''}</div></div>
@@ -642,6 +675,11 @@ function ShareLib({ query }: { query: string }) {
               </div>
             ))}
           </div>
+          {results.length > SHARE_PAGE_SIZE && <div className="btns">
+            <button className="btn small" disabled={!shareFrom} onClick={() => setSharePage(shareFrom / SHARE_PAGE_SIZE - 1)}>Previous</button>
+            <span className="hint">{shareFrom + 1}–{Math.min(results.length, shareFrom + SHARE_PAGE_SIZE)} of {results.length}</span>
+            <button className="btn small" disabled={shareFrom + SHARE_PAGE_SIZE >= results.length} onClick={() => setSharePage(shareFrom / SHARE_PAGE_SIZE + 1)}>Next</button>
+          </div>}
         </>
       )}
     </>

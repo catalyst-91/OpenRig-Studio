@@ -1,5 +1,10 @@
 <h1 align="center">OpenRig Studio</h1>
 
+Browse the Event Lighting, Show Technology Australia, Chauvet Professional, Martin, ACME and Astera catalogues in **Lighting → Catalogues**. **Find GDTF** searches for a downloadable fixture profile. The Truss step links to Global Truss and CLS product references and includes additional section profiles.
+
+The LED library includes Absen PL2.9 Pro V2 and Plus V2 half and full cabinets and Event Pixels models. The **Panels** tab can create triangle and circle outlines using whole cabinets, then regenerate data and power runs. Flexible cabinet profiles include Absen Flex and Saturn-C, ROE Ruby-C and INFiLED Xmk3. Set the bend per cabinet and enter the verified curved-mount data in Custom hardware.
+
+
 <p align="center">
   <b>Open-source stage rigging, lighting, PA and LED planning for Windows, macOS and Linux.</b><br>
   Plan the rig, check the structure, patch and power it, then export to your console and print the drawing set.

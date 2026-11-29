@@ -1,4 +1,4 @@
-import { trussChords } from './trussChords'
+import { chordPosition, mountStation, trussChords } from './trussChords'
 import { ledCanvasIndex } from './ledCanvas'
 import { fixtureConflicts } from './fixtureClearance'
 import { SCREEN_ATTACHMENTS } from './projectionMount'
@@ -42,7 +42,7 @@ export function arrayGeometry(a: SpeakerArrayObj, user: SpeakerType[] = []) {
   let p: Vec3 = { x: 0, y: -t.dims.d / 2, z: -bumperH }
   let angle = a.siteAngle
   for (let i = 0; i < a.count; i++) {
-    if (i > 0) angle += a.splays[i - 1] ?? 0
+    if (i > 0) angle += t.minSplay === t.maxSplay ? (t.minSplay ?? a.splays[i - 1] ?? 0) : (a.splays[i - 1] ?? 0)
     const c = Math.cos(rad(angle)), s = Math.sin(rad(angle))
     const rx = (v: Vec3): Vec3 => ({ x: v.x, y: v.y * c - v.z * s, z: v.y * s + v.z * c })
     const cogL = rx({ x: 0, y: t.dims.d / 2, z: -t.dims.h / 2 })
@@ -75,7 +75,7 @@ export function arrayRigChecks(a: SpeakerArrayObj, g: ReturnType<typeof arrayGeo
   if (!a.stack && a.pickMode === 'single' && Math.abs(g.cogY - (a.pickOffset ?? 0)) > 0.005)
     out.push({ level: 'warn', text: `${a.name}: single motor is ${Math.round(Math.abs(g.cogY - (a.pickOffset ?? 0)) * 1000)} mm from estimated balance; verify the resulting trim in the manufacturer’s software.` })
   if (r && !a.stack) {
-    const max = a.bumperExt && r.maxBoxesExt ? r.maxBoxesExt : r.maxBoxes
+    const max = Math.min(a.bumperExt && r.maxBoxesExt ? r.maxBoxesExt : r.maxBoxes, g.type.maxFlownElements ?? Infinity)
     if (a.count > max) out.push({ level: 'error', text: `${a.name}: ${a.count} × ${g.type.model} exceeds the ${fname} limit of ${max}${!a.bumperExt && r.maxBoxesExt ? ` (${r.maxBoxesExt} with ${r.extName ?? 'extension'})` : ''}.` })
     if (r.wllKg && g.totalKg > r.wllKg) out.push({ level: 'error', text: `${a.name}: ${g.totalKg.toFixed(0)} kg is over the ${fname} WLL of ${r.wllKg} kg.` })
     if (r.picks === 1 && a.pickMode === 'front-rear') out.push({ level: 'error', text: `${a.name}: ${fname} is listed as a single-point frame. Verify a manufacturer-approved dual-motor configuration before using these picks.` })
@@ -139,7 +139,10 @@ export interface HoistResult {
   bridle?: BridleResult
   sources: { from: string; kg: number }[]
 }
+export interface UnsupportedPick { pos: Vec3; kg: number }
+
 export interface Analysis {
+  standalonePicks: Record<string, UnsupportedPick[]>
   trusses: Record<string, TrussResult>
   hoists: Record<string, HoistResult>
   attached: Record<string, string> // object id -> what it hangs from
@@ -153,6 +156,8 @@ const PLAN_TOL = 0.4
 export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTypes: Record<string, FixtureType> = p.fixtureTypes): Analysis {
   const warnings: Analysis['warnings'] = []
   const attached: Record<string, string> = {}
+  const missingPicks = new Map<string, UnsupportedPick[]>()
+  const nearTruss = new Set<string>()
   const allTruss = p.objects.filter((o): o is TrussObj => o.kind === 'truss')
   for (const t of allTruss) {
     if (t.piece === 'ring' || findTruss(t.typeId).layoutOnly) {
@@ -184,7 +189,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
         if (Math.hypot(pt.x - C.x, pt.y - C.y, pt.z - C.z) < d * 0.75) joined.push({ t, s: k ? t.length : 0 })
       })
     }
-    const h = hoists.find((h) => !h.supportTrussId && !attached[h.id] && h.suspension !== 'ground' && Math.hypot(h.pos.x - C.x, h.pos.y - C.y) < d && Math.abs(h.pos.z - (C.z + d / 2)) < 0.6)
+    const h = hoists.find((h) => !h.supportTrussId && !h.directLoadId && !attached[h.id] && h.suspension !== 'ground' && Math.hypot(h.pos.x - C.x, h.pos.y - C.y) < d && Math.abs(h.pos.z - (C.z + d / 2)) < 0.6)
     const tw = h ? undefined : towers.find((v) => { const top = trussEnds3(v)[1]; return Math.hypot(top.x - C.x, top.y - C.y, top.z - (C.z - d / 2)) < d * 0.4 })
     const kg = cubeKg(c.typeId)
     if (h) {
@@ -202,7 +207,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
 
   // hoists → trusses
   for (const h of hoists) {
-    if (attached[h.id]) continue
+    if (attached[h.id] || h.directLoadId) continue
     let best: { t: TrussObj; s: number; off: number } | null = null
     for (const t of trusses) {
       if (h.supportTrussId && h.supportTrussId !== t.id) continue
@@ -253,7 +258,8 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     let best: HoistObj | undefined
     let bestDistance = Infinity
     for (const h of hoists) {
-      if (attached[h.id] || avoid.includes(h.id)) continue
+      if (attached[h.id] || h.suspension === 'ground' || h.supportTrussId ||
+        (h.directLoadId && h.directLoadId !== o.id) || avoid.includes(h.id)) continue
       const dPlan = Math.hypot(h.pos.x - pt.x, h.pos.y - pt.y)
       const dz = Math.abs(h.pos.z - pt.z)
       const distance = Math.hypot(dPlan, dz)
@@ -265,6 +271,23 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     if (!best) return null
     hoistDirect[best.id].push({ from: o.id, kg })
     return best.id
+  }
+
+  const missingPick = (o: SceneObj, pos: Vec3, kg: number, message: string) => {
+    warnings.push({ id: o.id, level: 'error', text: message })
+    if (o.trussMount || allTruss.some((t) => {
+      const station = mountStation(t, pos)
+      return trussChords(t).some((chord) => {
+        const point = chordPosition(t, { trussId: t.id, chord: chord.id, station })
+        return point && Math.hypot(point.x - pos.x, point.y - pos.y, point.z - pos.z) <= 1.5
+      })
+    })) {
+      nearTruss.add(o.id)
+      return
+    }
+    const picks = missingPicks.get(o.id) ?? []
+    picks.push({ pos, kg })
+    missingPicks.set(o.id, picks)
   }
 
   const canvases = ledCanvasIndex(p)
@@ -286,9 +309,10 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
         attached[o.id] = 'floor'
         continue
       }
-      const on = attachToTruss(o, o.pos, kg, `${o.fid} ${ft?.shortName ?? ft?.name ?? ''}`)
+      const on = attachToTruss(o, o.pos, kg, `${o.fid} ${ft?.shortName ?? ft?.name ?? ''}`) ??
+        (!o.trussMount ? attachToHoist(o, o.pos, kg) : null)
       if (on) attached[o.id] = on
-      else warnings.push({ id: o.id, level: 'error', text: `Fixture ${o.fid} has no truss connection. Snap it to a truss or place it on a deck or floor.` })
+      else missingPick(o, o.pos, kg, `Fixture ${o.fid} has no truss or hoist connection. Add support or place it on a deck or floor.`)
     } else if (o.kind === 'speaker') {
       const g = arrayGeometry(o, userSpeakers)
       arrayRigChecks(o, g).forEach((w) => warnings.push({ id: o.id, ...w }))
@@ -309,7 +333,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
         else {
           const t = attachToTruss(o, pt, kg, `${o.name} pick ${i + 1}`)
           if (t) where.push(t)
-          else warnings.push({ id: o.id, level: 'error', text: `${o.name}: pick ${i + 1} has no hoist or truss above it.` })
+          else missingPick(o, pt, kg, `${o.name}: pick ${i + 1} has no hoist or truss above it.`)
         }
       })
       if (where.length) attached[o.id] = where.join(', ')
@@ -318,7 +342,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
       const on = o.trussMount ? attachToTruss(o, top, o.weightKg, o.name) : attachToHoist(o, top, o.weightKg) ?? attachToTruss(o, top, o.weightKg, o.name)
       if (on) attached[o.id] = on
       else if (o.pos.z - o.size.z / 2 < .3) groundKg += o.weightKg
-      else warnings.push({ id: o.id, level: 'error', text: `${o.name}: flown load has no truss or motor above it.` })
+      else missingPick(o, top, o.weightKg, `${o.name}: flown load has no truss or motor above it.`)
     } else if (o.kind === 'box' && o.role === 'screen' && o.projection?.screenMount &&
       SCREEN_ATTACHMENTS[o.projection.screenMount.attachment].kind === 'flown' && !o.projection.surface) {
       const count = Math.max(1, Math.min(20, Math.round(o.projection.screenMount.count)))
@@ -329,9 +353,9 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
         const top = { x: o.pos.x + offset.x, y: o.pos.y + offset.y, z: o.pos.z + o.size.z / 2 }
         const kg = o.weightKg / count
         const label = o.name + ' attachment ' + (i + 1)
-        const on = attachToHoist(o, top, kg) ?? attachToTruss(o, top, kg, label)
+        const on = attachToHoist(o, top, kg, [...supports]) ?? attachToTruss(o, top, kg, label)
         if (on) supports.add(on)
-        else warnings.push({ id: o.id, level: 'error', text: label + ': no aligned truss or motor. Confirm the frame pick spacing and trim.' })
+        else missingPick(o, top, kg, label + ': no aligned truss or motor. Confirm the frame pick spacing and trim.')
       }
       if (supports.size) attached[o.id] = [...supports].join(', ')
       if (o.weightKg <= 0) warnings.push({ id: o.id, level: 'warn', text: `${o.name}: enter the screen’s installed weight including the casing or frame and hardware.` })
@@ -351,9 +375,10 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
       const dedicated = allTruss.find((truss) => truss.ledWallId === o.id)
       for (const hp of b.hang) {
         const on = dedicated ? attachToTruss(o, hp.world, hp.kg, hp.label, dedicated.id)
-          : attachToHoist(o, hp.world, hp.kg) ?? attachToTruss(o, hp.world, hp.kg, hp.label)
+          : attachToHoist(o, hp.world, hp.kg, where) ?? attachToTruss(o, hp.world, hp.kg, hp.label)
         if (on) where.push(on)
-        else warnings.push({ id: o.id, level: 'error', text: `${hp.label}: no hoist or truss above this LED hanging point.` })
+        else if (!dedicated) missingPick(o, hp.world, hp.kg, `${hp.label}: no hoist or truss above this LED hanging point.`)
+        else warnings.push({ id: o.id, level: 'error', text: `${hp.label}: no aligned connection to the dedicated truss.` })
       }
       if (where.length) attached[o.id] = [...new Set(where)].join(', ')
     } else if (o.kind === 'box') {
@@ -425,7 +450,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
         const demand = design + (building - load)
         if (demand > anchor.point.maxKg!) warnings.push({ id: h.id, level: 'error', text: `${h.name}: estimated ${demand.toFixed(0)} kg demand exceeds the ${anchor.point.maxKg} kg limit at ${anchor.point.label}.` })
       }
-    } else if (h.supportTrussId) {
+    } else if (h.supportTrussId || h.directLoadId) {
       warnings.push({ id: h.id, level: 'warn', text: `${h.name}: generated motor has no verified roof point.` })
     }
     stack?.warnings.forEach((w) => warnings.push({ id: h.id, level: w.includes('300 mm') ? 'warn' : 'error', text: `${h.name}: ${w}` }))
@@ -462,5 +487,6 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     attached[v.id] = attached[v.id] ?? 'floor'
   }
 
-  return { trusses: trussRes, hoists: hoistRes, towers: towerRes, attached, warnings, totals: { flownKg, groundKg, fixtures, powerW, hoists: hoists.length } }
+  const standalonePicks = Object.fromEntries([...missingPicks].filter(([id]) => !attached[id] && !nearTruss.has(id)))
+  return { standalonePicks, trusses: trussRes, hoists: hoistRes, towers: towerRes, attached, warnings, totals: { flownKg, groundKg, fixtures, powerW, hoists: hoists.length } }
 }

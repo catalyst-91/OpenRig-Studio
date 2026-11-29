@@ -120,12 +120,45 @@ export function autoRuns(b: Pick<LedBuild, 'cols' | 'rows' | 'cells' | 'mount'>,
   return chunkRuns(path, limit, by === 'col' ? b.rows : b.cols, kind === 'data' ? 'D' : 'P')
 }
 
+export function ledGrid(o: BoxObj) {
+  const led = o.led
+  const panel = findLedPanel(led?.panelId ?? '')
+  const pw = led?.panelW ?? panel.w, ph = led?.panelH ?? panel.h
+  return { pw, ph, cols: Math.max(1, Math.round(o.size.x / pw)), rows: Math.max(1, Math.round(o.size.z / ph)) }
+}
+
+export function ledBend(o: BoxObj, cols = ledGrid(o).cols) {
+  const panel = o.led && findLedPanel(o.led.panelId)
+  if (panel?.type !== 'flex' || !panel.curve || !Number.isFinite(o.led?.bendDeg)) return 0
+  return Math.max(panel.curve[0], -360 / cols, Math.min(panel.curve[1], 360 / cols, o.led!.bendDeg!))
+}
+
+export function ledArcPoint(x: number, depth: number, width: number, totalDeg: number): [number, number] {
+  if (Math.abs(totalDeg) < 1e-6 || width <= 0) return [x, depth]
+  const radius = width / (totalDeg * Math.PI / 180)
+  const angle = x / radius
+  return [(radius + depth) * Math.sin(angle), (radius + depth) * Math.cos(angle) - radius]
+}
+
+/** Keep whole cabinets whose centre lies within the chosen outline. */
+export function ledOutlineMask(cols: number, rows: number, shape: 'rectangle' | 'triangle' | 'circle', width = cols, height = rows) {
+  if (shape === 'rectangle') return []
+  const hidden: number[] = []
+  for (let i = 0; i < cols * rows; i++) {
+    const x = (2 * (i % cols) + 1) / cols - 1
+    const y = (2 * Math.floor(i / cols) + 1) / rows - 1
+    const radius = Math.min(width, height)
+    const outside = shape === 'triangle' ? Math.abs(x) > (y + 1) / 2 : Math.hypot(x * width, y * height) > radius
+    if (outside) hidden.push(i)
+  }
+  return hidden
+}
+
 export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | null {
   const led: LedConfig | undefined = o.led
   if (!led) return null
   const panel = findLedPanel(led.panelId)
-  const pw = led.panelW ?? panel.w, ph = led.panelH ?? panel.h
-  const cols = Math.max(1, Math.round(o.size.x / pw)), rows = Math.max(1, Math.round(o.size.z / ph))
+  const { pw, ph, cols, rows } = ledGrid(o)
   const hidden = new Set(led.hidden ?? [])
   const cells: number[] = []
   for (let i = 0; i < cols * rows; i++) if (!hidden.has(i)) cells.push(i)
@@ -157,6 +190,8 @@ export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | nu
 
   const bottom = o.pos.z - o.size.z / 2
   const mount = led.mount ?? (panel.type === 'floor' ? 'floor' : bottom > 0.3 ? 'flown' : 'ground')
+  if (n !== cols * rows && mount !== 'floor') warnings.push(`${o.name}: irregular cabinet layout. Verify the cabinet connections and support frame with the manufacturer.`)
+  if (panel.installationOnly && mount === 'flown') warnings.push(`${o.name}: installation cabinet has no verified flying system in this catalogue.`)
   const base = { cols, rows, cells, mount } as const
 
   const check = (runs: LedRun[], kind: 'data' | 'power'): RunCheck[] =>
@@ -222,10 +257,14 @@ export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | nu
   }
 
   // rigging
-  const rigOptions = [...rigFor(panel), ...(led.customRig ? [led.customRig] : [])]
+  const rigOptions = [...(panel.installationOnly && mount === 'flown' ? [] : rigFor(panel)), ...(led.customRig ? [led.customRig] : [])]
   const wantKind = mount === 'flown' ? ['hang-bar', 'flying-frame'] : mount === 'ground' ? ['ground-stack'] : ['floor-frame']
   const chosen = led.rigId === led.customRig?.id ? led.customRig : findLedRig(led.rigId)
-  const rig = chosen && wantKind.includes(chosen.kind) ? chosen : rigOptions.find((r) => wantKind.includes(r.kind))
+  const rig = chosen && wantKind.includes(chosen.kind) && (!panel.installationOnly || mount !== 'flown' || chosen === led.customRig) ? chosen : rigOptions.find((r) => wantKind.includes(r.kind))
+  const bend = ledBend(o, cols)
+  if (bend !== (led.bendDeg ?? 0)) warnings.push(`${o.name}: curve exceeds the panel or full-circle limit and was capped for the preview.`)
+  if (rig?.referenceOnly) warnings.push(`${o.name}: ${rig.name} needs verified hardware weight and ratings. Enter them in Custom hardware.`)
+  if (bend) warnings.push(`${o.name}: verify the curved support configuration and cabinet bend settings against the manufacturer's drawing.`)
   const panelKg = n * (led.kg ?? panel.kg)
   const cableKg = n * 0.35
   const bars: LedBuild['bars'] = []
@@ -238,7 +277,7 @@ export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | nu
   if (rig?.id.startsWith('custom:') && mount === 'flown' && !rig.wllKg) warnings.push(`${o.name}: enter a verified WLL for custom flown hardware.`)
   const limits = [panel.maxHigh || Infinity, rig?.maxHigh || Infinity]
   const maxHigh = Math.min(...limits)
-  if (rig && (rig.kind === 'hang-bar' || rig.kind === 'flying-frame')) {
+  if (rig && !rig.referenceOnly && (rig.kind === 'hang-bar' || rig.kind === 'flying-frame')) {
     const wide = Math.max(1, rig.wide)
     const top = o.pos.z + o.size.z / 2
     const c = Math.cos((o.rot.z * Math.PI) / 180), s = Math.sin((o.rot.z * Math.PI) / 180)
@@ -250,12 +289,15 @@ export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | nu
       rigKg += rig.kg + 0.5
       const x0 = -cols * pw / 2 + c0 * pw, x1 = -cols * pw / 2 + c1 * pw
       const xs = rig.picks === 2 ? [x0 + (x1 - x0) * 0.25, x0 + (x1 - x0) * 0.75] : [(x0 + x1) / 2]
-      for (const [j, x] of xs.entries())
-        hang.push({ local: x, world: { x: o.pos.x + x * c, y: o.pos.y + x * s, z: top }, kg: kg / xs.length, bar: b, label: `${o.name} bar ${b}${xs.length > 1 ? (j ? 'R' : 'L') : ''}` })
+      for (const [j, x] of xs.entries()) {
+        const [along, depth] = ledArcPoint(x * o.size.x / (cols * pw), 0, o.size.x, bend * cols)
+        hang.push({ local: x, world: { x: o.pos.x + along * c - depth * s, y: o.pos.y + along * s + depth * c, z: top },
+          kg: kg / xs.length, bar: b, label: `${o.name} bar ${b}${xs.length > 1 ? (j ? 'R' : 'L') : ''}` })
+      }
       if (rig.wllKg && kg > rig.wllKg) warnings.push(`${o.name} bar ${b}: ${kg.toFixed(0)} kg is over the ${rig.name} WLL of ${rig.wllKg} kg.`)
     }
     if (rows > maxHigh) warnings.push(`${o.name}: ${rows} panels high – ${panel.name} on ${rig.name} is rated for ${maxHigh} high.`)
-  } else if (rig && rig.kind === 'ground-stack') {
+  } else if (rig && !rig.referenceOnly && rig.kind === 'ground-stack') {
     const nb = Math.ceil(cols / Math.max(1, rig.wide))
     rigKg = nb * rig.kg + (rows > 4 ? Math.ceil(cols / 2) * 6 : 0)
     const sm = Math.min(panel.stackMax ?? Infinity, rig.maxHigh ?? Infinity)
@@ -263,7 +305,7 @@ export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | nu
   } else if (rig && rig.kind === 'floor-frame') {
     rigKg = n * rig.kg
   } else if (mount === 'flown') {
-    warnings.push(`${o.name}: no hanging bar for ${panel.name} – pick one in the LED setup.`)
+    warnings.push(`${o.name}: no hanging load path for ${panel.name}. Select compatible hardware with verified ratings.`)
   }
 
   const maxW = n * maxPer, avgW = n * avgPer

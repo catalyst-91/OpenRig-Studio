@@ -450,7 +450,7 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
         const name = role === 'front-fill' ? `Front fill · ${t.model}` : role === 'side-fill' ? `Side fill · ${t.model}` : t.model
         const array = t.kind === 'line-array' && !fill
         const a = array
-          ? makeArray(t.id, { x, y, z: 10 }, 10, b?.weightKg ?? 50, `${name} array`)
+          ? makeArray(t.id, { x, y, z: 10 }, Math.min(10, t.maxFlownElements ?? 10), b?.weightKg ?? 50, `${name} array`)
           : makeArray(t.id, { x, y, z: 0 }, 1, 0, name)
         if (array && t.maxSplay != null) a.splays = a.splays.map((splay) => Math.min(splay, t.maxSplay!))
         a.role = role
