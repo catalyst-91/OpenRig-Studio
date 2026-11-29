@@ -25,7 +25,7 @@ This guide is for people using the app. For the illustrated, clickable version, 
 | Computer | Download | First launch |
 |---|---|---|
 | Windows 10 / 11 | `OpenRig Studio-x.y.z-win-x64.exe` | Run it. If SmartScreen says *Windows protected your PC*, click **More info → Run anyway**. |
-| Mac, Apple silicon (M1–M4) | `…-mac-arm64.dmg` | Drag the app to Applications. The first time, right-click it and choose **Open**. |
+| Mac, Apple silicon (M1–M4) | `…-mac-arm64.dmg` | Drag the app to Applications. Ad-hoc releases may require approval in **System Settings → Privacy & Security**. |
 | Mac, Intel | `…-mac-x64.dmg` | As above. |
 | Linux | `…-linux-x86_64.AppImage` | `chmod +x` it, then run it. |
 
@@ -184,7 +184,7 @@ Catalogue references for recent additions: [ROE Vanish V8T](https://www.roevisua
 
 | Problem | What to do |
 |---|---|
-| "App is damaged" / "can't be opened" on Mac | Right-click the app → **Open**, or System Settings → Privacy & Security → **Open Anyway**. |
+| "App is damaged" / "can't be opened" on Mac | Confirm you have the correct architecture and verify the disk image with `hdiutil verify`. If macOS offers **Open Anyway** in Privacy & Security, use it only for a build you trust. Developer ID signing and Apple notarization are required for Gatekeeper to approve a public download automatically. |
 | Windows SmartScreen blocks the installer | **More info → Run anyway**. The installer isn't code-signed yet. |
 | The 3D view is slow | Settings → Quality → Medium or Low, or switch from Realistic to Shaded. |
 | A fixture won't hang on a truss | Turn on **Auto-hang** and drop it near the truss, or set its height to the truss trim. |

@@ -28,7 +28,7 @@ Get the installer for your computer from the [latest release](../../releases/lat
 | Mac with Intel | `OpenRig Studio-x.y.z-mac-x64.dmg` |
 | Linux | `OpenRig Studio-x.y.z-linux-x86_64.AppImage` |
 
-The installers aren't code-signed yet. On **Windows**, click *More info → Run anyway* if SmartScreen appears. On **Mac**, right-click the app and choose *Open* the first time.
+macOS releases use Developer ID signing and Apple notarization when configured. Without those credentials, releases contain an ad-hoc-signed Mac build that may require manual approval in **System Settings → Privacy & Security**. For a message that the app is damaged, check the downloaded disk image with `hdiutil verify`.
 
 New to the app? Read the **[User Guide](docs/USER-GUIDE.md)**, or open **Help** inside the app (<kbd>F1</kbd>) for the illustrated version.
 
@@ -135,7 +135,7 @@ git push origin v0.1.0
 
 Installed copies check for new releases on launch and every 4 hours, download in the background and offer **Restart to update**.
 
-Optional repository secrets for signing:
+Configure all five Mac secrets together to publish a Developer ID-signed, notarized installer. The release checks the bundle signature in either mode and validates the notarization ticket when configured.
 
 | Secret | Purpose |
 |---|---|

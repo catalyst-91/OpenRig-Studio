@@ -39,9 +39,8 @@ jobs:
       - name: Build app
         run: npx electron-vite build
 
-      # Signing is optional. Without these secrets the macOS build is unsigned: it installs and runs
-      # (right-click > Open the first time) but macOS will not apply auto-updates to an unsigned app.
-      # Windows auto-update works unsigned (SmartScreen may warn on first install).
+      # A complete ad-hoc signature seals local-use bundles when Developer ID is unavailable.
+      # Public Gatekeeper trust and unattended Mac updates require signing and notarization.
       - name: Package and publish
         shell: bash
         env:
@@ -54,12 +53,27 @@ jobs:
           WIN_CSC_LINK: ${{ secrets.WIN_CERT_PFX_BASE64 }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
         run: |
-          if [ -z "$CSC_LINK" ]; then export CSC_IDENTITY_AUTO_DISCOVERY=false; unset CSC_LINK CSC_KEY_PASSWORD; fi
+          MAC_ARGS=()
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            MAC_ARGS+=(-c.forceCodeSigning=true -c.afterSign=build/verify-mac-signature.cjs)
+            if [ -z "$CSC_LINK$CSC_KEY_PASSWORD$APPLE_ID$APPLE_APP_SPECIFIC_PASSWORD$APPLE_TEAM_ID" ]; then
+              export CSC_IDENTITY_AUTO_DISCOVERY=false
+              unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+              MAC_ARGS+=(-c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false)
+              echo "::warning::macOS installers have an ad-hoc signature. Developer ID and Apple notarization are required for public Gatekeeper trust."
+            elif [ -z "$CSC_LINK" ] || [ -z "$CSC_KEY_PASSWORD" ] || [ -z "$APPLE_ID" ] || [ -z "$APPLE_APP_SPECIFIC_PASSWORD" ] || [ -z "$APPLE_TEAM_ID" ]; then
+              echo "::error::Configure all five Apple signing and notarization secrets before publishing macOS installers."
+              exit 1
+            else
+              export OPENRIG_REQUIRE_NOTARIZATION=1
+            fi
+          else
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+          fi
           if [ -z "$WIN_CSC_LINK" ]; then unset WIN_CSC_LINK WIN_CSC_KEY_PASSWORD; fi
-          if [ -z "$APPLE_ID" ]; then unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; fi
           OWNER="${GITHUB_REPOSITORY%%/*}"
           REPO="${GITHUB_REPOSITORY##*/}"
-          npx electron-builder --publish always \
+          npx electron-builder --publish always "${MAC_ARGS[@]}" \
             -c.publish.provider=github \
             -c.publish.owner="$OWNER" \
             -c.publish.repo="$REPO" \
