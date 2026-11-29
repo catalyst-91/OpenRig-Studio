@@ -44,9 +44,12 @@ export function ledCanvas(project: Project, sectionId: string) {
     const compatiblePitch = Math.abs(b.resW / b.widthM / ppmX - 1) < .001 && Math.abs(b.resH / b.heightM / ppmZ - 1) < .001
     const aligned = Math.abs(depth) < .02 && Math.abs(o.rot.x - leader.rot.x) < .1 && Math.abs(o.rot.y - leader.rot.y) < .1 &&
       Math.abs(((o.rot.z - leader.rot.z + 540) % 360) - 180) < .1
-    if (!aligned || !compatiblePitch) warnings.push(o.name + ': align screen faces and panel pixel pitches before using physical gaps as raster offsets.')
-    return { id: o.id, name: o.name, w: b.resW, h: b.resH,
-      x: Math.round((x - b.widthM / 2 - startX) * ppmX), y: Math.round((highZ - o.pos.z - b.heightM / 2) * ppmZ) }
+    const manual = o.led?.receiverOrigin
+    if (!aligned || (!compatiblePitch && !manual)) warnings.push(o.name + ': align screen faces and panel pixel pitches before using physical gaps as raster offsets.')
+    const rotated = o.led?.receiverRotation === 90 || o.led?.receiverRotation === 270
+    return { id: o.id, name: o.name, w: rotated ? b.resH : b.resW, h: rotated ? b.resW : b.resH,
+      x: manual?.x ?? Math.round((x - b.widthM / 2 - startX) * ppmX),
+      y: manual?.y ?? Math.round((highZ - o.pos.z - b.heightM / 2) * ppmZ) }
   })
   const gaps: { from: string; to: string; horizontal: number; vertical: number }[] = []
   for (let i = 0; i < mapping.length; i++) for (let j = i + 1; j < mapping.length; j++) {

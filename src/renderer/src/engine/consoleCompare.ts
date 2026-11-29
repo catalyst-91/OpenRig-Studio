@@ -2,12 +2,14 @@ import { Matrix4 } from 'three'
 import JSZip from 'jszip'
 import { XMLParser } from 'fast-xml-parser'
 import type { FixtureObj, Project, Vec3 } from '../lib/types'
+import { parseGdtf } from '../library/gdtf'
 import { toUuid } from '../export/console'
 
 interface PatchRow {
   fid: number
   previousId?: number
   uuid?: string
+  fixtureGuid?: string
   mode?: string
   position?: string
   address?: number
@@ -15,7 +17,7 @@ interface PatchRow {
   pos?: Vec3
 }
 export type PatchChange = {
-  key: 'fid' | 'mode' | 'position' | 'patch' | 'pos'
+  key: 'fid' | 'mode' | 'position' | 'patch' | 'pos' | 'typeId'
   current: string
   incoming: string
   change: Partial<FixtureObj>
@@ -88,12 +90,21 @@ export function parsePatchCsv(source: string) {
 
 export async function readPatchFile(name: string, data: Uint8Array) {
   if (!name.toLowerCase().endsWith('.mvr')) return parsePatchCsv(new TextDecoder().decode(data))
-  const file = (await JSZip.loadAsync(data)).file('GeneralSceneDescription.xml')
+  const archive = await JSZip.loadAsync(data)
+  const file = archive.file('GeneralSceneDescription.xml')
   if (!file) throw new Error('No MVR scene was found in this file.')
   const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '', parseTagValue: false })
   const scene = parser.parse(await file.async('string')).GeneralSceneDescription?.Scene
   if (!scene) throw new Error('The MVR scene is empty.')
   const positionNames = new Map<string, string>(arr<{ uuid: string; name: string }>(scene.AUXData?.Position).map((p) => [normalizeUuid(p.uuid), p.name]))
+  const fixtureGuids = new Map<string, string>()
+  for (const file of Object.values(archive.files)) {
+    if (file.dir || !file.name.toLowerCase().endsWith('.gdtf')) continue
+    try {
+      const ft = await parseGdtf(await file.async('uint8array'))
+      if (ft.gdtfGuid) fixtureGuids.set(file.name.toLowerCase().replace(/\.gdtf$/, ''), normalizeUuid(ft.gdtfGuid))
+    } catch { /* A bad embedded archive cannot identify a local type. */ }
+  }
   const rows: PatchRow[] = []
   const parseMatrix = (value: unknown) => {
     const nums = text(value).match(/[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi)?.map(Number)
@@ -119,7 +130,7 @@ export async function readPatchFile(name: string, data: Uint8Array) {
         const fixtureMatrix = parseMatrix(f.Matrix)
         const result = fixtureMatrix ? combined.clone().multiply(fixtureMatrix) : combined
         const [x, y, z] = result.elements.slice(12, 15)
-        rows.push({ fid, uuid: normalizeUuid(f.uuid), mode: text(f.GDTFMode) || undefined,
+        rows.push({ fid, uuid: normalizeUuid(f.uuid), fixtureGuid: fixtureGuids.get(text(f.GDTFSpec).toLowerCase().replace(/\.gdtf$/, '')), mode: text(f.GDTFMode) || undefined,
           position: positionNames.get(normalizeUuid(f.Position)),
           address: absolute === undefined ? undefined : absolute ? (absolute - 1) % 512 + 1 : 0,
           universe: absolute ? Math.floor((absolute - 1) / 512) + 1 : undefined,
@@ -148,6 +159,14 @@ export function comparePatch(project: Project, rows: PatchRow[]) {
     if ((targetCounts.get(target.id) ?? 0) > 1) return { row: r, target, changes, issue: 'Multiple imported records match this fixture.' }
     if (r.fid !== target.fid) changes.push({ key: 'fid', current: String(target.fid), incoming: String(r.fid), change: { fid: r.fid },
       problem: byId.has(r.fid) ? 'That fixture ID is already in use.' : undefined })
+    const currentType = project.fixtureTypes[target.typeId]
+    if (r.fixtureGuid && r.fixtureGuid !== normalizeUuid(currentType?.gdtfGuid)) {
+      const replacement = Object.values(project.fixtureTypes).find((f) => normalizeUuid(f.gdtfGuid) === r.fixtureGuid && f.gdtfPath)
+      const current = currentType ? currentType.manufacturer + ' ' + currentType.name : target.typeId
+      changes.push({ key: 'typeId', current, incoming: replacement ? replacement.manufacturer + ' ' + replacement.name : 'GDTF ' + r.fixtureGuid,
+        change: replacement ? { typeId: replacement.id, mode: replacement.modes.find((m) => m.name === r.mode)?.name ?? replacement.modes[0]?.name } : {},
+        problem: replacement ? undefined : 'Import the matching GDTF into the project before replacing this fixture.' })
+    }
     if (r.mode && r.mode !== target.mode) changes.push({ key: 'mode', current: target.mode, incoming: r.mode, change: { mode: r.mode },
       problem: project.fixtureTypes[target.typeId]?.modes.some((mode) => mode.name === r.mode) ? undefined : 'Mode is unavailable for the local fixture type.' })
     if (r.position !== undefined && r.position !== target.position) changes.push({

@@ -1,9 +1,11 @@
+import { circuitNames, planPower } from './power'
 import type { Project, Vec3 } from '../lib/types'
 
-interface RevisionObject { id: string; name: string; rig: string; patch: string; position?: Vec3; rotation?: Vec3 }
+interface RevisionObject { id: string; name: string; rig: string; patch: string; position?: Vec3; rotation?: Vec3; department?: string; circuit?: string }
 export interface ShowRevision { id: string; name: string; date: string; objects: RevisionObject[] }
 
 function describe(project: Project): RevisionObject[] {
+  const circuits = circuitNames(planPower(project))
   return project.objects.map((object) => {
     const { id, name } = object
     const record: Record<string, unknown> = { ...object }
@@ -12,7 +14,10 @@ function describe(project: Project): RevisionObject[] {
     const patch = object.kind === 'fixture'
       ? object.fid + ' · ' + object.mode + ' · ' + (object.address ? object.universe + '.' + object.address : 'unpatched')
       : ''
-    return { id, name, rig: JSON.stringify(record), patch, position: object.pos && { ...object.pos }, rotation: object.rot && { ...object.rot } }
+    const department = object.kind === 'fixture' ? 'Lighting' : object.kind === 'speaker' ? 'Audio'
+      : object.kind === 'hoist' || object.kind === 'truss' ? 'Rigging'
+        : object.kind === 'box' && (object.led || object.projection) ? 'Video' : 'Venue'
+    return { id, name, department, circuit: circuits[id], rig: JSON.stringify(record), patch, position: object.pos && { ...object.pos }, rotation: object.rot && { ...object.rot } }
   })
 }
 
@@ -37,8 +42,9 @@ export function compareRevision(revision: ShowRevision, project: Project) {
       }
       if (before.rotation && after.rotation && JSON.stringify(before.rotation) !== JSON.stringify(after.rotation)) changes.push('Rotation changed')
       if (before.rig !== after.rig) changes.push('Layout or equipment changed')
+      if ('department' in before && before.circuit !== after.circuit) changes.push('Circuit ' + (before.circuit ?? 'unassigned') + ' → ' + (after.circuit ?? 'unassigned'))
       if (before.patch !== after.patch) changes.push('Patch ' + before.patch + ' → ' + after.patch)
     }
-    return changes.length ? [{ id, name: (after ?? before)!.name, current: !!after, changes }] : []
+    return changes.length ? [{ id, name: (after ?? before)!.name, current: !!after, department: (after ?? before)?.department, previous: before?.position, changes }] : []
   })
 }

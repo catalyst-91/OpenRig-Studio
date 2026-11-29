@@ -105,13 +105,18 @@ export function UnderlayMesh({ u }: { u: Underlay }) {
     if (u.kind !== 'dxf' || !u.segments) return null
     const pts: number[] = []
     for (const l of u.layersOn ?? Object.keys(u.segments)) {
+      const points = u.segments3D?.[l]
+      if (points) {
+        for (const coordinate of points) pts.push(coordinate)
+        continue
+      }
       const s = u.segments[l] ?? []
       for (let i = 0; i < s.length; i += 4) pts.push(s[i], s[i + 1], 0, s[i + 2], s[i + 3], 0)
     }
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
     return g
-  }, [u.kind, u.segments, u.layersOn])
+  }, [u.kind, u.segments, u.segments3D, u.layersOn])
   if (!u.visible) return null
   return (
     <group position={[u.offset.x, u.offset.y, u.z]} rotation={[0, 0, (u.rotation * Math.PI) / 180]}>

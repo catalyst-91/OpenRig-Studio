@@ -202,7 +202,11 @@ export interface FocusObj extends BaseObj {
 export interface BoxObj extends BaseObj {
   effectId?: string
   drapeFullness?: number
+  seatingGroup?: string
+  seatingSection?: string
+  model?: import('../library/customModels').ModelPlacement
   furnitureParts?: import('../library/furniture').FurniturePart[]
+  projectorSource?: { id: string; index: number }
   projection?: import('../engine/projection').ProjectionConfig
   kind: 'box'
   size: Vec3
@@ -224,6 +228,9 @@ export type SetMaterial = 'paint' | 'stage-black' | 'marley-black' | 'marley-whi
 
 /** LED wall build: panel, processing, rigging and the data/power runs drawn in the LED configuration window. */
 export interface LedConfig {
+  receiverRotation?: number
+  receiverAddress?: string
+  receiverOrigin?: { x: number; y: number }
   bendDeg?: number // horizontal arc angle per flexible cabinet
   panelId: string
   panelW?: number
@@ -286,6 +293,7 @@ export interface Underlay {
   widthM?: number // real-world width of the image
   heightM?: number
   segments?: Record<string, number[]> // dxf: per layer, flat [x1,y1,x2,y2,...] metres
+  segments3D?: Record<string, number[]> // layer XYZ line pairs in metres
   layersOn?: string[]
   rigPoints?: HouseRigPoint[]
   offset: { x: number; y: number }
@@ -312,6 +320,10 @@ export interface Project {
   titleBlock: TitleBlock
   underlays: Underlay[]
   revisions?: import('../engine/revisions').ShowRevision[]
+  venueSurvey?: import('../engine/venueSurvey').VenueSurvey
+  drafting?: import('../engine/drawingSheets').DraftingData
+  preview?: import('../engine/showPreview').PreviewPlan
+  fieldWork?: import('../engine/fieldWork').FieldWork
   production?: import('../engine/production').ProductionData
   variants?: import('../engine/production').ShowVariant[]
   activeVariant?: string

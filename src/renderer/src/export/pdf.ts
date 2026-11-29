@@ -1,3 +1,7 @@
+import { drawingSheetSvg } from './drawingSheet'
+import { editedSchematicReport } from './schematicPage'
+import { signalReport } from './signalReport'
+import { powerLinePage, table } from './fieldReports'
 import { splBandLabel } from '../engine/splBands'
 import type { PaperworkPage } from '../lib/paperwork'
 import type { Project, SpeakerType } from '../lib/types'
@@ -12,12 +16,14 @@ import {
 export type PageId =
   | 'lighting' | 'rigging' | 'audio' | 'audio-spl' | 'front' | 'side'
   | '3d-current' | '3d-iso' | '3d-front' | '3d-top'
-  | 'schedule' | 'hoists' | 'rigstack' | 'truss' | 'bridles' | 'speakers' | 'patch' | 'weights' | 'power' | 'led-build' | 'led-data' | 'led-power' | 'projection' | 'warnings'
+  | 'schedule' | 'hoists' | 'rigstack' | 'truss' | 'bridles' | 'speakers' | 'patch' | 'weights' | 'power' | 'led-build' | 'led-data' | 'led-power' | 'projection' | 'warnings' | 'power-line' | 'data-sources' | 'signal-schematic' | 'camera' | 'custom-drawings'
 
-export const PAGES: { id: PageId; title: string; group: 'Drawings' | '3D views' | 'Paperwork'; needs?: 'led' | 'projection' | 'speaker' }[] = [
+export const PAGES: { id: PageId; title: string; group: 'Drawings' | '3D views' | 'Paperwork'; needs?: 'led' | 'projection' | 'speaker' | 'custom-drawings' }[] = [
+  { id: 'custom-drawings', title: 'Custom Drawing Sheets', group: 'Drawings', needs: 'custom-drawings' },
   { id: 'lighting', title: 'Lighting Plot', group: 'Drawings' },
   { id: 'rigging', title: 'Rigging Plot', group: 'Drawings' },
   { id: 'audio', title: 'Audio / PA Plan', group: 'Drawings' },
+  { id: 'camera', title: 'Broadcast Camera Plan', group: 'Drawings' },
   { id: 'audio-spl', title: 'Audience SPL Map', group: 'Drawings', needs: 'speaker' },
   { id: 'front', title: 'Front Elevation', group: 'Drawings' },
   { id: 'side', title: 'Side Elevation', group: 'Drawings' },
@@ -33,6 +39,9 @@ export const PAGES: { id: PageId; title: string; group: 'Drawings' | '3D views' 
   { id: 'speakers', title: 'Speaker Array Report', group: 'Paperwork' },
   { id: 'patch', title: 'DMX Patch', group: 'Paperwork' },
   { id: 'weights', title: 'Weight Summary', group: 'Paperwork' },
+  { id: 'power-line', title: 'Power Single-Line Schedule', group: 'Paperwork' },
+  { id: 'signal-schematic', title: 'Signal Schematic', group: 'Paperwork' },
+  { id: 'data-sources', title: 'Equipment Data Sources', group: 'Paperwork' },
   { id: 'power', title: 'Power Plan', group: 'Paperwork' },
   { id: 'led-build', title: 'LED Wall Build & Rigging', group: 'Paperwork', needs: 'led' },
   { id: 'led-data', title: 'LED Data Cabling', group: 'Paperwork', needs: 'led' },
@@ -51,6 +60,7 @@ export function buildPdfHtml(p: Project, a: Analysis, pages: PageId[], images: P
         return `<div class="drawing">${plotSvg(p, a, { kind: 'audio', width: W, height: H, labels: true, legend: true, spl: true }, user)}</div>`
       case 'lighting':
       case 'rigging':
+      case 'camera':
       case 'audio':
       case 'front':
       case 'side':
@@ -74,6 +84,17 @@ export function buildPdfHtml(p: Project, a: Analysis, pages: PageId[], images: P
         return patchReport(p)
       case 'weights':
         return weightSummary(p, a, user)
+      case 'signal-schematic':
+        return signalReport(p)
+      case 'power-line':
+        return powerLinePage(p).body
+      case 'data-sources':
+        return table(['Object', 'Document', 'Revision', 'Review'], p.objects.filter((o) => o.kind !== 'focus').map((o) => {
+          const record = p.fieldWork?.sources?.[o.id]
+          const attachment = p.paperwork?.find((file) => file.id === record?.attachmentId)
+          return [o.name, [record?.url, attachment?.name].filter(Boolean).join(' · '), record?.revision,
+            record?.verified && (attachment || record.url) ? 'Verified for project' : 'Unverified']
+        }))
       case 'power':
         return powerPlanReport(p)
       case 'rigstack':
@@ -86,23 +107,32 @@ export function buildPdfHtml(p: Project, a: Analysis, pages: PageId[], images: P
         return ledCablingReport(p, 'data')
       case 'led-power':
         return ledCablingReport(p, 'power')
+      case 'custom-drawings':
+        return ''
       case 'warnings':
         return warningsReport(a)
     }
   }
-  const total = pages.length + attachments.length
   const escape = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-  const html = pages
-    .map((id, i) => {
-      const meta = PAGES.find((x) => x.id === id)!
-      const title = id === 'audio-spl' ? meta.title + ' · ' + splBandLabel(p.settings.audio?.splFreq ?? 'broadband') : meta.title
-      const tb = titleBlockHtml(p.titleBlock, title, `${i + 1} of ${total}`)
-      const isTable = meta.group === 'Paperwork'
-      return `<section class="page${side ? ' side' : ''}"><div class="page-body">${isTable ? `<h1>${meta.title}</h1>` : ''}${body(id)}</div>${tb}</section>`
-    })
-    .join('')
+  const sheets = pages.flatMap((id) => {
+    const meta = PAGES.find((x) => x.id === id)!
+    if (id === 'custom-drawings') return (p.drafting?.sheets ?? []).map((sheet) => ({
+      title: sheet.name, heading: escape(sheet.name), contents: '<div class="drawing">' + drawingSheetSvg(p, a, sheet, user) + '</div>', isTable: false
+    }))
+    const layouts = p.preview?.schematics ?? []
+    if (id === 'signal-schematic' && layouts.length) return layouts.map((page) => ({
+      title: page.title, heading: escape(page.title), contents: editedSchematicReport(p, page), isTable: true
+    }))
+    const title = id === 'audio-spl' ? meta.title + ' · ' + splBandLabel(p.settings.audio?.splFreq ?? 'broadband') : meta.title
+    return [{ title, heading: meta.title, contents: body(id), isTable: meta.group === 'Paperwork' }]
+  })
+  const total = sheets.length + attachments.length
+  const html = sheets.map(({ title, heading, contents, isTable }, i) => {
+    const tb = titleBlockHtml(p.titleBlock, title, `${i + 1} of ${total}`)
+    return `<section class="page${side ? ' side' : ''}"><div class="page-body">${isTable ? '<h1>' + heading + '</h1>' : ''}${contents}</div>${tb}</section>`
+  }).join('')
   const imported = attachments.map((item, index) => {
-    const block = titleBlockHtml(p.titleBlock, item.name, (pages.length + index + 1) + ' of ' + total)
+    const block = titleBlockHtml(p.titleBlock, item.name, (sheets.length + index + 1) + ' of ' + total)
     const image = /^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(item.image) ? item.image : ''
     const caption = '<div style="font-size:9pt">' + escape(item.name) +
       (item.total > 1 ? ' · source page ' + item.page + ' of ' + item.total : '') + '</div>'

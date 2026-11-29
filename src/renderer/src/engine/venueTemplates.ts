@@ -15,6 +15,8 @@ export interface VenueTemplate extends VenueReference {
   house: HouseCircuit[]
   houseOn: boolean
   voltage?: number
+  datum?: NonNullable<Project['fieldWork']>['datum']
+  zones?: NonNullable<Project['fieldWork']>['zones']
   layers: Project['layers']
 }
 export const venueDay = () => {
@@ -30,6 +32,7 @@ export function captureVenue(project: Project, review: VenueReference): VenueTem
     stage: stage.map(({ media: _media, ...o }) => o),
     house: project.power?.house ?? [], houseOn: project.power?.houseOn === true,
     voltage: project.power?.voltage,
+    datum: project.fieldWork?.datum, zones: project.fieldWork?.zones,
     layers: project.layers.filter((layer) => stage.some((o) => o.layer === layer.name))
   })
 }
@@ -44,6 +47,10 @@ export function applyVenue(project: Project, template: VenueTemplate, id: () => 
   project.layers.push(...venue.layers.filter((layer) => !project.layers.some((l) => l.name === layer.name)))
   if (house) project.power = { ...project.power, house: venue.house, houseOn: venue.houseOn,
     voltage: venue.voltage ?? project.power?.voltage }
+  if (venue.datum || venue.zones?.length) project.fieldWork = {
+    ...project.fieldWork, datum: venue.datum ?? project.fieldWork?.datum,
+    zones: [...(project.fieldWork?.zones ?? []), ...(venue.zones ?? []).map((zone) => ({ ...zone, id: id() }))]
+  }
   project.venue = venue.name
   project.titleBlock.values.venue = venue.name
   project.venueReference = { id: venue.id, reviewed: venue.reviewed, name: venue.name, access: venue.access }

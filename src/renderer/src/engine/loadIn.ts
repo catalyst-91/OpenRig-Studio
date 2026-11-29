@@ -10,6 +10,9 @@ export interface LoadInTask {
   objectId?: string
   after: string[]
   done?: boolean
+  state?: 'floor' | 'assembly' | 'flown'
+  temporarySupports?: string
+  beforeLift?: string
 }
 
 function follows(tasks: LoadInTask[], root: string, dependency: string) {

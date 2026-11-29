@@ -1,0 +1,34 @@
+import type { PlotKind } from '../export/plot'
+import type { PageId } from '../export/pdf'
+import type { Project } from '../lib/types'
+
+export interface SheetItem {
+  id: string; kind: 'view' | 'note' | 'dimension' | 'callout'; x: number; y: number; w: number; h: number
+  plot?: PlotKind; legend?: boolean; labels?: boolean; title?: string; text?: string; from?: string; to?: string
+  detail?: string[]
+}
+export interface DrawingSheet { id: string; name: string; items: SheetItem[] }
+export interface DraftingData {
+  sheets?: DrawingSheet[]
+  seating?: import('./drafting').SeatingLayout[]
+  defaultPages?: PageId[]
+  preferredTypes?: string[]
+  template?: string
+}
+
+export const SHEET_SIZE = { w: 1000, h: 610 }
+export const sheetPresets = [
+  { name: 'Plan, elevation and detail', items: [
+    { id: 'plan', kind: 'view', plot: 'rigging', x: 10, y: 10, w: 645, h: 580, title: 'Rigging plan', labels: true },
+    { id: 'elevation', kind: 'view', plot: 'front', x: 665, y: 10, w: 325, h: 280, title: 'Front elevation', labels: true },
+    { id: 'detail', kind: 'view', plot: 'side', x: 665, y: 300, w: 325, h: 290, title: 'Side detail', labels: true }
+  ] }
+] satisfies Omit<DrawingSheet, 'id'>[]
+
+export function drawingDimension(project: Project, item: SheetItem) {
+  const a = project.objects.find((o) => o.id === item.from)
+  const b = project.objects.find((o) => o.id === item.to)
+  if (!a || !b) return item.text || 'Select two reference objects'
+  const distance = Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y, a.pos.z - b.pos.z)
+  return a.name + ' → ' + b.name + ' · ' + Math.round(distance * 1000) + ' mm'
+}

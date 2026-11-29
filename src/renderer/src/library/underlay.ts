@@ -78,11 +78,12 @@ export interface DxfInfo {
   unitScale: number
   unitName: string
   segments: Record<string, number[]>
+  segments3D?: Record<string, number[]>
   rigPoints: Omit<HouseRigPoint, 'id'>[]
   bounds: { minX: number; minY: number; maxX: number; maxY: number }
 }
 
-export function parseDxf(text: string): DxfInfo {
+export function parseDxf(text: string, keepElevation = false): DxfInfo {
   const parser = new DxfParser()
   const dxf = parser.parseSync(text) as unknown as {
     header?: Record<string, unknown>
@@ -93,6 +94,7 @@ export function parseDxf(text: string): DxfInfo {
   const unitScale = INSUNITS[ins] ?? 0.001
   const unitName = ({ 0: 'unitless (assumed mm)', 1: 'inches', 2: 'feet', 4: 'mm', 5: 'cm', 6: 'm', 14: 'dm' } as Record<number, string>)[ins] ?? 'mm'
   const segs: Record<string, number[]> = {}
+  const segments3D: Record<string, number[]> = {}
   const counts: Record<string, number> = {}
   const rigPoints: Omit<HouseRigPoint, 'id'>[] = []
   const b = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }
@@ -101,15 +103,18 @@ export function parseDxf(text: string): DxfInfo {
     b.minX = Math.min(b.minX, x1, x2); b.maxX = Math.max(b.maxX, x1, x2)
     b.minY = Math.min(b.minY, y1, y2); b.maxY = Math.max(b.maxY, y1, y2)
   }
-  type V = { x: number; y: number; bulge?: number }
-  const handle = (e: Record<string, unknown>, ox = 0, oy = 0, sx = 1, sy = 1, rot = 0, depth = 0) => {
+  type V = { x: number; y: number; z?: number; bulge?: number }
+  const handle = (e: Record<string, unknown>, ox = 0, oy = 0, sx = 1, sy = 1, rot = 0, depth = 0, oz = 0, sz = 1) => {
     const layer = String(e.layer ?? '0')
     counts[layer] = (counts[layer] ?? 0) + 1
     const c = Math.cos(rot), s = Math.sin(rot)
     const T = (p: V) => ({ x: ox + (p.x * sx * c - p.y * sy * s), y: oy + (p.x * sx * s + p.y * sy * c) })
     const line = (p: V, q: V) => {
       const a = T(p), bb = T(q)
+      const z1 = oz + (p.z ?? 0) * sz, z2 = oz + (q.z ?? 0) * sz
+      if (![a.x, a.y, bb.x, bb.y, z1, z2].every(Number.isFinite)) return
       push(layer, a.x, a.y, bb.x, bb.y)
+      if (keepElevation) (segments3D[layer] ??= []).push(a.x, a.y, z1, bb.x, bb.y, z2)
     }
     const candidate = (p: V | undefined, label: string, source: HouseRigPoint['source']) => {
       if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return
@@ -131,6 +136,11 @@ export function parseDxf(text: string): DxfInfo {
         if (v?.length >= 2) line(v[0], v[1])
         break
       }
+      case '3DFACE': {
+        const v = (e.vertices as V[] | undefined)?.filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y)) ?? []
+        if (v.length > 2) v.forEach((point, i) => line(point, v[(i + 1) % v.length]))
+        break
+      }
       case 'LWPOLYLINE':
       case 'POLYLINE': {
         const v = (e.vertices as V[]) ?? []
@@ -148,7 +158,7 @@ export function parseDxf(text: string): DxfInfo {
         const n = Math.max(8, Math.ceil(((a1 - a0) / (Math.PI * 2)) * 48))
         for (let i = 0; i < n; i++) {
           const t0 = a0 + ((a1 - a0) * i) / n, t1 = a0 + ((a1 - a0) * (i + 1)) / n
-          line({ x: ctr.x + r * Math.cos(t0), y: ctr.y + r * Math.sin(t0) }, { x: ctr.x + r * Math.cos(t1), y: ctr.y + r * Math.sin(t1) })
+          line({ x: ctr.x + r * Math.cos(t0), y: ctr.y + r * Math.sin(t0), z: ctr.z }, { x: ctr.x + r * Math.cos(t1), y: ctr.y + r * Math.sin(t1), z: ctr.z })
         }
         break
       }
@@ -159,7 +169,7 @@ export function parseDxf(text: string): DxfInfo {
         const p = T(pos)
         const bsx = Number(e.xScale ?? 1), bsy = Number(e.yScale ?? 1)
         const brot = (Number(e.rotation ?? 0) * Math.PI) / 180
-        for (const be of blk?.entities ?? []) handle({ ...be, layer: be.layer === '0' ? layer : be.layer }, p.x, p.y, sx * bsx, sy * bsy, rot + brot, depth + 1)
+        for (const be of blk?.entities ?? []) handle({ ...be, layer: be.layer === '0' ? layer : be.layer }, p.x, p.y, sx * bsx, sy * bsy, rot + brot, depth + 1, oz + (pos.z ?? 0) * sz, sz * Number(e.zScale ?? 1))
         break
       }
     }
@@ -175,6 +185,7 @@ export function parseDxf(text: string): DxfInfo {
     unitScale,
     unitName,
     segments: segs,
+    segments3D: keepElevation ? segments3D : undefined,
     rigPoints,
     bounds: b
   }
@@ -200,6 +211,8 @@ export function dxfUnderlay(info: DxfInfo, name: string, layers: string[], unitS
     name,
     kind: 'dxf',
     segments: segs,
+    segments3D: info.segments3D && Object.fromEntries(layers.map((layer) => [layer,
+      (info.segments3D?.[layer] ?? []).map((v, i) => (v - (i % 3 === 0 ? cx : i % 3 === 1 ? cy : 0)) * unitScale)])),
     layersOn: layers,
     rigPoints,
     offset: { x: 0, y: 0 },

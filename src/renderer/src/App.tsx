@@ -1,3 +1,7 @@
+import { saveRestorePoint } from './lib/restorePoints'
+import { WalkthroughControls } from './panels/PreviewTools'
+import { motorUpgrade } from './engine/rigSuggestions'
+import { rigStack } from './library/hardware'
 import { checkAdvice } from './engine/checkAdvice'
 import { VenueTemplates } from './panels/VenueTemplates'
 import { ConsoleCompare } from './panels/ConsoleCompare'
@@ -51,6 +55,10 @@ export function App() {
   const project = s.project
   const userSpeakers = s.library.userSpeakers
   const analysis = useMemo(() => analyse(project, userSpeakers), [project, userSpeakers])
+  const upgrades = useMemo(() => new Map(project.objects.flatMap((o) => {
+    const upgrade = o.kind === 'hoist' ? motorUpgrade(project, analysis, o) : undefined
+    return upgrade ? [[o.id, upgrade] as const] : []
+  })), [project, analysis])
   const patch = useMemo(() => checkPatch(project), [project])
   const [checkFilter, setCheckFilter] = useState<'both' | 'error' | 'warn'>('both')
   const [showChecks, setShowChecks] = useState(false)
@@ -139,7 +147,10 @@ export function App() {
     const f = await window.api.openFiles([{ name: 'My Virtual Rig', extensions: ['mvr'] }])
     if (!f[0]) return
     try {
-      const r = await importMVR(f[0].data, useStore.getState().project)
+      const original = useStore.getState().project
+      const r = await importMVR(f[0].data, original)
+      if (r.objects.length) await saveRestorePoint(original, 'Before MVR import')
+      if (useStore.getState().project !== original) throw new Error('The drawing changed during import. Import the file again.')
       r.types.forEach((t) => useStore.getState().addFixtureType(t))
       useStore.getState().addObjects(r.objects)
       useStore.setState({ status: `MVR: imported ${r.objects.length} objects${r.skipped ? `, skipped ${r.skipped} without GDTF` : ''}` })
@@ -310,6 +321,11 @@ export function App() {
               {s.renderMode === 'real' && <label title="House / work light level">House <input type="range" min={0} max={1} step={0.05} value={s.houseLights} onChange={(e) => s.set({ houseLights: Number(e.target.value) })} style={{ width: 70 }} /></label>}
               <label><input type="checkbox" checked={s.directDrag} onChange={(e) => s.set({ directDrag: e.target.checked })} /> Drag objects</label>
               <label><input type="checkbox" checked={s.showCables} onChange={(e) => s.set({ showCables: e.target.checked })} /> Cables</label>
+              <button className="btn small" onClick={() => s.set({ showTools: 'preview' })}>Stage previews</button>
+              <WalkthroughControls />
+              <button className="btn small" onClick={() => s.set({ showTools: 'drafting' })}>Drafting</button>
+              <button className="btn small" onClick={() => s.set({ showTools: 'finder' })}>Find</button>
+              {s.isolatedIds && <button className="btn small primary" onClick={() => s.set({ isolatedIds: undefined })}>Clear isolation</button>}
               {s.drawingCable && <button className="btn small primary" onClick={() => s.set({ drawingCable: false, showTools: 'cables' })}>Finish route</button>}
               <label><input type="checkbox" checked={s.autoHang} onChange={(e) => s.set({ autoHang: e.target.checked })} /> Auto-hang</label>
               <button className={`btn small${s.measure ? ' primary' : ''}`} title="Measure distance (M)" onClick={() => { const on = !s.measure; s.set({ measure: on, placing: undefined }); if (!on) useMeasure.setState({ pts: [] }) }}><Ruler {...I} /><span className="tl">Measure</span></button>
@@ -357,7 +373,24 @@ export function App() {
                 s.select([w.id])
                 setShowChecks(true)
                 s.frameSelection()
-              }}>{w.text}{checkAdvice(w.text) && <small className="check-advice">{checkAdvice(w.text)}</small>}</div>
+              }}>{w.text}{checkAdvice(w.text) && <small className="check-advice">{checkAdvice(w.text)}</small>}
+                {w.id && w.text.includes('design load exceeds') && upgrades.has(w.id) && <button className="btn small" onClick={(e) => {
+                  e.stopPropagation()
+                  const id = w.id!
+                  const type = upgrades.get(id)!
+                  s.commit((p) => {
+                    const hoist = p.objects.find((o) => o.id === id)
+                    if (hoist?.kind !== 'hoist') return
+                    hoist.typeId = type.id
+                    hoist.hookHeight = rigStack(hoist)?.hookZ ?? hoist.hookHeight
+                  })
+                  s.setStatus('Changed motor to ' + type.name + '. Review the revised rigging check.')
+                }}>Use {upgrades.get(w.id)!.name}</button>}
+                {w.id && w.text.includes('floating projector') && <button className="btn small" onClick={(e) => {
+                  e.stopPropagation()
+                  s.set({ step: 'projection', selection: [w.id!] })
+                }}>Plan projector support</button>}
+              </div>
             ))}
           </div>
         </div>

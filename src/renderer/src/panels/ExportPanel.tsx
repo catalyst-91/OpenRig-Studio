@@ -81,6 +81,8 @@ export function ExportSide() {
       </div>
       {focusCount > 0 && <div className="section">
         <h4>Focus positions</h4>
+        <p className="hint">{t.ext === 'mvr' ? 'MVR can include named focus points and their fixture links. The receiving console controls how it uses them.'
+          : 'This export uses a separate focus positions CSV for the target coordinates.'}</p>
         {t.ext === 'mvr' && <label className="chk"><input type="checkbox" checked={includeFocus} onChange={(e) => setIncludeFocus(e.target.checked)} /> Include MVR focus points and fixture aiming links</label>}
         <button className="btn" disabled={busy} onClick={withExport(async () => {
           const out = await window.api.saveFile(safe + '-focus-positions.csv', [{ name: 'Focus positions', extensions: ['csv'] }], focusPositionsCsv(p))

@@ -1,3 +1,5 @@
+import { analyse } from '../engine/analysis'
+import { plotSvg } from '../export/plot'
 import { useState } from 'react'
 import { addDependency, DEPARTMENTS, setTaskDone, starterTasks, waitingFor, type Department, type LoadInTask } from '../engine/loadIn'
 import { exportCrewView } from '../export/crewView'
@@ -12,6 +14,7 @@ export function LoadInTools() {
   const [busy, setBusy] = useState(false)
   const tasks = project.loadIn ?? []
   const active = tasks.find((t) => t.id === taskId)
+  const activeObject = project.objects.find((o) => o.id === active?.objectId)
   const update = (change: Partial<LoadInTask>) => commit((p) => {
     const task = p.loadIn?.find((t) => t.id === taskId)
     if (task) Object.assign(task, change)
@@ -58,6 +61,14 @@ export function LoadInTools() {
         <option value="">Whole show</option>
         {project.objects.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
       </select></Field>
+      <Field label="Build state"><select value={active.state ?? ''} onChange={(e) => update({ state: (e.target.value || undefined) as LoadInTask['state'] })}>
+        <option value="">Choose build state</option><option value="floor">On the floor</option><option value="assembly">Partly built</option><option value="flown">Flown</option>
+      </select></Field>
+      {activeObject && <details><summary>Locate this step on the drawing</summary><div dangerouslySetInnerHTML={{ __html: plotSvg(project,
+        analyse(project, library.userSpeakers), { kind: 'rigging', width: 850, height: 440,
+          marks: [{ pos: activeObject.pos, name: activeObject.name }] }, library.userSpeakers) }} /></details>}
+      <Field label="Temporary supports"><Txt value={active.temporarySupports ?? ''} onChange={(temporarySupports) => update({ temporarySupports })} /></Field>
+      <Field label="Checks before moving"><Txt value={active.beforeLift ?? ''} onChange={(beforeLift) => update({ beforeLift })} /></Field>
       <Field label="Add prerequisite"><select value="" onChange={(e) => {
         const id = e.target.value
         if (!id) return

@@ -4,7 +4,7 @@ import { checkPatch } from '../engine/patchcheck'
 import { useStore } from '../lib/store'
 import { Modal } from './ui'
 
-const fields = { fid: 'Fixture ID', mode: 'Mode', position: 'Lighting position', patch: 'DMX patch', pos: 'XYZ position' }
+const fields = { fid: 'Fixture ID', mode: 'Mode', position: 'Lighting position', patch: 'DMX patch', pos: 'XYZ position', typeId: 'Fixture model' }
 
 export function ConsoleCompare() {
   const { project, commit, select, set } = useStore()
@@ -38,9 +38,12 @@ export function ConsoleCompare() {
               const latest = useStore.getState().project
               const changed = { ...latest, objects: latest.objects.map((o) => o.id === target.id && o.kind === 'fixture' ? { ...o, ...c.change } : o) }
               const prior = new Set(checkPatch(latest).issues.filter((x) => x.level === 'error').map((x) => x.text))
-              const issue = ['mode', 'patch'].includes(c.key) && checkPatch(changed).issues.find((x) => x.level === 'error' && !prior.has(x.text))
+              const issue = ['mode', 'patch', 'typeId'].includes(c.key) && checkPatch(changed).issues.find((x) => x.level === 'error' && !prior.has(x.text))
               if (issue) { setMessage(issue.text); return }
-              commit((p) => { const existing = p.objects.find((o) => o.id === target.id); if (existing?.kind === 'fixture') Object.assign(existing, c.change) })
+              commit((p) => { const existing = p.objects.find((o) => o.id === target.id); if (existing?.kind === 'fixture' && !existing.locked) {
+                if (c.change.pos) delete existing.trussMount
+                Object.assign(existing, c.change)
+              } })
               // Retain the match across a CSV renumbering.
               if (c.key === 'fid') setRows((prev) => prev.map((r, idx) => idx === i ? { ...r, previousId: c.change.fid } : r))
             }}>Accept change</button>}</td></tr>

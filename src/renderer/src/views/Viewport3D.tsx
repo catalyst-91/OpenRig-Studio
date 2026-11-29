@@ -1,9 +1,11 @@
+import { PreviewPlayback, usePreview } from './previewPlayback'
+import { between, previewBounds, verticalFov, type Shot } from '../engine/showPreview'
 import { chordPosition, defaultChord, mountStation, type TrussMount } from '../engine/trussChords'
 import { blockedFixture } from '../engine/fixtureClearance'
 import { consumePlacement, PLACEMENT_MIME, type Placement } from '../lib/placementDrag'
 import { routePoint, type RoutePoint } from '../engine/production'
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
+import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { create } from 'zustand'
 import type { Vec3 } from '../lib/types'
 import { Environment, Lightformer, Line, Grid, Html, OrbitControls, OrthographicCamera, PerspectiveCamera, PerformanceMonitor, TransformControls } from '@react-three/drei'
@@ -30,6 +32,39 @@ export function captureViewport(): string | null {
   return glRef.domElement.toDataURL('image/png')
 }
 
+export function captureShot(shot: Shot): string | undefined {
+  if (!glRef || !sceneRef || !camRef) return
+  const gl = glRef, scene = sceneRef
+  if (![shot.focalMm, shot.sensorMm].every((n) => Number.isFinite(n) && n > 0)) return
+  const width = 640, height = 360
+  const camera = new THREE.PerspectiveCamera(verticalFov(shot, width / height), width / height, .05, 600)
+  camera.position.set(shot.eye.x, shot.eye.z, -shot.eye.y)
+  camera.lookAt(shot.target.x, shot.target.z, -shot.target.y)
+  camera.updateMatrixWorld()
+  const target = new THREE.WebGLRenderTarget(width, height, { colorSpace: THREE.SRGBColorSpace })
+  const before = gl.getRenderTarget()
+  const pixels = new Uint8Array(width * height * 4)
+  try {
+    gl.setRenderTarget(target)
+    gl.render(scene, camera)
+    gl.readRenderTargetPixels(target, 0, 0, width, height, pixels)
+  } finally {
+    gl.setRenderTarget(before)
+    target.dispose()
+  }
+  const canvas = document.createElement('canvas')
+  canvas.width = width; canvas.height = height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  const image = ctx.createImageData(width, height)
+  for (let y = 0; y < height; y++) {
+    const offset = (height - 1 - y) * width * 4
+    image.data.set(pixels.subarray(offset, offset + width * 4), y * width * 4)
+  }
+  ctx.putImageData(image, 0, 0)
+  return canvas.toDataURL('image/jpeg', .9)
+}
+
 function Capture() {
   const { gl, scene, camera } = useThree()
   useEffect(() => {
@@ -52,6 +87,7 @@ export function Viewport3D({ analysis, checkMarks, paused = false }: {
   const camView = useStore((s) => s.camView)
   const renderMode = useStore((s) => s.renderMode)
   const [fps, setFps] = useState(0)
+  const recording = usePreview((s) => s.recording)
 
   return (
     <div className="viewport">
@@ -67,16 +103,17 @@ export function Viewport3D({ analysis, checkMarks, paused = false }: {
         <PerformanceMonitor
           flipflops={3}
           onChange={({ fps: f }) => setFps(Math.round(f))}
-          onDecline={() => tierAuto && set({ tier: stepTier(useStore.getState().tier, -1), status: 'Auto-optimise: lowered render quality to keep the view smooth' })}
+          onDecline={() => !recording && tierAuto && set({ tier: stepTier(useStore.getState().tier, -1), status: 'Auto-optimise: lowered render quality to keep the view smooth' })}
           onIncline={() => {
             const m = useStore.getState().machine
             const cur = useStore.getState().tier
-            if (tierAuto && m && ['low', 'medium', 'high', 'ultra'].indexOf(cur) < ['low', 'medium', 'high', 'ultra'].indexOf(m.tier)) set({ tier: stepTier(cur, 1) })
+            if (!recording && tierAuto && m && ['low', 'medium', 'high', 'ultra'].indexOf(cur) < ['low', 'medium', 'high', 'ultra'].indexOf(m.tier)) set({ tier: stepTier(cur, 1) })
           }}
         />
         <Atmosphere mode={renderMode} />
         <Cameras view={camView} />
         <Framer />
+        <PreviewPlayback />
         <Lights />
         {renderMode !== 'real' && (
           <Grid
@@ -136,7 +173,7 @@ function Framer() {
     }
     controls.target.copy(c)
     controls.update()
-  }, [req]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [req, controls]) // eslint-disable-line react-hooks/exhaustive-deps
   return null
 }
 
@@ -280,6 +317,8 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
   useDmx((s) => (s.live ? s.frame : 0)) // re-render on new DMX frames while live
   const refs = useRef<Record<string, THREE.Group | null>>({})
   const [target, setTarget] = useState<THREE.Group | null>(null)
+  const isolatedIds = useStore((s) => s.isolatedIds)
+  const isolated = useMemo(() => isolatedIds ? new Set(isolatedIds) : undefined, [isolatedIds])
   const layerVis = useMemo(() => Object.fromEntries(project.layers.map((l) => [l.name, l.visible])), [project.layers])
   const focusMap = useMemo(() => Object.fromEntries(project.objects.filter((o): o is FocusObj => o.kind === 'focus').map((f) => [f.id, f])), [project.objects])
 
@@ -513,6 +552,29 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
     return () => { canvas.removeEventListener('dragover', dragOver); canvas.removeEventListener('drop', drop) }
   }, [gl, camera])
 
+  const motion = usePreview((s) => s.motion)
+  const showReadings = usePreview((s) => s.readings)
+  const sweep = useMemo(() => {
+    const model = project.objects.find((o) => o.id === motion?.objectId)
+    return model && motion ? previewBounds(model, motion.start).union(previewBounds(model, motion.end)) : undefined
+  }, [project.objects, motion])
+  const lastMoved = useRef<string | undefined>(undefined)
+  useFrame(() => {
+    const current = usePreview.getState()
+    const moving = current.motion
+    if (lastMoved.current && lastMoved.current !== moving?.objectId) {
+      const id = lastMoved.current
+      const object = project.objects.find((o) => o.id === id)
+      if (object) refs.current[id]?.position.set(object.pos.x, object.pos.y, object.pos.z)
+    }
+    if (moving) {
+      const pos = between(moving.start, moving.end, current.fraction)
+      refs.current[moving.objectId]?.position.set(pos.x, pos.y, pos.z)
+    }
+    lastMoved.current = moving?.objectId
+  })
+  const sweepCentre = sweep?.getCenter(new THREE.Vector3())
+  const sweepSize = sweep?.getSize(new THREE.Vector3())
   return (
     <>
       <mesh visible={false} onPointerDown={place}>
@@ -528,8 +590,16 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
         return <Line key={route.id} points={points} color={route.id === cableRoute ? '#f4b942' : '#45bcff'} lineWidth={2} raycast={() => {}} />
       })}
       <SplOverlay />
+      {sweepCentre && sweepSize && <mesh position={sweepCentre} raycast={() => {}}>
+        <boxGeometry args={[sweepSize.x, sweepSize.y, sweepSize.z]} />
+        <meshBasicMaterial color="#4eafe9" wireframe transparent opacity={.6} />
+      </mesh>}
+      {showReadings && project.preview?.readings?.map((reading) => <group position={[reading.pos.x, reading.pos.y, reading.pos.z]} key={reading.id}>
+        <mesh raycast={() => {}}><sphereGeometry args={[.09, 8, 6]} /><meshBasicMaterial color="#55c5de" /></mesh>
+        {showLabels && <Html distanceFactor={22} style={{ pointerEvents: 'none' }}><span className="label3d">{reading.name} · {reading.spl ?? '—'} dB · {reading.delayMs ?? '—'} ms</span></Html>}
+      </group>)}
       {project.objects.map((o) => {
-        if (layerVis[o.layer] === false) return null
+        if (isolated ? !isolated.has(o.id) : layerVis[o.layer] === false) return null
         const sel = selection.includes(o.id)
         let node: React.ReactNode = null
         let label: string | null = null

@@ -17,8 +17,10 @@ export interface ProjectionConfig {
   offsetX?: number
   offsetV?: number
   calibration?: boolean
+  calibrationPattern?: 'grid' | 'crosshair' | 'blend'
   screenMount?: import('./projectionMount').ScreenMount
   alignment?: Record<number, ProjectorAlignment>
+  plannedAlignment?: Record<number, ProjectorAlignment>
 }
 
 export const DEFAULT_PROJECTION: ProjectionConfig = {

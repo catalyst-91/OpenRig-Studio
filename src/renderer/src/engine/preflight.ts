@@ -1,3 +1,4 @@
+import { zoneIntersections } from './fieldWork'
 import { waitingFor } from './loadIn'
 import type { Project, SpeakerType } from '../lib/types'
 import { cableRun } from './production'
@@ -76,6 +77,14 @@ export function preflight(p: Project, user: SpeakerType[], missing: ReadonlySet<
   }
   for (const media of mediaFiles(p)) {
     if (missing.has(media.path)) findings.push({ level: 'error', id: media.id, step: media.projection ? 'projection' : 'visualise', text: media.name + ': source media file could not be read.' })
+  }
+  for (const zone of p.fieldWork?.zones ?? []) {
+    if (zone.kind === 'audience') continue
+    for (const object of zoneIntersections(p, zone)) findings.push({ level: 'warn', step: 'venue', id: object.id, text: object.name + ' overlaps ' + zone.name + '.' })
+  }
+  for (const object of p.objects) {
+    const source = p.fieldWork?.sources?.[object.id]
+    if (source && !source.verified) findings.push({ level: 'warn', step: 'plot', id: object.id, text: object.name + ': recorded equipment data is awaiting review.' })
   }
   const order = { error: 0, warn: 1, info: 2 }
   return findings.sort((a, b) => order[a.level] - order[b.level])

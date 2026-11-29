@@ -139,12 +139,13 @@ export function caseLabels(project: Project, user: SpeakerType[], objectIds: str
   if (includeRoutes) for (const route of project.production?.routes ?? []) {
     const run = cableRun(project, route)
     const size = run.stockM && !run.lostAnchor ? ' · ' + run.stockM + ' m cable' : ''
+    const spec = [CABLE_TYPES[route.type].name, route.spec].filter(Boolean).join(' · ')
     for (let i = 0; i < Math.min(1000, route.quantity); i++) {
       const id = route.name + (route.quantity > 1 ? '-' + (i + 1) : '')
       const code = 'CB-' + shortKey(route.id) + '-' + (i + 1)
-      labels.push({ code: code + 'A', title: id + ' · source', lines: [route.from + ' → ' + route.to + size],
+      labels.push({ code: code + 'A', title: id + ' · source', lines: [route.from + ' → ' + route.to + size, spec],
         scanText: id + ': ' + route.from + ' to ' + route.to + size, objectIds: route.points.flatMap((p) => p.objectId ? [p.objectId] : []) },
-      { code: code + 'B', title: id + ' · destination', lines: [route.to + ' ← ' + route.from + size],
+      { code: code + 'B', title: id + ' · destination', lines: [route.to + ' ← ' + route.from + size, spec],
         scanText: id + ': ' + route.to + ' from ' + route.from + size, objectIds: route.points.flatMap((p) => p.objectId ? [p.objectId] : []) })
     }
   }

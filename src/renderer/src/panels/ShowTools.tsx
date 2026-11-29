@@ -1,3 +1,13 @@
+import { RestorePoints } from './RestorePoints'
+import { VenueSurvey } from './VenueSurvey'
+import { DraftingTools } from './DraftingTools'
+import { DrawingSheets } from './DrawingSheets'
+import { Assemblies, ChangeImpact, FailureDrills, SharedMerge } from './ShowOperations'
+import { MeasurementTools, PreviewTools, SignalTools } from './PreviewTools'
+import { analyse } from '../engine/analysis'
+import { plotSvg } from '../export/plot'
+import { fieldPdf, table } from '../export/fieldReports'
+import { FieldWork } from './FieldWork'
 import { checkAdvice } from '../engine/checkAdvice'
 import { LoadInTools } from './LoadInTools'
 import { CableRoutes, CrewAndLabels, EquipmentPick, Variants } from './ProductionTools'
@@ -60,9 +70,21 @@ function Revisions() {
   const project = useStore((s) => s.project)
   const commit = useStore((s) => s.commit)
   const [name, setName] = useState('')
+  const [department, setDepartment] = useState('')
+  const [message, notify] = useState('')
+  const speakers = useStore((s) => s.library.userSpeakers)
   const [selected, setSelected] = useState(project.revisions?.at(-1)?.id ?? '')
   const revision = project.revisions?.find((r) => r.id === selected)
   const changes = revision ? compareRevision(revision, project) : []
+  const rows = changes.filter((c) => !department || (department === 'Power' ? c.changes.some((item) => item.startsWith('Circuit ')) : c.department === department))
+  const [overlay, setOverlay] = useState(false)
+  const [view, setView] = useState<'rigging' | 'front' | 'side'>('rigging')
+  const marks = rows.flatMap((c) => {
+    const pos = project.objects.find((o) => o.id === c.id)?.pos ?? c.previous
+    return pos ? [{ name: c.name, id: c.id, pos, from: c.current ? c.previous : undefined,
+      state: !c.current ? 'removed' as const : !c.previous ? 'added' as const : 'changed' as const }] : []
+  })
+  const draw = (width: number) => plotSvg(project, analyse(project, speakers), { kind: view, width, height: 500, marks, labels: true }, speakers)
   return <>
     <Field label="New revision">
       <div className="row"><input value={name} placeholder="Revision name" onChange={(e) => setName(e.target.value)} />
@@ -79,6 +101,23 @@ function Revisions() {
         {(project.revisions ?? []).map((r) => <option key={r.id} value={r.id}>{r.name} · {new Date(r.date).toLocaleString()}</option>)}
       </select>
     </Field>
+    {revision && <div className="row">
+      <select aria-label="Department for issue sheet" value={department} onChange={(e) => setDepartment(e.target.value)}>
+        <option value="">All departments</option>{['Lighting', 'Audio', 'Rigging', 'Video', 'Venue', 'Power'].map((name) => <option key={name}>{name}</option>)}
+      </select>
+      <button className="btn" onClick={async () => {
+        try {
+          const diagram = draw(1200)
+          const title = 'Changes since ' + revision.name + (department ? ' · ' + department : '')
+          await window.api.savePdf(project.name + '-revision-changes.pdf', fieldPdf(project, [{ title, body: diagram +
+            table(['Mark', 'Object', 'Changes'], rows.map((c) => [marks.findIndex((mark) => mark.id === c.id) + 1 || '—', c.name, c.changes.join(' · ')])) }]), true, 'A4')
+        } catch (error) { notify(String(error)) }
+      }}>Export change sheet…</button>
+      <button className="btn" onClick={() => setOverlay(!overlay)}>{overlay ? 'Hide overlay' : 'Show drawing overlay'}</button>
+      {overlay && <select aria-label="Overlay view" value={view} onChange={(e) => setView(e.target.value as typeof view)}><option value="rigging">Plan</option><option value="front">Front</option><option value="side">Side</option></select>}
+    </div>}
+    {message && <p role="status">{message}</p>}
+    {revision && overlay && <div><p className="hint">Green is added, red is removed and amber is changed. A dashed line connects an earlier position to its current marker.</p><div className="sheet-preview survey-preview" dangerouslySetInnerHTML={{ __html: draw(960) }} /></div>}
     {revision && !changes.length && <p className="hint">No layout or patch changes.</p>}
     <div className="list show-findings">{changes.map((change) =>
       <button key={change.id} className="btn" disabled={!change.current} onClick={() => {
@@ -119,12 +158,17 @@ export function ShowTools() {
   const tab = useStore((s) => s.showTools)
   const set = useStore((s) => s.set)
   const tabs = { preflight: 'Preflight', revisions: 'Revisions', handover: 'Handover', cables: 'Cable routes',
-    pick: 'Pick list', variants: 'Variants', crew: 'Crew & labels', loadin: 'Load-in' } as const
+    pick: 'Pick list', variants: 'Variants', crew: 'Crew & labels', loadin: 'Load-in', field: 'Production details', preview: 'Stage previews', signals: 'Signal schematics', readings: 'Measurements', impact: 'Change impact', failure: 'Failure drills', assemblies: 'Assemblies', merge: 'Merge shows', drafting: 'Drafting', drawings: 'Drawing sheets', finder: 'Find objects', survey: 'Venue survey', restore: 'Restore points' } as const
   return <Modal title="Show paperwork" wide onClose={() => set({ showTools: null })}>
     <div className="btns">
       {(Object.keys(tabs) as (keyof typeof tabs)[]).map((id) =>
         <button key={id} className={'btn small' + (tab === id ? ' primary' : '')} onClick={() => set({ showTools: id })}>{tabs[id]}</button>)}
     </div>
+    {tab === 'drafting' && <DraftingTools />}
+    {tab === 'finder' && <DraftingTools find />}
+    {tab === 'restore' && <RestorePoints />}
+    {tab === 'survey' && <VenueSurvey />}
+    {tab === 'drawings' && <DrawingSheets />}
     {tab === 'preflight' && <PreflightSummary />}
     {tab === 'revisions' && <Revisions />}
     {tab === 'handover' && <Handover />}
@@ -132,6 +176,14 @@ export function ShowTools() {
     {tab === 'pick' && <EquipmentPick />}
     {tab === 'variants' && <Variants />}
     {tab === 'crew' && <CrewAndLabels />}
+    {tab === 'preview' && <PreviewTools />}
+    {tab === 'signals' && <SignalTools />}
+    {tab === 'readings' && <MeasurementTools />}
+    {tab === 'impact' && <ChangeImpact />}
+    {tab === 'failure' && <FailureDrills />}
+    {tab === 'assemblies' && <Assemblies />}
+    {tab === 'merge' && <SharedMerge />}
+    {tab === 'field' && <FieldWork />}
     {tab === 'loadin' && <LoadInTools />}
   </Modal>
 }

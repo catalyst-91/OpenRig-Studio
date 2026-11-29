@@ -1,3 +1,4 @@
+import { ProjectorSupport } from './ProjectorSupport'
 import { defaultScreenMount, EASYFLY_SOURCE, SCREEN_ATTACHMENTS, type ScreenAttachment, type ScreenKind } from '../engine/projectionMount'
 import { useState } from 'react'
 import { calibrationPackage } from '../export/calibration'
@@ -57,7 +58,7 @@ export function ProjectionSide() {
     <div className="list" style={{ marginTop: 8 }}>
       {screens.map((o) => <button key={o.id} className="btn" aria-pressed={o.id === active?.id} onClick={() => select([o.id])}>{o.name}</button>)}
     </div>
-    {active && <ProjectionResults screen={active} />}
+    {active && <><ProjectionResults screen={active} /><ProjectorSupport key={active.id} screen={active} /></>}
   </>
 }
 
@@ -181,6 +182,14 @@ function CalibrationFields({ screen, config, plan, patch }: {
     <summary>Calibration & masks</summary>
     <label className="chk"><input type="checkbox" checked={!!config.calibration}
       onChange={(e) => patch({ calibration: e.target.checked })} /> Show numbered test patterns</label>
+    <Field label="Pattern"><select value={config.calibrationPattern ?? 'grid'} onChange={(e) => patch({ calibrationPattern: e.target.value as ProjectionConfig['calibrationPattern'] })}>
+      <option value="grid">Grid and projector number</option><option value="crosshair">Crosshair</option><option value="blend">Blend overlap bands</option>
+    </select></Field>
+    <div className="btns">
+      <button className="btn small" onClick={() => patch({ plannedAlignment: structuredClone(config.alignment ?? {}) })}>Save planned alignment</button>
+      <button className="btn small" disabled={!config.plannedAlignment} onClick={() => patch({ alignment: structuredClone(config.plannedAlignment) })}>Restore planned alignment</button>
+    </div>
+    {config.plannedAlignment && <p className="hint">Site adjustment from plan · X {Math.round(((alignment?.x ?? 0) - (config.plannedAlignment[index]?.x ?? 0)) * 1000)} mm · Y {Math.round(((alignment?.v ?? 0) - (config.plannedAlignment[index]?.v ?? 0)) * 1000)} mm</p>}
     <Field label="Projector">
       <select value={index} onChange={(e) => setProjector(Number(e.target.value))}>
         {plan.tiles.map((_, i) => <option key={i} value={i}>P{i + 1} · row {Math.floor(i / plan.columns) + 1}, column {i % plan.columns + 1}</option>)}

@@ -65,6 +65,32 @@ Not sure where to start? **Layout Assistant** asks about the stage, truss, hoist
 - Run preflight, compare console patches, plan cable routes, and compare variants by patch, power, weight and entered equipment costs.
 - Import PDFs or images into the titled drawing pack. Export crew installation sheets, QR labels, an offline crew view and a ZIP containing the project, linked media and reports.
 
+## Production details
+
+Open **Plot & Paperwork → Show paperwork → Production details** for individual rigging pick sheets, power feed diagrams, as-built measurements, venue calibration and zones, audio deployment, equipment substitution, paired cable labels, crew markup import, tour comparisons and equipment data sources.
+
+- **Revisions** exports a marked drawing and change sheet for a selected department. **Console Compare** can reconcile a fixture model when its matching GDTF is already in the project.
+- **LED Setup → Ports → Mixed cabinets & receiver map** adds cabinet sections on a shared raster and exports the mapped offsets, receiver orientation and port allocations.
+- **Projection → Calibration & masks** offers grid, crosshair and blend patterns. Save a planned alignment before making site adjustments. Floating projector checks can open provisional support planning.
+- **Load-in** includes temporary support notes and visual references for each step. The offline crew view accepts object-linked notes and photos for import back into the project.
+- An overloaded hoist can show a replacement in **Checks** when the existing reviewed roof point and attachment stack allow the proposed change.
+
+## Walkthroughs and client review
+
+- Place furniture, cameras and control equipment under **Venue & Stage → Furniture & production equipment**. Set equipment dimensions in the Inspector for your actual gear.
+- Use **Stage previews** to save camera shots, enter lens and sensor dimensions, check possible obstructions or preview a scenery move. Use **Record walkthrough** while moving around the viewport or record a saved camera path. Video exports as WebM.
+- Open **Plot & Paperwork → Show paperwork tools** for signal schematics and measurement imports. Signal and broadcast camera plans can be selected in the PDF pack. Measurement points appear in 3D and on the audio plan.
+- Export an offline client HTML with simplified 3D geometry, saved views, design variants and object comments. Import the returned JSON under **Production details → Crew markups**.
+
+## Show operations
+
+- **Change impact** previews a selection move or compares an alternate design. Review affected rigging, circuits, routes, broadcast shots, and paperwork before applying a move. The equipment substitution tool shows the same impact review.
+- **Failure drills** simulates unavailable signal devices, supplies, LED processors and extenders. It lists offline endpoints and surviving backup paths from the planned connections without changing the show.
+- **Assemblies** saves a selected rig with its internal links for reuse. On insertion, equipment IDs are remapped, and patch addresses and venue roof assignments are cleared.
+- **Merge shows** reads another show copy. Include the common original for a three-way conflict check. Apply selected objects, house rig points and circuits by department.
+- **Stage previews** exports a rendered storyboard from saved shots with framing details and notes. Client reviewers can open a local walkthrough video and add time-stamped, object-linked comments.
+- **Signal schematics** supports arranged sheets with device blocks, rack groups and off-page connectors. Select **Signal Schematic** in the PDF pack to include all arranged sheets, each with its own title block.
+
 ## Screenshots
 
 <table>
@@ -158,6 +184,14 @@ Configure all five Mac secrets together to publish a Developer ID-signed, notari
 | `WIN_CERT_PFX_BASE64`, `WIN_CERT_PASSWORD` | Removes the Windows SmartScreen warning |
 
 The repository must be **public** for installed copies to see new releases without a token.
+
+## Drafting and venue surveys
+
+- **Drafting** opens arrangement previews, bulk equipment editing, theatre and table seating, a reusable GLB/OBJ library, and show templates. **Find** can frame or isolate objects by name, patch, circuit, layer or rig point.
+- **Drawing sheets** in Plot & Paperwork combines plan and elevation views with notes, dimensions, callouts and per-view legends. Save a layout for reuse or include the sheets in the PDF pack.
+- **Venue survey** captures location pins, measurements, photos and open items. Compare visits, assign crew leads, export by work area and log show-day changes against drawing objects.
+- **Revisions** can overlay the earlier and current locations. **Restore points** keeps five local snapshots, including checkpoints before supported imports and bulk drafting edits.
+- **Import CAST Vivien** in Venue & Stage opens an ASCII DXF scene export as a scaled, layered reference. Supported 3D linework and face edges retain elevation. OpenRig equipment can be placed against the reference. Native Vivien project files and fixture patch data require a separate workflow.
 
 ## Project layout
 

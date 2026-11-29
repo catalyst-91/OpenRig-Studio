@@ -1,11 +1,30 @@
-export function drawCalibrationPattern(ctx: CanvasRenderingContext2D, number: number, width: number, height: number) {
+import type { ProjectionConfig } from '../engine/projection'
+
+type Pattern = NonNullable<ProjectionConfig['calibrationPattern']>
+
+export function drawCalibrationPattern(ctx: CanvasRenderingContext2D, number: number, width: number, height: number, pattern: Pattern = 'grid', horizontal = 0, vertical = 0) {
   const unit = Math.min(width, height)
   ctx.fillStyle = '#101925'
   ctx.fillRect(0, 0, width, height)
+  if (pattern === 'blend') {
+    const bands = [[width * horizontal, 'x'], [height * vertical, 'y']] as const
+    for (const [length, axis] of bands) {
+      if (!length) continue
+      const max = axis === 'x' ? width : height
+      for (const side of [0, 1]) {
+        const a = side ? max - length : 0
+        const gradient = axis === 'x' ? ctx.createLinearGradient(a, 0, a + length, 0) : ctx.createLinearGradient(0, a, 0, a + length)
+        gradient.addColorStop(side, '#e8f1ff'); gradient.addColorStop(1 - side, '#264a73')
+        ctx.fillStyle = gradient
+        if (axis === 'x') ctx.fillRect(a, 0, length, height)
+        else ctx.fillRect(0, a, width, length)
+      }
+    }
+  }
   ctx.strokeStyle = '#43b4fd'
   ctx.lineWidth = Math.max(1, unit / 240)
   ctx.beginPath()
-  for (let i = 1; i < 10; i++) {
+  for (let i = pattern === 'crosshair' ? 5 : 1; i < 10; i += pattern === 'crosshair' ? 10 : 1) {
     ctx.moveTo(i * width / 10, 0)
     ctx.lineTo(i * width / 10, height)
     ctx.moveTo(0, i * height / 10)
@@ -30,7 +49,7 @@ export function drawCalibrationPattern(ctx: CanvasRenderingContext2D, number: nu
   ctx.fillText('P' + number, width / 2, height / 2)
 }
 
-export function calibrationAtlas(columns: number, rows: number) {
+export function calibrationAtlas(columns: number, rows: number, pattern?: Pattern, horizontal = 0, vertical = 0) {
   const canvas = document.createElement('canvas')
   const w = 192, h = 108
   canvas.width = w * columns
@@ -39,7 +58,7 @@ export function calibrationAtlas(columns: number, rows: number) {
   for (let i = 0; i < columns * rows; i++) {
     ctx.save()
     ctx.translate((i % columns) * w, Math.floor(i / columns) * h)
-    drawCalibrationPattern(ctx, i + 1, w, h)
+    drawCalibrationPattern(ctx, i + 1, w, h, pattern, horizontal, vertical)
     ctx.restore()
   }
   return canvas

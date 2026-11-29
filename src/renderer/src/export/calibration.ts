@@ -13,7 +13,7 @@ export async function calibrationPackage(config: ProjectionConfig, plan: Project
   if (!ctx) throw new Error('Could not create the calibration raster.')
   const rows = ['Projector,Column,Row,Horizontal image offset (mm),Vertical image offset (mm),Mask left (%),Mask right (%),Mask top (%),Mask bottom (%)']
   for (let i = 0; i < plan.tiles.length; i++) {
-    drawCalibrationPattern(ctx, i + 1, canvas.width, canvas.height)
+    drawCalibrationPattern(ctx, i + 1, canvas.width, canvas.height, config.calibrationPattern, config.overlapX / 100, config.overlapY / 100)
     const pattern = await new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Could not encode the test pattern.'))))
     zip.file('P' + (i + 1) + '.png', await pattern.arrayBuffer())
     const a = projectorAlignment(config, i)

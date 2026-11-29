@@ -19,6 +19,7 @@ export function PlotSide() {
     <>
       <div className="btns">
         <button className="btn primary" onClick={() => set({ showExport: true })}>Export PDF set…</button>
+        <button className="btn" onClick={() => set({ showTools: 'drawings' })}>Drawing sheets…</button>
         <button className="btn" onClick={() => set({ showTools: 'preflight' })}>Show paperwork tools…</button>
       </div>
       <PaperworkImport />
@@ -193,17 +194,17 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
   const set = useStore((s) => s.set)
   const p = useStore((s) => s.project)
   const user = useStore((s) => s.library.userSpeakers)
-  const [pages, setPages] = useState<Set<PageId>>(() => new Set<PageId>(['lighting', 'rigging', 'front', '3d-iso', 'schedule', 'hoists', 'truss', 'weights', ...(hasLedData(p) ? (['led-build', 'led-data', 'led-power'] as PageId[]) : [])]))
+  const [pages, setPages] = useState<Set<PageId>>(() => new Set<PageId>(p.drafting?.defaultPages ?? ['lighting', 'rigging', 'front', '3d-iso', 'schedule', 'hoists', 'truss', 'weights', ...(p.drafting?.sheets?.length ? ['custom-drawings'] as PageId[] : []), ...(hasLedData(p) ? (['led-build', 'led-data', 'led-power'] as PageId[]) : [])]))
   const attached = attachmentPages(p.paperwork)
   const [chosenAttachments, setChosenAttachments] = useState(() => new Set(attached.map((item) => item.id)))
   const included = attached.filter((item) => chosenAttachments.has(item.id))
-  const count = pages.size + included.length
   const [busy, setBusy] = useState(false)
   const [size, setSize] = useState<'A3' | 'A4'>('A3')
   const toggle = (id: PageId) => setPages((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const groups = ['Drawings', '3D views', 'Paperwork'] as const
   const led = hasLedData(p)
-  const available = (page: (typeof PAGES)[number]) => page.needs === 'led' ? led : page.needs === 'projection' ? projectionScreens(p).length > 0 : page.needs === 'speaker' ? p.objects.some((o) => o.kind === 'speaker') : true
+  const available = (page: (typeof PAGES)[number]) => page.needs === 'custom-drawings' ? !!p.drafting?.sheets?.length : page.needs === 'led' ? led : page.needs === 'projection' ? projectionScreens(p).length > 0 : page.needs === 'speaker' ? p.objects.some((o) => o.kind === 'speaker') : true
+  const count = [...pages].filter((id) => PAGES.some((page) => page.id === id && available(page))).reduce((sum, id) => sum + (id === 'custom-drawings' ? p.drafting?.sheets?.length ?? 0 : id === 'signal-schematic' ? p.preview?.schematics?.length || 1 : 1), included.length)
   const [error, setError] = useState('')
   const run = async () => {
     setBusy(true)
@@ -211,7 +212,7 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
     const st = useStore.getState()
     const prevView = st.camView
     try {
-      const order = PAGES.map((x) => x.id).filter((id) => pages.has(id))
+      const order = PAGES.filter((page) => available(page) && pages.has(page.id)).map((page) => page.id)
       const images: Partial<Record<PageId, string>> = {}
       const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
       if (order.some((id) => id.startsWith('3d'))) {

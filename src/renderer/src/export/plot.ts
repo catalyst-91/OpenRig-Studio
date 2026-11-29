@@ -5,14 +5,16 @@ import type { FixtureObj, Project, SceneObj, SpeakerType, TrussObj } from '../li
 import { findSpeaker, findTruss } from '../library/builtin'
 import { arrayGeometry, rotZ, trussEnds, type Analysis } from '../engine/analysis'
 
-export type PlotKind = 'lighting' | 'rigging' | 'front' | 'side' | 'audio'
+export type PlotKind = 'lighting' | 'rigging' | 'front' | 'side' | 'audio' | 'camera'
 
 export interface PlotOpts {
   kind: PlotKind
   width: number // px
   height: number
   labels?: boolean
+  marks?: { name: string; id?: string; pos: import('../lib/types').Vec3; from?: import('../lib/types').Vec3; state?: 'added' | 'removed' | 'changed' }[]
   legend?: boolean
+  underlays?: boolean
   spl?: boolean
   dark?: boolean
   scaleDenominator?: number // for PDF (1:N at 96dpi) – undefined = fit
@@ -40,6 +42,18 @@ function bounds(p: Project, kind: PlotKind) {
       else add(q.x, q.y)
     }
   }
+  for (const zone of p.fieldWork?.zones ?? []) {
+    const horizontal = kind === 'side' ? zone.pos.y : zone.pos.x
+    const vertical = kind === 'front' || kind === 'side' ? zone.pos.z : zone.pos.y
+    const halfWidth = (kind === 'side' ? zone.size.y : zone.size.x) / 2
+    const halfHeight = (kind === 'front' || kind === 'side' ? zone.size.z : zone.size.y) / 2
+    add(horizontal - halfWidth, vertical - halfHeight)
+    add(horizontal + halfWidth, vertical + halfHeight)
+  }
+  if (kind === 'camera') for (const shot of p.preview?.shots ?? []) {
+    add(shot.eye.x, shot.eye.y); add(shot.target.x, shot.target.y)
+  }
+  if (kind === 'audio') for (const reading of p.preview?.readings ?? []) add(reading.pos.x, reading.pos.y)
   if (kind === 'front' || kind === 'side') minY = Math.min(minY, 0)
   const pad = 1.5
   return { minX: minX - pad, maxX: maxX + pad, minY: minY - pad, maxY: maxY + pad }
@@ -69,6 +83,27 @@ function fixtureSymbol(cls: string, size: number, fill: string, stroke: string) 
 
 export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: SpeakerType[] = []): string {
   const b = bounds(p, o.kind)
+  for (const pos of (o.marks ?? []).flatMap((mark) => mark.from ? [mark.pos, mark.from] : [mark.pos])) {
+    const x = o.kind === 'side' ? pos.y : pos.x
+    const y = o.kind === 'front' || o.kind === 'side' ? pos.z : pos.y
+    b.minX = Math.min(b.minX, x - 1.5); b.maxX = Math.max(b.maxX, x + 1.5)
+    b.minY = Math.min(b.minY, y - 1.5); b.maxY = Math.max(b.maxY, y + 1.5)
+  }
+  const references = o.underlays && o.kind !== 'front' && o.kind !== 'side' ? p.underlays.filter((u) => u.visible) : []
+  for (const u of references) {
+    const angle = u.rotation * Math.PI / 180
+    const cos = Math.cos(angle), sin = Math.sin(angle)
+    const include = (x: number, y: number) => {
+      const wx = u.offset.x + x * cos - y * sin, wy = u.offset.y + x * sin + y * cos
+      b.minX = Math.min(b.minX, wx - 1); b.maxX = Math.max(b.maxX, wx + 1)
+      b.minY = Math.min(b.minY, wy - 1); b.maxY = Math.max(b.maxY, wy + 1)
+    }
+    if (u.widthM && u.heightM) for (const x of [-u.widthM / 2, u.widthM / 2]) for (const y of [-u.heightM / 2, u.heightM / 2]) include(x, y)
+    for (const layer of u.layersOn ?? Object.keys(u.segments ?? {})) {
+      const values = u.segments?.[layer] ?? []
+      for (let i = 0; i < values.length; i += 2) include(values[i], values[i + 1])
+    }
+  }
   const heat = o.kind === 'audio' && (o.spl ?? p.settings.audio?.showSpl) ? splGrid(p, userSpeakers, 1) : undefined
   if (heat) {
     b.minX = Math.min(b.minX, heat.x0 - 1.5)
@@ -89,12 +124,25 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
   const Y = (y: number) => H / 2 - (y - cy) * scale // stage +Y (upstage) / +Z up is drawn up the page
   const px = (m: number) => m * scale
   const out: string[] = []
-  out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${o.width}" height="${o.height}" viewBox="0 0 ${o.width} ${o.height}" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">`)
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${o.width}" height="${o.height}" viewBox="0 0 ${o.width} ${o.height}" data-plot-scale="${scale}" data-plot-x0="${X(0)}" data-plot-y0="${Y(0)}" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">`)
   out.push(`<rect width="${o.width}" height="${o.height}" fill="${paper}"/>`)
+  for (const u of references) {
+    out.push(`<g transform="translate(${X(u.offset.x)} ${Y(u.offset.y)}) rotate(${-u.rotation}) scale(${scale})" opacity="${Math.max(0, Math.min(.65, u.opacity))}">`)
+    if (u.widthM && u.heightM && /^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(u.image ?? ''))
+      out.push(`<image href="${u.image}" x="${-u.widthM / 2}" y="${-u.heightM / 2}" width="${u.widthM}" height="${u.heightM}" />`)
+    for (const layer of u.layersOn ?? Object.keys(u.segments ?? {})) {
+      const values = u.segments?.[layer] ?? []
+      const path: string[] = []
+      for (let i = 0; i + 3 < values.length; i += 4) path.push(`M${values[i]} ${-values[i + 1]}L${values[i + 2]} ${-values[i + 3]}`)
+      out.push(`<path d="${path.join('')}" fill="none" stroke="#667988" vector-effect="non-scaling-stroke" stroke-width=".85"/>`)
+    }
+    out.push('</g>')
+  }
   // grid (1 m, 5 m)
   const g: string[] = []
-  for (let x = Math.ceil(b.minX); x <= b.maxX; x++) g.push(`<line x1="${X(x)}" y1="0" x2="${X(x)}" y2="${H}" stroke="${x % 5 === 0 ? faint : faint2}" stroke-width="${x === 0 ? 1.2 : 0.6}"/>`)
-  for (let y = Math.ceil(b.minY); y <= b.maxY; y++) g.push(`<line x1="0" y1="${Y(y)}" x2="${W}" y2="${Y(y)}" stroke="${y % 5 === 0 ? faint : faint2}" stroke-width="${y === 0 ? 1.2 : 0.6}"/>`)
+  const gridStep = Math.max(1, Math.ceil(Math.max(b.maxX - b.minX, b.maxY - b.minY) / 250))
+  for (let x = Math.ceil(b.minX / gridStep) * gridStep; x <= b.maxX; x += gridStep) g.push(`<line x1="${X(x)}" y1="0" x2="${X(x)}" y2="${H}" stroke="${x % 5 === 0 ? faint : faint2}" stroke-width="${x === 0 ? 1.2 : 0.6}"/>`)
+  for (let y = Math.ceil(b.minY / gridStep) * gridStep; y <= b.maxY; y += gridStep) g.push(`<line x1="0" y1="${Y(y)}" x2="${W}" y2="${Y(y)}" stroke="${y % 5 === 0 ? faint : faint2}" stroke-width="${y === 0 ? 1.2 : 0.6}"/>`)
   out.push(`<g>${g.join('')}</g>`)
   if (heat && Number.isFinite(heat.max) && heat.dx > 0 && heat.dy > 0) {
     const colors = new Map<number, string[]>()
@@ -124,6 +172,16 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
   const vis = (s: SceneObj) => lyr[s.layer] !== false
   const elevPt = (q: { x: number; y: number; z: number }) => (o.kind === 'front' ? [X(q.x), Y(q.z)] : o.kind === 'side' ? [X(q.y), Y(q.z)] : [X(q.x), Y(q.y)])
 
+  const zones = p.fieldWork?.zones ?? []
+  if (o.kind !== 'front' && o.kind !== 'side') for (const zone of zones) {
+    const [x, y] = elevPt(zone.pos)
+    out.push(`<rect x="${x - px(zone.size.x) / 2}" y="${y - px(zone.size.y) / 2}" width="${px(zone.size.x)}" height="${px(zone.size.y)}" fill="none" stroke="#be6a18" stroke-dasharray="5 3"/><text x="${x}" y="${y}" fill="#a44e13" font-size="10">${esc(zone.name)}</text>`)
+  }
+  if (o.kind === 'side') for (const zone of zones.filter((z) => z.kind === 'audience')) {
+    const [x, y] = elevPt(zone.pos)
+    const [tx, ty] = elevPt(p.fieldWork?.datum ?? { x: 0, y: 0, z: 0 })
+    out.push(`<path d="M${x} ${y}L${tx} ${ty}" stroke="#ae6735" stroke-dasharray="6 4"/><text x="${x}" y="${y - 4}" fill="#a44e13" font-size="10">${esc(zone.name)} sightline</text>`)
+  }
   // boxes (stage, set)
   for (const s of p.objects) {
     if (s.kind !== 'box' || !vis(s)) continue
@@ -342,6 +400,28 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
       const errs = a.warnings.filter((w) => w.level === 'error').length
       out.push(`<text x="${lx}" y="${ly}" font-size="8.5" fill="${errs ? '#c62828' : ink}">${errs ? `${errs} structural errors` : 'No structural errors'}</text>`)
     }
+  }
+  if (o.kind === 'camera') for (const shot of p.preview?.shots ?? []) {
+    const [x, y] = elevPt(shot.eye)
+    const [tx, ty] = elevPt(shot.target)
+    const dx = tx - x, dy = ty - y
+    if (!(shot.sensorMm > 0 && shot.focalMm > 0)) continue
+    const width = shot.sensorMm / (2 * shot.focalMm)
+    out.push(`<path d="M${x} ${y}L${tx - dy * width} ${ty + dx * width}L${tx + dy * width} ${ty - dx * width}Z" fill="#458dc62a" stroke="#366a91"/><circle cx="${x}" cy="${y}" r="4" fill="#366a91"/><text x="${x + 7}" y="${y - 7}" fill="${ink}" font-size="11">${esc(shot.name)}</text>`)
+  }
+  if (o.kind === 'audio') for (const reading of p.preview?.readings ?? []) {
+    const [x, y] = elevPt(reading.pos)
+    const label = [reading.name, reading.spl == null ? '' : reading.spl + ' dB', reading.delayMs == null ? '' : reading.delayMs + ' ms'].filter(Boolean).join(' · ')
+    out.push(`<circle cx="${x}" cy="${y}" r="5" fill="#43b5cc" stroke="#143344"/><text x="${x + 7}" y="${y - 7}" fill="${ink}" font-size="10">${esc(label)}</text>`)
+  }
+  for (const [index, mark] of (o.marks ?? []).entries()) {
+    const [x, y] = elevPt(mark.pos)
+    const color = mark.state === 'added' ? '#14754c' : mark.state === 'changed' ? '#966214' : '#b32138'
+    if (mark.from) {
+      const [fromX, fromY] = elevPt(mark.from)
+      if (Math.hypot(x - fromX, y - fromY) > 2) out.push(`<path d="M${fromX} ${fromY}L${x} ${y}" stroke="${color}" stroke-width="2" stroke-dasharray="4 3"/><circle cx="${fromX}" cy="${fromY}" r="4" fill="white" stroke="${color}"/>`)
+    }
+    out.push(`<circle data-mark-id="${esc(mark.id)}" cx="${x}" cy="${y}" r="12" fill="transparent" stroke="${color}" stroke-width="2"/><text x="${x + 13}" y="${y - 8}" font-size="12" fill="${color}">${index + 1}</text>`)
   }
   out.push('</svg>')
   return out.join('')

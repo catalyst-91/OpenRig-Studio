@@ -1,3 +1,4 @@
+import { CustomModel } from './CustomModel'
 import { ledCutoutGeometry } from './ledGeometry'
 import { sectionChords } from '../engine/trussChords'
 import { SCREEN_ATTACHMENTS } from '../engine/projectionMount'
@@ -338,6 +339,7 @@ export function SpeakerMesh({ o, selected, user }: { o: SpeakerArrayObj; selecte
 export function BoxMesh({ o, selected }: { o: BoxObj; selected: boolean }) {
   const cabinetGeometry = useMemo(() => ledCutoutGeometry(o), [o])
   const realistic = useStore((s) => s.renderMode === 'real')
+  if (o.model) return <CustomModel o={o} selected={selected} />
   if (o.role !== 'screen') {
     const mat = o.material ?? (realistic && o.role === 'deck' ? 'marley-black' : undefined)
     return <SetPieceMesh o={{ ...o, material: mat }} selected={selected} realistic={realistic} selColor={SEL} />

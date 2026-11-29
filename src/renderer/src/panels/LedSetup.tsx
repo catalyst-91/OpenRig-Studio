@@ -1,3 +1,4 @@
+import { LedCabinetMap } from './LedCabinetMap'
 import { ledBend, ledOutlineMask } from '../engine/led'
 import { sharedLedTiming } from '../engine/ledCanvas'
 import { LedSharedCanvas } from './LedSharedCanvas'
@@ -291,7 +292,7 @@ export function LedSetupModal() {
             </>}
           </div>
 
-          {mode === 'ports' ? <><LedSharedCanvas wall={o} />{!led.canvasLeader && <LedConnections key={o.id} led={led} build={b} setLed={setLed} />}</> : <>
+          {mode === 'ports' ? <><LedSharedCanvas wall={o} /><LedCabinetMap wall={{ ...o, led }} />{!led.canvasLeader && <LedConnections key={o.id} led={led} build={b} setLed={setLed} />}</> : <>
           <div className="led-canvas">
             <svg viewBox={`-1 -1 ${gw + 2} ${gh + 2}`} width={gw + 2} height={gh + 2} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} style={{ touchAction: 'none' }}>
               {Array.from({ length: b.cols * b.rows }, (_, i) => {

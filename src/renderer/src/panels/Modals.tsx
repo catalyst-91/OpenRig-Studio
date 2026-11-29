@@ -1,3 +1,4 @@
+import { saveRestorePoint } from '../lib/restorePoints'
 import { offerLedSupport } from './VenueRigging'
 import { mergeGdtfFiles } from '../library/gdtf'
 import { useEffect, useMemo, useState } from 'react'
@@ -509,6 +510,7 @@ export function SettingsModal() {
 
 // ======================= Import PDF / DXF underlay =======================
 export function UnderlayImportModal() {
+  const vivien = useStore((s) => s.importVivien)
   const set = useStore((s) => s.set)
   const commit = useStore((s) => s.commit)
   const [file, setFile] = useState<{ name: string; kind: 'pdf' | 'dxf' } | null>(null)
@@ -522,7 +524,7 @@ export function UnderlayImportModal() {
   const [err, setErr] = useState('')
   const pick = async () => {
     setErr('')
-    const f = await window.api.openFiles([{ name: 'Drawings', extensions: ['pdf', 'dxf'] }, { name: 'Vectorworks / DWG (export DXF first)', extensions: ['vwx', 'dwg'] }])
+    const f = await window.api.openFiles(vivien ? [{ name: 'Vivien DXF export', extensions: ['dxf'] }] : [{ name: 'Drawings', extensions: ['pdf', 'dxf'] }, { name: 'Vectorworks / DWG (export DXF first)', extensions: ['vwx', 'dwg'] }])
     if (!f[0]) return
     const ext = f[0].name.split('.').pop()!.toLowerCase()
     if (ext === 'vwx' || ext === 'dwg') return setErr(`${ext.toUpperCase()} is a closed format. In ${ext === 'vwx' ? 'Vectorworks use File › Export › DXF/DWG, PDF or MVR' : 'AutoCAD use Save As › DXF'}, then import that file here (MVR goes through File › Import MVR).`)
@@ -532,7 +534,8 @@ export function UnderlayImportModal() {
         setPdf(await openPdf(f[0].data))
         setFile({ name: f[0].name, kind: 'pdf' })
       } else {
-        const info = parseDxf(new TextDecoder().decode(f[0].data))
+        const info = parseDxf(new TextDecoder().decode(f[0].data), vivien === true)
+        if (!info.layers.length) throw new Error('No supported geometry or rig points were found. Export an ASCII DXF with linework or 3D faces.')
         setDxf(info)
         setUnitScale(info.unitScale)
         setLayers(new Set(info.layers.map((l) => l.name)))
@@ -546,27 +549,32 @@ export function UnderlayImportModal() {
   const doImport = async () => {
     setBusy(true)
     try {
+      const original = useStore.getState().project
       const out: Underlay[] = []
       if (file?.kind === 'pdf' && pdf) for (const i of [...pages].sort((a, b) => a - b)) out.push(await pdfPageUnderlay(pdf, i, scale, file.name))
       if (file?.kind === 'dxf' && dxf) out.push(dxfUnderlay(dxf, file.name, [...layers], unitScale, true))
       const count = out.reduce((sum, u) => sum + (u.rigPoints?.length ?? 0), 0)
+      if (!out.length) return
+      await saveRestorePoint(original, vivien ? 'Before CAST Vivien import' : 'Before drawing import')
+      if (useStore.getState().project !== original) throw new Error('The drawing changed during import. Choose Import again.')
       commit((p) => { p.underlays.push(...out) })
-      set({ showUnderlay: false, showHousePoints: count > 0, status: `Imported ${out.length} drawing sheets · ${count} candidate rigging points` })
+      set({ showUnderlay: false, importVivien: false, showHousePoints: count > 0, status: `Imported ${out.length} drawing sheets · ${count} candidate rigging points` })
     } catch (error) {
       setErr(String(error))
     } finally {
       setBusy(false)
     }
   }
-  const close = () => set({ showUnderlay: false })
+  const close = () => set({ showUnderlay: false, importVivien: false })
   return (
     <Modal
-      title="Import drawing as underlay"
+      title={vivien ? "Import CAST Vivien drawing" : "Import drawing as underlay"}
       wide
       onClose={close}
-      footer={<><span className="hint" style={{ margin: 0 }}>{file?.name ?? 'PDF pages or DXF layers'}</span><div className="row" style={{ flex: 'none' }}><button className="btn" onClick={close}>Cancel</button><button className="btn primary" disabled={!file || busy} onClick={doImport}>{busy ? 'Working…' : 'Import'}</button></div></>}
+      footer={<><span className="hint" style={{ margin: 0 }}>{file?.name ?? 'PDF pages or DXF layers'}</span><div className="row" style={{ flex: 'none' }}><button className="btn" onClick={close}>Cancel</button><button className="btn primary" disabled={!file || busy || (file.kind === 'dxf' ? !layers.size : !pages.size)} onClick={doImport}>{busy ? 'Working…' : 'Import'}</button></div></>}
     >
-      <div className="btns"><button className="btn primary" onClick={pick}>Choose PDF or DXF…</button></div>
+      {vivien && <p className="hint">Export the desired scene or layers from Vivien as ASCII DXF. Supported linework and face edges appear as a layered reference with their original elevations. Use it to trace and position OpenRig objects.</p>}
+      <div className="btns"><button className="btn primary" onClick={pick}>{vivien ? 'Choose Vivien DXF…' : 'Choose PDF or DXF…'}</button></div>
       {err && <p className="warn">{err}</p>}
       {file?.kind === 'pdf' && pdf && (
         <>

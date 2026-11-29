@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { FURNITURE, readFurniture, type FurniturePreset } from '../library/furniture'
+import { CONTROL_EQUIPMENT, FURNITURE, readFurniture, type FurniturePreset } from '../library/furniture'
 import { makeBox, useStore } from '../lib/store'
 import { sceneryDrag } from '../lib/placementDrag'
 import { Field, MM, Num } from './ui'
@@ -35,7 +35,7 @@ export function StageDetails({ floor }: { floor: number }) {
       return o
     })
   }
-  const presets = [...FURNITURE, ...custom]
+  const presets = [...FURNITURE, ...CONTROL_EQUIPMENT, ...custom]
   const preset = presets[selected] ?? presets[0]
   const furniture = () => {
     const o = makeBox(preset.name, { x: 0, y: 3, z: floor + preset.size.z / 2 }, { ...preset.size }, 'set', preset.color ?? '#665a50', 'Set')
@@ -74,12 +74,12 @@ export function StageDetails({ floor }: { floor: number }) {
       <button className="btn" {...sceneryDrag(drapes)} onClick={() => add(drapes())}>Add draping</button>
     </div>
     <div className="section">
-      <h4>Furniture</h4>
+      <h4>Furniture & production equipment</h4>
       <Field label="Preset"><select value={selected} onChange={(e) => setSelected(Number(e.target.value))}>
         {presets.map((f, i) => <option key={i} value={i}>{f.name}</option>)}
       </select></Field>
       <div className="btns">
-        <button className="btn" {...sceneryDrag(furniture)} onClick={() => add(furniture())}>Add furniture</button>
+        <button className="btn" {...sceneryDrag(furniture)} onClick={() => add(furniture())}>Place selected item</button>
         <button className="btn" onClick={() => void importPresets()}>Import presets…</button>
         <button className="btn" onClick={() => void window.api.saveFile('Furniture-preset.json', [{ name: 'Furniture preset', extensions: ['json'] }], JSON.stringify(preset, null, 2))}>Save preset JSON…</button>
       </div>

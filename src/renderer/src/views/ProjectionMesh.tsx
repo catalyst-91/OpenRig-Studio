@@ -10,6 +10,8 @@ type Surface = ReturnType<typeof projectionSurface>
 
 export function ProjectionMesh({ screen, geometry }: { screen: BoxObj; geometry?: BufferGeometry[] }) {
   const showBeams = useStore((s) => s.showBeams)
+  const objects = useStore((s) => s.project.objects)
+  const installed = useMemo(() => new Set(objects.flatMap((o) => o.kind === 'box' && o.projectorSource?.id === screen.id ? [o.projectorSource.index] : [])), [objects, screen.id])
   const config = screen.projection!
   const surface = projectionSurface(screen.size, config)
   const { overhead, face, lens, offsetX, offsetV } = surface
@@ -27,7 +29,7 @@ export function ProjectionMesh({ screen, geometry }: { screen: BoxObj; geometry?
   if (!plan) return null
   return <>
     <group rotation={[-(overhead ? Math.PI / 2 : 0), 0, 0]}>
-      {plan.tiles.map(({ x, z }, i) => <mesh key={i} position={[x + offsetX, lens + Math.sign(lens - face) * 0.2, z + offsetV]}>
+      {plan.tiles.map(({ x, z }, i) => installed.has(i) ? null : <mesh key={i} position={[x + offsetX, lens + Math.sign(lens - face) * 0.2, z + offsetV]}>
         <boxGeometry args={[0.48, 0.4, 0.22]} />
         <meshStandardMaterial color={plan.fits ? '#4b6178' : '#9e472b'} />
       </mesh>)}
@@ -118,10 +120,10 @@ function ProjectedSurface({ object, geometry, surface, plan }: {
   const config = object.projection!
   const pattern = useMemo(() => {
     if (!config.calibration) return null
-    const texture = new CanvasTexture(calibrationAtlas(plan.columns, plan.rows))
+    const texture = new CanvasTexture(calibrationAtlas(plan.columns, plan.rows, config.calibrationPattern, config.overlapX / 100, config.overlapY / 100))
     texture.colorSpace = SRGBColorSpace
     return texture
-  }, [config.calibration, plan.columns, plan.rows])
+  }, [config.calibration, config.calibrationPattern, config.overlapX, config.overlapY, plan.columns, plan.rows])
   useEffect(() => () => pattern?.dispose(), [pattern])
   const alignment = config.alignment
   const layout = useMemo(() => {

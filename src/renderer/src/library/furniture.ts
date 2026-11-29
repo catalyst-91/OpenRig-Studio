@@ -21,6 +21,31 @@ export const FURNITURE: FurniturePreset[] = [
   { name: 'Service counter', size: vec(1.5, .62, 1.03), parts: [part(0, 0, -.02, .91, .86, .92), part(0, 0, .45, 1, 1, .10)] }
 ]
 
+const desk = [part(0, 0, -.19, 1, 1, .62), part(0, .05, .36, .94, .80, .28), part(0, .32, .49, .74, .12, .09)]
+const rack = [part(0, 0, 0, .92, .88, 1), ...[-.34, -.12, .1, .32].map((z) => part(0, -.46, z, .74, .06, .12))]
+const camera = [part(0, 0, .32, .55, .58, .25), part(0, -.39, .32, .29, .22, .14), part(0, 0, -.11, .12, .12, .72),
+  ...[-.34, .34].map((x) => part(x, 0, -.45, .26, .71, .09))]
+export const CONTROL_EQUIPMENT: FurniturePreset[] = [
+  { name: 'Broadcast camera on pedestal', size: vec(.74, .85, 1.72), parts: camera },
+  { name: 'Cinema camera on tripod', size: vec(.71, .78, 1.55), parts: camera },
+  { name: 'PTZ camera', size: vec(.23, .25, .23), parts: [part(0, 0, -.34, 1, 1, .3), part(0, 0, .12, .75, .75, .63), part(0, -.42, .12, .38, .15, .35)] },
+  { name: 'FOH audio console', size: vec(1.55, .81, 1.03), parts: desk },
+  { name: 'Monitor mixing desk', size: vec(1.13, .72, 1.01), parts: desk },
+  { name: 'Lighting console', size: vec(1.22, .73, 1.04), parts: desk },
+  { name: 'Video switcher desk', size: vec(1.37, .74, 1.02), parts: desk },
+  { name: 'Production desk', size: vec(1.83, .76, .76), parts: table },
+  { name: 'Desktop computer', size: vec(.21, .47, .45), parts: rack },
+  { name: 'Laptop', size: vec(.35, .25, .23), parts: [part(0, 0, -.44, 1, 1, .12), part(0, .40, .03, 1, .09, .94)] },
+  { name: 'Multiview monitor', size: vec(.74, .24, .48), parts: [part(0, 0, .09, 1, .29, .82), part(0, 0, -.39, .55, 1, .12)] },
+  { name: 'Video processor rack', size: vec(.59, .65, .37), parts: rack },
+  { name: 'Media server rack', size: vec(.61, .83, .96), parts: rack },
+  { name: 'Amplifier rack', size: vec(.62, .74, 1.18), parts: rack },
+  { name: 'Network rack', size: vec(.6, .72, 1.26), parts: rack },
+  { name: 'Stagebox', size: vec(.47, .33, .12), parts: rack },
+  { name: 'Folding chair', size: vec(.46, .47, .82), parts: chair },
+  { name: 'Crew work table', size: vec(1.52, .75, .76), parts: table }
+].map((preset) => ({ ...preset, color: '#465460' }))
+
 export function readFurniture(data: unknown): FurniturePreset[] {
   const list = Array.isArray(data) ? data : [data]
   const triple = (v: unknown, positive: boolean): v is Vec3 => {

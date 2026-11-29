@@ -95,9 +95,11 @@ function VenueStep() {
       <StageDetails floor={stageTop(p.objects)} />
       <div className="section">
         <h4>Venue drawings</h4>
+        <button className="btn" onClick={() => set({ showTools: 'survey' })}>Venue survey…</button>
         <p className="hint">Import a PDF page or DXF layers as a scaled underlay. Vectorworks and AutoCAD files: export DXF, PDF or MVR first.</p>
         <div className="btns">
           <button className="btn" onClick={() => set({ showUnderlay: true })}>Import PDF / DXF…</button>
+          <button className="btn" onClick={() => set({ showUnderlay: true, importVivien: true })}>Import CAST Vivien…</button>
           <button className="btn" onClick={() => set({ showVenueTemplates: true })}>Venue templates…</button>
         </div>
         <UnderlayList />

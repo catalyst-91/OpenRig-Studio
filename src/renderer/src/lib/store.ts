@@ -55,6 +55,7 @@ interface State {
   filePath?: string
   dirty: boolean
   selection: string[]
+  isolatedIds?: string[]
   step: StepId
   view: '3d' | 'plot' | 'paperwork' | 'split'
   renderMode: RenderMode
@@ -87,7 +88,7 @@ interface State {
   showBeams: boolean
   heatmap: boolean
   showExport: boolean
-  showTools: 'preflight' | 'revisions' | 'handover' | 'cables' | 'pick' | 'variants' | 'crew' | 'loadin' | null
+  showTools: 'preflight' | 'revisions' | 'handover' | 'cables' | 'pick' | 'variants' | 'crew' | 'loadin' | 'field' | 'preview' | 'signals' | 'readings' | 'impact' | 'failure' | 'assemblies' | 'merge' | 'drafting' | 'drawings' | 'finder' | 'survey' | 'restore' | null
   showVenueTemplates: boolean
   showConsoleCompare: boolean
   cableRoute: string | null
@@ -96,6 +97,7 @@ interface State {
   showCables: boolean
   autoHang: boolean
   showUnderlay: boolean
+  importVivien?: boolean
   ledSupportWall: string | null
   showHousePoints: boolean
   ledSetup: string | null // LED wall id open in the LED setup window
@@ -262,7 +264,7 @@ export const useStore = create<State>((set, get) => ({
     p.settings = { ...base.settings, ...p.settings }
     p.underlays = p.underlays ?? []
     p.titleBlock = { ...base.titleBlock, ...p.titleBlock, values: { ...base.titleBlock.values, ...p.titleBlock?.values } }
-    set({ project: p, filePath: path, past: [], future: [], selection: [], cableRoute: null, drawingCable: false, ledSupportWall: null, showHousePoints: false, dirty: false })
+    set({ project: p, filePath: path, past: [], future: [], selection: [], isolatedIds: undefined, cableRoute: null, drawingCable: false, ledSupportWall: null, showHousePoints: false, dirty: false })
   },
   checkJoins: (trussId) => {
     if (!get().askJoins) return
