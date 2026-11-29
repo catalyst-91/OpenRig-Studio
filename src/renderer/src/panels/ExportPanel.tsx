@@ -56,7 +56,7 @@ export function ExportSide() {
     <>
       <div className="section">
         <h4>Lighting consoles & visualisers</h4>
-        <button className="btn" onClick={() => useStore.getState().set({ showConsoleCompare: true })}>Compare console patch…</button>
+        <button className="btn" onClick={() => useStore.getState().set({ showConsoleCompare: true })}>Console round-trip review…</button>
         <div className="list">
           {CONSOLE_TARGETS.map((c) => (
             <div key={c.id} className={`li${target === c.id ? ' on' : ''}`} onClick={() => setTarget(c.id)}>

@@ -110,6 +110,7 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
         <h4>Truss</h4>
         <Field label="Type">
           <select value={o.typeId} onChange={(e) => update(o.id, { typeId: e.target.value })}>
+            {!TRUSS_TYPES.some((t) => t.id === o.typeId) && <option value={o.typeId}>{tt.maker} {tt.model} · project spec</option>}
             {TRUSS_TYPES.map((t) => <option key={t.id} value={t.id}>{t.maker} {t.model}</option>)}
           </select>
         </Field>
@@ -501,6 +502,7 @@ function SpeakerFields({ o, analysis }: { o: SpeakerArrayObj; analysis: Analysis
             const fb = bumpersFor(nt, user)[0]
             u({ typeId: e.target.value, bumperId: undefined, bumperExt: false, framePickHoles: undefined, ...(fb ? { bumperKg: fb.weightKg, ...(fb.rig?.pickSpanM ? { pickSpacing: fb.rig.pickSpanM } : {}) } : {}) })
           }}>
+            {!all.some((s) => s.id === o.typeId) && <option value={o.typeId}>{t.maker} {t.model} · project spec</option>}
             {all.map((s) => <option key={s.id} value={s.id}>{s.maker} {s.model}</option>)}
           </select>
         </Field>
@@ -698,6 +700,7 @@ function LedWallFields({ o }: { o: BoxObj }) {
       <h4 style={{ marginTop: 10 }}>LED wall</h4>
       <Field label="Panel">
         <select value={led.panelId} onChange={(e) => setLed({ panelId: e.target.value, bendDeg: undefined, panelW: undefined, panelH: undefined, maxW: undefined, avgW: undefined, kg: undefined, rigId: undefined, dataRuns: undefined, powerRuns: undefined, hidden: undefined, portRoutes: undefined })}>
+          {!LED_PANELS.some((p) => p.id === led.panelId) && <option value={led.panelId}>{lw.panel.name} · project spec</option>}
           {[...new Set(LED_PANELS.map((p) => p.maker))].map((m) => (
             <optgroup key={m} label={m}>{LED_PANELS.filter((p) => p.maker === m).map((p) => <option key={p.id} value={p.id}>{p.name} · {p.pitch} mm</option>)}</optgroup>
           ))}

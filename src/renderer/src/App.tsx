@@ -151,8 +151,8 @@ export function App() {
       const r = await importMVR(f[0].data, original)
       if (r.objects.length) await saveRestorePoint(original, 'Before MVR import')
       if (useStore.getState().project !== original) throw new Error('The drawing changed during import. Import the file again.')
-      r.types.forEach((t) => useStore.getState().addFixtureType(t))
-      useStore.getState().addObjects(r.objects)
+      const revisions = new Map(r.types.map((t) => [t.id, useStore.getState().addFixtureType(t)]))
+      useStore.getState().addObjects(r.objects.map((o) => o.kind === 'fixture' ? { ...o, typeId: revisions.get(o.typeId) ?? o.typeId } : o))
       useStore.setState({ status: `MVR: imported ${r.objects.length} objects${r.skipped ? `, skipped ${r.skipped} without GDTF` : ''}` })
     } catch (e) {
       useStore.setState({ status: `MVR import failed: ${e}` })

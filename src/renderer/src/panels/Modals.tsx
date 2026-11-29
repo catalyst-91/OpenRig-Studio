@@ -289,8 +289,8 @@ export function AssistantModal() {
   const build = () => {
     const objs: SceneObj[] = []
     const state = useStore.getState()
-    if (mainFixture && perBar) state.addFixtureType(mainFixture)
-    if (secondFixture && secondPerBar) state.addFixtureType(secondFixture)
+    const mainType = mainFixture && perBar ? state.addFixtureType(mainFixture) : undefined
+    const secondType = secondFixture && secondPerBar ? state.addFixtureType(secondFixture) : undefined
     const p = JSON.parse(JSON.stringify(useStore.getState().project))
     objs.push(makeBox('Stage', { x: 0, y: c.stageD / 2, z: c.stageH / 2 }, { x: c.stageW, y: c.stageD, z: c.stageH }, 'deck', '#2e3238'))
     if (c.screen) { const s = makeBox('LED screen', { x: 0, y: c.stageD - 0.4, z: c.stageH + 3 }, { x: Math.min(10, c.stageW - 2), y: 0.15, z: 4.5 }, 'screen'); s.media = { kind: 'none', brightness: 1 }; s.led = { panelId: 'generic-500', mount: 'flown' }; objs.push(s) }
@@ -316,8 +316,8 @@ export function AssistantModal() {
           p.objects.push(f)
         }
       }
-      if (mainFixture && perBar) place(mainFixture.id, perBar, 0)
-      if (secondFixture && secondPerBar) place(secondFixture.id, secondPerBar, 0.25)
+      if (mainFixture && perBar) place(mainType ?? mainFixture.id, perBar, 0)
+      if (secondFixture && secondPerBar) place(secondType ?? secondFixture.id, secondPerBar, 0.25)
     })
     if (c.pa) {
       const sp = findSpeaker(c.paType)

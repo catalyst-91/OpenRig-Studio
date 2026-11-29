@@ -543,8 +543,8 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
         store.addObjects(item.objects.map((o) => ({ ...o, pos: { ...o.pos, x: o.pos.x + x, y: o.pos.y + y } })))
         store.set({ placing: undefined, status: 'Placed ' + item.objects[0].name })
       } else {
-        if (item.fixture && !store.project.fixtureTypes[item.fixture.id]) store.addFixtureType(item.fixture)
-        placeRef.current(point, item.placement, false)
+        const typeId = item.fixture ? store.addFixtureType(item.fixture) : item.placement.typeId
+        placeRef.current(point, { ...item.placement, typeId }, false)
       }
     }
     canvas.addEventListener('dragover', dragOver)

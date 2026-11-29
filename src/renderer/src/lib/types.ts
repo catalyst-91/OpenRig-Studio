@@ -8,6 +8,7 @@ export type FixtureClass = 'moving' | 'wash' | 'profile' | 'par' | 'bar' | 'blin
 
 export interface FixtureType {
   id: string // stable key
+  catalogueId?: string // original ID for an imported specification revision
   source: 'gdtf-share' | 'gdtf-file' | 'rigframe' | 'generic' | 'database'
   manufacturer: string
   name: string
@@ -98,6 +99,7 @@ export type SlingMaterial = 'roundsling' | 'wirerope' | 'chain80' | 'gac'
 export type HitchStyle = 'straight' | 'choke' | 'basket' | 'basket-wrap' | 'bridle2' | 'bridle3' | 'bridle4' | 'choke-wrap'
 
 export interface BaseObj {
+  equipmentSpec?: import('../library/specRegistry').EquipmentSnapshot
   id: string
   name: string
   layer: string
@@ -197,6 +199,7 @@ export interface SpeakerArrayObj extends BaseObj {
 
 export interface FocusObj extends BaseObj {
   kind: 'focus'
+  consoleUuid?: string
 }
 
 export interface BoxObj extends BaseObj {
@@ -319,11 +322,15 @@ export interface Project {
   layers: { name: string; visible: boolean; color: string }[]
   titleBlock: TitleBlock
   underlays: Underlay[]
+  specHistory?: import('../engine/specReview').SpecDecision[]
+  issues?: import('../engine/issueTools').IssueRecord[]
   revisions?: import('../engine/revisions').ShowRevision[]
   venueSurvey?: import('../engine/venueSurvey').VenueSurvey
   drafting?: import('../engine/drawingSheets').DraftingData
   preview?: import('../engine/showPreview').PreviewPlan
   fieldWork?: import('../engine/fieldWork').FieldWork
+  crewPlanning?: import('../engine/crewPlanning').CrewPlanning
+  crewCableEnds?: Record<string, { from: string; to: string; adapters: string }>
   production?: import('../engine/production').ProductionData
   variants?: import('../engine/production').ShowVariant[]
   activeVariant?: string

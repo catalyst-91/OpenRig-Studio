@@ -1,3 +1,4 @@
+import { ledRigSpecs } from '../specRegistry'
 // LED panel, processor and LED rigging database.
 // Figures are indicative values gathered from public spec sheets. Panel power, weight, data and
 // power-linking limits change between revisions: always confirm against the manufacturer's current
@@ -372,5 +373,5 @@ export const LED_RIG: LedRigItem[] = [
   { id: 'unilumin-ground', name: 'Unilumin stacking frame', kind: 'ground-stack', wide: 2, kg: 15, maxHigh: 8, makers: ['Unilumin'] }
 ]
 
-export const findLedRig = (id?: string) => LED_RIG.find((r) => r.id === id)
+export const findLedRig = (id?: string) => (id ? ledRigSpecs.get(id) : undefined) ?? LED_RIG.find((r) => r.id === id)
 export const rigFor = (p: LedPanel) => (p.rig ?? []).map(findLedRig).filter((x): x is LedRigItem => !!x)

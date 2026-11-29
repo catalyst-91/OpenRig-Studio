@@ -19,6 +19,10 @@ export function PlotSide() {
     <>
       <div className="btns">
         <button className="btn primary" onClick={() => set({ showExport: true })}>Export PDF set…</button>
+        <button className="btn" onClick={() => set({ showTools: 'crew-planning', crewTab: 'layers' })}>Layered review PDF…</button>
+        <button className="btn" onClick={() => set({ showTools: 'spec-review' })}>Equipment spec review…</button>
+        <button className="btn" onClick={() => set({ showTools: 'issue' })}>Issue show pack…</button>
+        <button className="btn" onClick={() => set({ showTools: 'scale' })}>Print-scale proof…</button>
         <button className="btn" onClick={() => set({ showTools: 'drawings' })}>Drawing sheets…</button>
         <button className="btn" onClick={() => set({ showTools: 'preflight' })}>Show paperwork tools…</button>
       </div>

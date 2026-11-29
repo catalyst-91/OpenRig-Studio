@@ -1,3 +1,4 @@
+import { speakerSpecs, trussSpecs } from './specRegistry'
 import { DB_TRUSSES } from './db/trusses'
 // Built-in reference data. Weights and dimensions are taken from typical published figures and are
 // APPROXIMATE. Always confirm against the manufacturer's current data sheets / rigging software
@@ -158,9 +159,9 @@ for (const s of SPEAKER_TYPES) {
 }
 /** Every frame that can fly this element. */
 export const bumpersFor = (t: SpeakerType, user: SpeakerType[] = []): SpeakerType[] =>
-  (t.bumperIds ?? (t.bumperId ? [t.bumperId] : [])).map((id) => [...user, ...SPEAKER_TYPES].find((x) => x.id === id)).filter((x): x is SpeakerType => !!x)
+  (t.bumperIds ?? (t.bumperId ? [t.bumperId] : [])).map((id) => speakerSpecs.get(id) ?? [...user, ...SPEAKER_TYPES].find((x) => x.id === id)).filter((x): x is SpeakerType => !!x)
 
-export const findTruss = (id: string) => TRUSS_TYPES.find((t) => t.id === id) ?? TRUSS_TYPES[0]
+export const findTruss = (id: string) => trussSpecs.get(id) ?? TRUSS_TYPES.find((t) => t.id === id) ?? TRUSS_TYPES[0]
 export const findHoist = (id: string) => HOIST_TYPES.find((t) => t.id === id) ?? HOIST_TYPES[1]
 export const findSpeaker = (id: string, user: SpeakerType[] = []) =>
-  [...user, ...SPEAKER_TYPES].find((t) => t.id === id) ?? SPEAKER_TYPES[1]
+  speakerSpecs.get(id) ?? [...user, ...SPEAKER_TYPES].find((t) => t.id === id) ?? SPEAKER_TYPES[1]

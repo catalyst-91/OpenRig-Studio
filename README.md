@@ -193,6 +193,28 @@ The repository must be **public** for installed copies to see new releases witho
 - **Revisions** can overlay the earlier and current locations. **Restore points** keeps five local snapshots, including checkpoints before supported imports and bulk drafting edits.
 - **Import CAST Vivien** in Venue & Stage opens an ASCII DXF scene export as a scaled, layered reference. Supported 3D linework and face edges retain elevation. OpenRig equipment can be placed against the reference. Native Vivien project files and fixture patch data require a separate workflow.
 
+## Issuing a show
+
+Open **Issue show pack** in Plot & Paperwork. Enter a new revision and select the drawing pages. The ZIP includes the stamped PDF set, crew view, MVR, fixture CSV, an issue manifest and the show-day change log if present. The issue panel flags exports for reissue when their source inputs change.
+
+Use **Substitute equipment** in Show paperwork tools to compare a fixture, speaker or LED panel swap before applying it. The preview checks DMX, power, weight and relevant rigging or cabling changes. Use **Align** next to an imported drawing to fit three reference pairs and inspect the residual errors.
+
+The **Console round-trip review** in Console Export compares MVR and patch CSV/TSV. MVR carries focus point names and coordinates. CSV can carry fixture focus assignments through a Focus UUID column. Review and apply individual changes before updating the drawing.
+
+**Print-scale proof** generates a separate A3 or A4 sheet at the specified scale. It checks the drawing footprint against the available space and includes a 100 mm calibration line for printing at Actual Size.
+
+## Crew planning
+
+Open **Show paperwork tools → Crew planning**. Set-out sheets report baseline offsets and diagonals, and compare entered readings against tolerance. Changeover compares versions or temporary work states and orders tasks by prerequisite. Commissioning tracks fixture, PA, LED and projection checks and flags them for review after relevant changes.
+
+Cable takeoff uses routed 3D distances, slack, stock lengths and entered connectors to make a cable order. Layered review exports a PDF with toggleable department and venue layers. Use a PDF reader with layer controls and print the individual department sheets for scaled work.
+
+Venue rebooking moves the show to a saved venue template in an unsaved copy. Fit-through checks use entered opening dimensions and rectangular load envelopes. Sightlines flag sampled seats with blocked target views. Temporary work states store object positions and support overrides separately from the master drawing.
+
+## Equipment specifications
+
+Open **Plot & Paperwork → Equipment spec review** to compare the figures used in the project with the current catalogue. Fixtures, truss, speaker cabinets and frames, LED panels and their associated hardware retain their saved figures. Import a revised GDTF to compare matching fixture definitions. Review the changes to weight, power, rigging and patch before accepting. Acceptance creates a restore point and adds an entry to the project’s revision history. For older shows, the first snapshot uses the figures available when the project is opened.
+
 ## Project layout
 
 ```

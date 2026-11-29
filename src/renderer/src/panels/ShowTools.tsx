@@ -1,3 +1,6 @@
+import { SpecReview } from './SpecReview'
+import { CrewPlanning } from './CrewPlanning'
+import { AlignDrawing, IssuePack, ScaleProof, Substitution } from './IssueTools'
 import { RestorePoints } from './RestorePoints'
 import { VenueSurvey } from './VenueSurvey'
 import { DraftingTools } from './DraftingTools'
@@ -158,12 +161,18 @@ export function ShowTools() {
   const tab = useStore((s) => s.showTools)
   const set = useStore((s) => s.set)
   const tabs = { preflight: 'Preflight', revisions: 'Revisions', handover: 'Handover', cables: 'Cable routes',
-    pick: 'Pick list', variants: 'Variants', crew: 'Crew & labels', loadin: 'Load-in', field: 'Production details', preview: 'Stage previews', signals: 'Signal schematics', readings: 'Measurements', impact: 'Change impact', failure: 'Failure drills', assemblies: 'Assemblies', merge: 'Merge shows', drafting: 'Drafting', drawings: 'Drawing sheets', finder: 'Find objects', survey: 'Venue survey', restore: 'Restore points' } as const
+    pick: 'Pick list', variants: 'Variants', crew: 'Crew & labels', loadin: 'Load-in', field: 'Production details', preview: 'Stage previews', signals: 'Signal schematics', readings: 'Measurements', impact: 'Change impact', failure: 'Failure drills', assemblies: 'Assemblies', merge: 'Merge shows', drafting: 'Drafting', drawings: 'Drawing sheets', finder: 'Find objects', survey: 'Venue survey', restore: 'Restore points', issue: 'Issued packs', substitute: 'Substitute equipment', align: 'Align drawings', scale: 'Print-scale proof', 'crew-planning': 'Crew planning', 'spec-review': 'Equipment specs' } as const
   return <Modal title="Show paperwork" wide onClose={() => set({ showTools: null })}>
     <div className="btns">
       {(Object.keys(tabs) as (keyof typeof tabs)[]).map((id) =>
         <button key={id} className={'btn small' + (tab === id ? ' primary' : '')} onClick={() => set({ showTools: id })}>{tabs[id]}</button>)}
     </div>
+    {tab === 'spec-review' && <SpecReview />}
+    {tab === 'crew-planning' && <CrewPlanning />}
+    {tab === 'issue' && <IssuePack />}
+    {tab === 'substitute' && <Substitution />}
+    {tab === 'align' && <AlignDrawing />}
+    {tab === 'scale' && <ScaleProof />}
     {tab === 'drafting' && <DraftingTools />}
     {tab === 'finder' && <DraftingTools find />}
     {tab === 'restore' && <RestorePoints />}

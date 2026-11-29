@@ -115,7 +115,7 @@ export async function exportMVR(p: Project, userSpeakers: SpeakerType[], target:
     usedTypes.set(f.typeId, { file: g.file, mode: (x) => x.mode, placeholder: g.placeholder })
     if (g.placeholder) notes.push(`${ft.manufacturer} ${ft.name}: placeholder GDTF (download the real GDTF from GDTF Share for full attributes).`)
   }
-  const focuses = new Set(p.objects.filter((object) => object.kind === 'focus').map((object) => object.id))
+  const focuses = new Map(p.objects.filter((object) => object.kind === 'focus').map((object) => [object.id, object]))
   const positions = new Map<string, string>()
   const layers = new Map<string, string[]>()
   const push = (layer: string, s: string) => layers.set(layer, [...(layers.get(layer) ?? []), s])
@@ -124,7 +124,7 @@ export async function exportMVR(p: Project, userSpeakers: SpeakerType[], target:
     if (o.kind === 'fixture') {
       const t = usedTypes.get(o.typeId)
       if (!t) continue
-      const focusXml = includeFocus && o.focusId && focuses.has(o.focusId) ? `<Focus>${toUuid(o.focusId)}</Focus>` : ''
+      const focusXml = includeFocus && o.focusId && focuses.has(o.focusId) ? `<Focus>${focusUuid(focuses.get(o.focusId)!)}</Focus>` : ''
       const position = o.position?.trim()
       if (position && !positions.has(position)) positions.set(position, toUuid('position:' + position))
       const positionXml = position ? `<Position>${positions.get(position)}</Position>` : ''
@@ -133,7 +133,7 @@ export async function exportMVR(p: Project, userSpeakers: SpeakerType[], target:
         `<Fixture name="${xml(o.name)}" uuid="${toUuid(o.id)}"><Matrix>${mvrMatrix(o)}</Matrix><GDTFSpec>${xml(t.file)}</GDTFSpec><GDTFMode>${xml(o.mode)}</GDTFMode>${focusXml}${positionXml}<FixtureID>${o.fid}</FixtureID><FixtureIDNumeric>${o.fid}</FixtureIDNumeric><UnitNumber>${o.unit}</UnitNumber><CustomId>${o.fid}</CustomId><Addresses><Address break="0">${absAddr(o)}</Address></Addresses><Color>${hexToCIE(o.beamColor)}</Color><CastShadow>false</CastShadow></Fixture>`
       )
     } else if (o.kind === 'focus') {
-      if (includeFocus) push(o.layer, `<FocusPoint uuid="${toUuid(o.id)}" name="${xml(o.name)}"><Matrix>${mvrMatrix(o)}</Matrix></FocusPoint>`)
+      if (includeFocus) push(o.layer, `<FocusPoint uuid="${focusUuid(o)}" name="${xml(o.name)}"><Matrix>${mvrMatrix(o)}</Matrix></FocusPoint>`)
     } else if (o.kind === 'truss') {
       const key = `truss_${o.piece ?? "straight"}_${o.typeId}_${Math.round(o.length * 1000)}.glb`
       if (!geomFiles[key]) geomFiles[key] = await glbOf(new THREE.Mesh((o.piece === 'ring' ? ringTrussGeometry(o.typeId, o.ringDiameter ?? 4, 'chords', 8) : trussGeometry(o.typeId, o.length, 'chords', 8).clone()), new THREE.MeshStandardMaterial({ color: '#c0c0c0' })))
@@ -173,6 +173,11 @@ export async function exportMVR(p: Project, userSpeakers: SpeakerType[], target:
 </GeneralSceneDescription>`
   zip.file('GeneralSceneDescription.xml', scene)
   return { data: await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }), notes }
+}
+
+export function focusUuid(focus: { id: string; consoleUuid?: string }) {
+  const hex = focus.consoleUuid?.replace(/[^a-f0-9]/gi, '')
+  return hex?.length === 32 ? [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-').toUpperCase() : toUuid(focus.id)
 }
 
 export function toUuid(id: string) {
@@ -247,7 +252,7 @@ export function exportVWX(p: Project) {
 }
 
 export function exportCSV(p: Project) {
-  const head = ['FixtureID', 'Name', 'Manufacturer', 'Type', 'Mode', 'Footprint', 'Universe', 'Address', 'AbsoluteAddress', 'X_mm', 'Y_mm', 'Z_mm', 'RotX', 'RotY', 'RotZ', 'Pan', 'Tilt', 'Position', 'Unit', 'Purpose', 'Colour', 'Layer', 'GDTF_GUID']
+  const head = ['FixtureID', 'Name', 'Manufacturer', 'Type', 'Mode', 'Footprint', 'Universe', 'Address', 'AbsoluteAddress', 'X_mm', 'Y_mm', 'Z_mm', 'RotX', 'RotY', 'RotZ', 'Pan', 'Tilt', 'Position', 'Unit', 'Purpose', 'Colour', 'Layer', 'GDTF_GUID', 'Focus_UUID']
   const focus = Object.fromEntries(p.objects.filter((o) => o.kind === 'focus').map((f) => [f.id, f]))
   const q = (v: unknown) => {
     const s = String(v ?? '')
@@ -259,7 +264,7 @@ export function exportCSV(p: Project) {
       const ft = p.fixtureTypes[f.typeId]
       const fp = ft?.modes.find((m) => m.name === f.mode)?.footprint ?? 1
       const aim = f.focusId && focus[f.focusId] ? aimFromFocus(f, focus[f.focusId].pos) : { pan: f.pan, tilt: f.tilt }
-      return [f.fid, f.name, ft?.manufacturer, ft?.name, f.mode, fp, f.universe, f.address, absAddr(f), Math.round(f.pos.x * 1000), Math.round(f.pos.y * 1000), Math.round(f.pos.z * 1000), n(f.rot.x), n(f.rot.y), n(f.rot.z), n(aim.pan, 1), n(aim.tilt, 1), f.position, f.unit, f.purpose, f.color, f.layer, ft?.gdtfGuid]
+      return [f.fid, f.name, ft?.manufacturer, ft?.name, f.mode, fp, f.universe, f.address, absAddr(f), Math.round(f.pos.x * 1000), Math.round(f.pos.y * 1000), Math.round(f.pos.z * 1000), n(f.rot.x), n(f.rot.y), n(f.rot.z), n(aim.pan, 1), n(aim.tilt, 1), f.position, f.unit, f.purpose, f.color, f.layer, ft?.gdtfGuid, f.focusId && focus[f.focusId] ? focusUuid(focus[f.focusId]) : '']
     })
   return [head, ...rows].map((r) => r.map(q).join(',')).join('\r\n')
 }

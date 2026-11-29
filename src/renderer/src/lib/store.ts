@@ -1,3 +1,5 @@
+import { pinEquipment } from '../engine/specReview'
+import { fixtureForProject } from '../library/specRegistry'
 import { syncChordMounts } from '../engine/trussChords'
 import { blockedFixture } from '../engine/fixtureClearance'
 import { resolveHandoverPaths } from '../engine/handoverPaths'
@@ -88,7 +90,9 @@ interface State {
   showBeams: boolean
   heatmap: boolean
   showExport: boolean
-  showTools: 'preflight' | 'revisions' | 'handover' | 'cables' | 'pick' | 'variants' | 'crew' | 'loadin' | 'field' | 'preview' | 'signals' | 'readings' | 'impact' | 'failure' | 'assemblies' | 'merge' | 'drafting' | 'drawings' | 'finder' | 'survey' | 'restore' | null
+  alignUnderlayId?: string
+  crewTab?: import('../panels/CrewPlanning').CrewTab
+  showTools: 'preflight' | 'revisions' | 'handover' | 'cables' | 'pick' | 'variants' | 'crew' | 'loadin' | 'field' | 'preview' | 'signals' | 'readings' | 'impact' | 'failure' | 'assemblies' | 'merge' | 'drafting' | 'drawings' | 'finder' | 'survey' | 'restore' | 'issue' | 'substitute' | 'align' | 'scale' | 'crew-planning' | 'spec-review' | null
   showVenueTemplates: boolean
   showConsoleCompare: boolean
   cableRoute: string | null
@@ -118,7 +122,7 @@ interface State {
   redo: () => void
   select: (ids: string[], additive?: boolean) => void
   loadProject: (p: Project, path?: string) => void
-  addFixtureType: (t: FixtureType) => void
+  addFixtureType: (t: FixtureType) => string
   /** After a truss is placed or moved: ask whether to add a corner cube where it meets another truss. */
   checkJoins: (trussId: string) => void
   joinTrusses: (j: JointCandidate) => void
@@ -179,6 +183,7 @@ export const useStore = create<State>((set, get) => ({
     const { project, past } = get()
     const next = structuredClone(project)
     fn(next)
+    pinEquipment(next, get().library.userSpeakers)
     syncChordMounts(next)
     set({ project: next, past: [...past.slice(-199), project], future: [], dirty: true })
   },
@@ -258,6 +263,7 @@ export const useStore = create<State>((set, get) => ({
   },
   loadProject: (p, path) => {
     if (path) resolveHandoverPaths(p, path)
+    pinEquipment(p, get().library.userSpeakers, true)
     syncChordMounts(p)
     const base = newProject()
     p.fixtureTypes = { ...base.fixtureTypes, ...p.fixtureTypes }
@@ -294,8 +300,12 @@ export const useStore = create<State>((set, get) => ({
       if (o.kind === 'hoist' && o.hookHeight != null && dz) o.hookHeight = r(o.hookHeight + dz)
     })
   },
-  addFixtureType: (t) =>
-    set((s) => ({ project: { ...s.project, fixtureTypes: { ...s.project.fixtureTypes, [t.id]: t } } }))
+  addFixtureType: (t) => {
+    const { project } = get()
+    const type = fixtureForProject(project.fixtureTypes, t)
+    set({ project: { ...project, fixtureTypes: { ...project.fixtureTypes, [type.id]: type } } })
+    return type.id
+  }
 }))
 
 export function nextFid(p: Project) {

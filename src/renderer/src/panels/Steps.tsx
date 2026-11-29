@@ -95,6 +95,8 @@ function VenueStep() {
       <StageDetails floor={stageTop(p.objects)} />
       <div className="section">
         <h4>Venue drawings</h4>
+        <button className="btn" onClick={() => set({ showTools: 'crew-planning', crewTab: 'rebook' })}>Rebook to another venue…</button>
+        <button className="btn" onClick={() => set({ showTools: 'crew-planning', crewTab: 'setout' })}>Set-out sheets…</button>
         <button className="btn" onClick={() => set({ showTools: 'survey' })}>Venue survey…</button>
         <p className="hint">Import a PDF page or DXF layers as a scaled underlay. Vectorworks and AutoCAD files: export DXF, PDF or MVR first.</p>
         <div className="btns">
@@ -315,6 +317,7 @@ function SetDesign() {
 
 function UnderlayList() {
   const u = useStore((s) => s.project.underlays)
+  const set = useStore((s) => s.set)
   const commit = useStore((s) => s.commit)
   if (!u.length) return null
   return (
@@ -323,6 +326,7 @@ function UnderlayList() {
         <div key={x.id} className="li" style={{ display: 'block' }}>
           <div className="row" style={{ marginBottom: 4 }}>
             <label className="chk" style={{ flex: 3 }}><input type="checkbox" checked={x.visible} onChange={(e) => commit((p) => { p.underlays[i].visible = e.target.checked })} /> {x.name}</label>
+            <button className="btn small" style={{ flex: 'none' }} onClick={() => set({ showTools: 'align', alignUnderlayId: x.id })}>Align…</button>
             <button className="btn small danger" style={{ flex: 'none' }} onClick={() => commit((p) => { p.underlays.splice(i, 1) })}>Remove</button>
           </div>
           <Field label="Offset X / Y"><div className="row"><MM value={x.offset.x} onChange={(v) => commit((p) => { p.underlays[i].offset.x = v })} /><MM value={x.offset.y} onChange={(v) => commit((p) => { p.underlays[i].offset.y = v })} /></div></Field>
@@ -532,8 +536,8 @@ function FixtureList({ types, query }: { types: FixtureType[]; query: string }) 
   }, [filtered])
   const pick = (real: FixtureType) => {
     if (!real.gdtfPath) return
-    addFixtureType(real)
-    set({ placing: { kind: 'fixture', typeId: real.id }, status: `Click on a truss to hang ${real.shortName || real.name}. Shift-click to keep placing.` })
+    const typeId = addFixtureType(real)
+    set({ placing: { kind: 'fixture', typeId }, status: `Click on a truss to hang ${real.shortName || real.name}. Shift-click to keep placing.` })
   }
   return (
     <>
@@ -634,9 +638,9 @@ function ShareLib({ query, maker, onMaker }: { query: string; maker: string; onM
       }
       ft.gdtfRid = e.rid
       const current = useStore.getState()
-      current.addFixtureType(ft)
+      const typeId = current.addFixtureType(ft)
       set({ library: { ...current.library, gdtfFiles: mergeGdtfFiles([ft], current.library.gdtfFiles) } })
-      set({ placing: { kind: 'fixture', typeId: ft.id }, status: `Downloaded ${ft.name}. Click on a truss to hang it.` })
+      set({ placing: { kind: 'fixture', typeId }, status: `Downloaded ${ft.name}. Click on a truss to hang it.` })
     } catch (x) {
       setErr(String(x))
     }

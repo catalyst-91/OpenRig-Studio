@@ -209,6 +209,7 @@ export function LedSetupModal() {
           {controller && <p className="hint">Timing and ports follow {controller.name}.</p>}
           <Field label="Panel">
             <select value={led.panelId} onChange={(e) => setLed({ panelId: e.target.value, bendDeg: undefined, panelW: undefined, panelH: undefined, maxW: undefined, avgW: undefined, kg: undefined, rigId: undefined, dataRuns: undefined, powerRuns: undefined, hidden: undefined, portRoutes: undefined })}>
+              {!LED_PANELS.some((p) => p.id === led.panelId) && <option value={led.panelId}>{b.panel.name} · project spec</option>}
               {[...new Set(LED_PANELS.map((p) => p.maker))].map((m) => (
                 <optgroup key={m} label={m}>{LED_PANELS.filter((p) => p.maker === m).map((p) => <option key={p.id} value={p.id}>{p.name} · {p.pitch} mm</option>)}</optgroup>
               ))}

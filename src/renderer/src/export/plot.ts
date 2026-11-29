@@ -15,6 +15,8 @@ export interface PlotOpts {
   marks?: { name: string; id?: string; pos: import('../lib/types').Vec3; from?: import('../lib/types').Vec3; state?: 'added' | 'removed' | 'changed' }[]
   legend?: boolean
   underlays?: boolean
+  registration?: { scale: number; x0: number; y0: number }
+  transparent?: boolean
   spl?: boolean
   dark?: boolean
   scaleDenominator?: number // for PDF (1:N at 96dpi) – undefined = fit
@@ -23,7 +25,7 @@ export interface PlotOpts {
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 const mmS = (m: number) => Math.round(m * 1000).toLocaleString('en-GB')
 
-function bounds(p: Project, kind: PlotKind) {
+export function bounds(p: Project, kind: PlotKind) {
   let minX = -6, maxX = 6, minY = -4, maxY = 6
   const add = (x: number, y: number) => {
     minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y)
@@ -120,12 +122,13 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
   let scale = Math.min(W / (b.maxX - b.minX), H / (b.maxY - b.minY))
   if (o.scaleDenominator) scale = (96 / 0.0254) / o.scaleDenominator
   const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2
-  const X = (x: number) => W / 2 + (x - cx) * scale
-  const Y = (y: number) => H / 2 - (y - cy) * scale // stage +Y (upstage) / +Z up is drawn up the page
+  if (o.registration) scale = o.registration.scale
+  const X = (x: number) => (o.registration?.x0 ?? W / 2 - cx * scale) + x * scale
+  const Y = (y: number) => (o.registration?.y0 ?? H / 2 + cy * scale) - y * scale // stage +Y (upstage) / +Z up is drawn up the page
   const px = (m: number) => m * scale
   const out: string[] = []
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${o.width}" height="${o.height}" viewBox="0 0 ${o.width} ${o.height}" data-plot-scale="${scale}" data-plot-x0="${X(0)}" data-plot-y0="${Y(0)}" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">`)
-  out.push(`<rect width="${o.width}" height="${o.height}" fill="${paper}"/>`)
+  if (!o.transparent) out.push(`<rect width="${o.width}" height="${o.height}" fill="${paper}"/>`)
   for (const u of references) {
     out.push(`<g transform="translate(${X(u.offset.x)} ${Y(u.offset.y)}) rotate(${-u.rotation}) scale(${scale})" opacity="${Math.max(0, Math.min(.65, u.opacity))}">`)
     if (u.widthM && u.heightM && /^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(u.image ?? ''))
@@ -143,7 +146,7 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
   const gridStep = Math.max(1, Math.ceil(Math.max(b.maxX - b.minX, b.maxY - b.minY) / 250))
   for (let x = Math.ceil(b.minX / gridStep) * gridStep; x <= b.maxX; x += gridStep) g.push(`<line x1="${X(x)}" y1="0" x2="${X(x)}" y2="${H}" stroke="${x % 5 === 0 ? faint : faint2}" stroke-width="${x === 0 ? 1.2 : 0.6}"/>`)
   for (let y = Math.ceil(b.minY / gridStep) * gridStep; y <= b.maxY; y += gridStep) g.push(`<line x1="0" y1="${Y(y)}" x2="${W}" y2="${Y(y)}" stroke="${y % 5 === 0 ? faint : faint2}" stroke-width="${y === 0 ? 1.2 : 0.6}"/>`)
-  out.push(`<g>${g.join('')}</g>`)
+  if (!o.transparent) out.push(`<g>${g.join('')}</g>`)
   if (heat && Number.isFinite(heat.max) && heat.dx > 0 && heat.dy > 0) {
     const colors = new Map<number, string[]>()
     for (let row = 0; row < heat.ny; row++) {
@@ -164,9 +167,9 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
       [...colors].map(([db, cells]) => `<path fill="rgb(${splColor(heat.reference - db, heat.reference).join(',')})" d="${cells.join(' ')}"/>`).join('') + '</g>')
   }
   // centre line / datum labels
-  if (o.kind === 'lighting' || o.kind === 'rigging' || o.kind === 'audio') {
+  if (!o.transparent && (o.kind === 'lighting' || o.kind === 'rigging' || o.kind === 'audio')) {
     out.push(`<text x="${X(0) + 3}" y="12" font-size="9" fill="${ink}">CL</text><text x="4" y="${Y(0) - 3}" font-size="9" fill="${ink}">DS edge (Y=0)</text>`)
-  } else out.push(`<text x="4" y="${Y(0) - 3}" font-size="9" fill="${ink}">Stage floor (Z=0)</text>`)
+  } else if (!o.transparent) out.push(`<text x="4" y="${Y(0) - 3}" font-size="9" fill="${ink}">Stage floor (Z=0)</text>`)
 
   const lyr = Object.fromEntries(p.layers.map((l) => [l.name, l.visible]))
   const vis = (s: SceneObj) => lyr[s.layer] !== false
@@ -360,7 +363,7 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
   out.push(...trussLabels)
   // scale bar
   const sb = 5
-  out.push(`<g transform="translate(14 ${H - 16})"><rect width="${px(sb)}" height="4" fill="${ink}"/><rect x="${px(1)}" width="${px(1)}" height="4" fill="${paper}"/><rect x="${px(3)}" width="${px(1)}" height="4" fill="${paper}"/><text y="-3" font-size="8" fill="${ink}">0</text><text x="${px(sb)}" y="-3" font-size="8" text-anchor="end" fill="${ink}">${sb} m</text></g>`)
+  if (!o.transparent) out.push(`<g transform="translate(14 ${H - 16})"><rect width="${px(sb)}" height="4" fill="${ink}"/><rect x="${px(1)}" width="${px(1)}" height="4" fill="${paper}"/><rect x="${px(3)}" width="${px(1)}" height="4" fill="${paper}"/><text y="-3" font-size="8" fill="${ink}">0</text><text x="${px(sb)}" y="-3" font-size="8" text-anchor="end" fill="${ink}">${sb} m</text></g>`)
   // legend
   if (o.legend) {
     const lx = W + 10

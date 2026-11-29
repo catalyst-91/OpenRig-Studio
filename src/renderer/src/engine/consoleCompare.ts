@@ -1,15 +1,16 @@
 import { Matrix4 } from 'three'
 import JSZip from 'jszip'
 import { XMLParser } from 'fast-xml-parser'
-import type { FixtureObj, Project, Vec3 } from '../lib/types'
+import type { FixtureObj, FocusObj, Project, Vec3 } from '../lib/types'
 import { parseGdtf } from '../library/gdtf'
-import { toUuid } from '../export/console'
+import { focusUuid, toUuid } from '../export/console'
 
 interface PatchRow {
   fid: number
   previousId?: number
   uuid?: string
   fixtureGuid?: string
+  focusUuid?: string
   mode?: string
   position?: string
   address?: number
@@ -17,7 +18,7 @@ interface PatchRow {
   pos?: Vec3
 }
 export type PatchChange = {
-  key: 'fid' | 'mode' | 'position' | 'patch' | 'pos' | 'typeId'
+  key: 'fid' | 'mode' | 'position' | 'patch' | 'pos' | 'typeId' | 'focusId'
   current: string
   incoming: string
   change: Partial<FixtureObj>
@@ -33,7 +34,7 @@ const int = (v: unknown, min = 0) => {
 const text = (value: unknown) => typeof value === 'object' && value ? String((value as Record<string, unknown>)['#text'] ?? '') : String(value ?? '')
 const arr = <T>(value: T | T[] | undefined): T[] => value === undefined ? [] : Array.isArray(value) ? value : [value]
 const patchText = (universe: number, address: number) => address ? universe + '.' + String(address).padStart(3, '0') : 'Unpatched'
-const vectorText = (v: Vec3) => [v.x, v.y, v.z].map((n) => n.toFixed(3)).join(', ') + ' m'
+export const vectorText = (v: Vec3) => [v.x, v.y, v.z].map((n) => n.toFixed(3)).join(', ') + ' m'
 
 function csvRows(source: string): string[][] {
   const s = source.replace(/^\uFEFF/, '')
@@ -84,12 +85,15 @@ export function parsePatchCsv(source: string) {
       (absolute !== undefined && absolute > 0 ? Math.floor((absolute - 1) / 512) + 1 : undefined)
     return [{ fid, previousId: int(read(key('previousfixtureid', 'oldfixtureid')), 1), mode: read(key('mode', 'gdtfmode', 'dmxmode')) || undefined,
       position: read(key('position', 'lightingposition')) || undefined,
+      fixtureGuid: normalizeUuid(read(key('gdtfguid'))) || undefined,
+      focusUuid: key('focusuuid') === undefined ? undefined : normalizeUuid(read(key('focusuuid'))),
       address, universe, pos: coords.every(Number.isFinite) ? { x: coords[0], y: coords[1], z: coords[2] } : undefined }]
   })
 }
 
-export async function readPatchFile(name: string, data: Uint8Array) {
-  if (!name.toLowerCase().endsWith('.mvr')) return parsePatchCsv(new TextDecoder().decode(data))
+export interface IncomingFocus { uuid: string; name: string; pos?: Vec3 }
+export async function readConsoleFile(name: string, data: Uint8Array): Promise<{ rows: PatchRow[]; focuses: IncomingFocus[] }> {
+  if (!name.toLowerCase().endsWith('.mvr')) return { rows: parsePatchCsv(new TextDecoder().decode(data)), focuses: [] }
   const archive = await JSZip.loadAsync(data)
   const file = archive.file('GeneralSceneDescription.xml')
   if (!file) throw new Error('No MVR scene was found in this file.')
@@ -106,6 +110,7 @@ export async function readPatchFile(name: string, data: Uint8Array) {
     } catch { /* A bad embedded archive cannot identify a local type. */ }
   }
   const rows: PatchRow[] = []
+  const focuses: IncomingFocus[] = []
   const parseMatrix = (value: unknown) => {
     const nums = text(value).match(/[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi)?.map(Number)
     if (nums?.length !== 12 || !nums.every(Number.isFinite)) return undefined
@@ -120,6 +125,16 @@ export async function readPatchFile(name: string, data: Uint8Array) {
     const combined = local ? parent.clone().multiply(local) : parent
     for (const [name, value] of Object.entries(fields)) {
       if (name === 'Matrix') continue
+      if (name === 'FocusPoint') {
+        for (const f of arr(value as Record<string, unknown> | Record<string, unknown>[])) {
+          const uuid = normalizeUuid(f.uuid)
+          const matrix = parseMatrix(f.Matrix)
+          const combinedFocus = matrix ? combined.clone().multiply(matrix) : combined
+          const [x, y, z] = combinedFocus.elements.slice(12, 15)
+          if (uuid.length === 32) focuses.push({ uuid, name: text(f.name) || 'Focus', pos: matrix || local || inheritedMatrix ? { x, y, z } : undefined })
+        }
+        continue
+      }
       if (name !== 'Fixture') { walk(value, combined, inheritedMatrix || !!local); continue }
       for (const f of arr(value as Record<string, unknown> | Record<string, unknown>[])) {
         const fid = int(f.FixtureIDNumeric ?? f.FixtureID, 1)
@@ -131,6 +146,7 @@ export async function readPatchFile(name: string, data: Uint8Array) {
         const result = fixtureMatrix ? combined.clone().multiply(fixtureMatrix) : combined
         const [x, y, z] = result.elements.slice(12, 15)
         rows.push({ fid, uuid: normalizeUuid(f.uuid), fixtureGuid: fixtureGuids.get(text(f.GDTFSpec).toLowerCase().replace(/\.gdtf$/, '')), mode: text(f.GDTFMode) || undefined,
+          focusUuid: normalizeUuid(f.Focus),
           position: positionNames.get(normalizeUuid(f.Position)),
           address: absolute === undefined ? undefined : absolute ? (absolute - 1) % 512 + 1 : 0,
           universe: absolute ? Math.floor((absolute - 1) / 512) + 1 : undefined,
@@ -139,7 +155,27 @@ export async function readPatchFile(name: string, data: Uint8Array) {
     }
   }
   walk(scene.Layers, new Matrix4())
-  return rows
+  return { rows, focuses }
+}
+export async function readPatchFile(name: string, data: Uint8Array) {
+  return (await readConsoleFile(name, data)).rows
+}
+
+export function compareFocus(project: Project, focuses: IncomingFocus[]) {
+  const local = project.objects.filter((o): o is FocusObj => o.kind === 'focus')
+  const byUuid = new Map(local.map((o) => [normalizeUuid(focusUuid(o)), o]))
+  const counts = new Map<string, number>()
+  for (const focus of focuses) counts.set(focus.uuid, (counts.get(focus.uuid) ?? 0) + 1)
+  return focuses.map((incoming) => {
+    const target = byUuid.get(incoming.uuid)
+    const changes: Partial<FocusObj> = {}
+    const issue = (counts.get(incoming.uuid) ?? 0) > 1 ? 'The incoming focus ID appears more than once.' : target?.locked ? 'The focus point is locked.' : ''
+    if (target) {
+      if (incoming.name !== target.name) changes.name = incoming.name
+      if (incoming.pos && Math.hypot(incoming.pos.x - target.pos.x, incoming.pos.y - target.pos.y, incoming.pos.z - target.pos.z) > .0005) changes.pos = incoming.pos
+    }
+    return { target, incoming, changes, issue }
+  })
 }
 
 export function comparePatch(project: Project, rows: PatchRow[]) {
@@ -147,6 +183,7 @@ export function comparePatch(project: Project, rows: PatchRow[]) {
   const localUuids = new Map(fixtures.map((f) => [normalizeUuid(toUuid(f.id)), f]))
   const byId = new Map<number, FixtureObj[]>()
   for (const f of fixtures) byId.set(f.fid, [...(byId.get(f.fid) ?? []), f])
+  const focusByUuid = new Map(project.objects.filter((o) => o.kind === 'focus').map((o) => [normalizeUuid(focusUuid(o)), o]))
   const matched = rows.map((r) => {
     const fromId = byId.get(r.previousId ?? r.fid) ?? []
     return { r, target: (r.uuid && localUuids.get(r.uuid)) || (fromId.length === 1 ? fromId[0] : undefined) }
@@ -172,6 +209,14 @@ export function comparePatch(project: Project, rows: PatchRow[]) {
     if (r.position !== undefined && r.position !== target.position) changes.push({
       key: 'position', current: target.position || '—', incoming: r.position || '—', change: { position: r.position }
     })
+    if (r.focusUuid !== undefined) {
+      const focus = focusByUuid.get(r.focusUuid)
+      if (r.focusUuid ? !focus || focus.id !== target.focusId : target.focusId) changes.push({
+        key: 'focusId', current: project.objects.find((o) => o.id === target.focusId)?.name ?? '—',
+        incoming: focus?.name ?? (r.focusUuid ? 'Incoming focus point' : '—'), change: { focusId: focus?.id },
+        problem: r.focusUuid && !focus ? 'Accept the incoming focus point first.' : undefined
+      })
+    }
     const address = r.address ?? target.address, universe = r.universe ?? target.universe
     if (address !== target.address || universe !== target.universe) {
       const footprint = project.fixtureTypes[target.typeId]?.modes.find((mode) => mode.name === target.mode)?.footprint ?? 1
