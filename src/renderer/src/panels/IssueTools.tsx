@@ -33,7 +33,7 @@ export function IssuePack() {
     ? p.objects.some((o) => o.kind === 'box' && o.led)
     : page.needs === 'projection' ? p.objects.some((o) => o.kind === 'box' && o.projection)
       : page.needs === 'speaker' ? p.objects.some((o) => o.kind === 'speaker')
-        : page.needs === 'custom-drawings' ? !!p.drafting?.sheets?.length : true))
+        : page.needs === 'custom-drawings' ? !!p.drafting?.sheets?.length : page.needs === 'stagebox' ? p.objects.some((o) => o.kind === 'box' && o.stageIo) : true))
   const [pages, setPages] = useState<PageId[]>(() => p.drafting?.defaultPages ?? ['lighting', 'rigging', 'front', 'schedule', 'patch', 'power', 'warnings', 'custom-drawings'])
   const last = p.issues?.at(-1)
   const missingSources = useMemo(() => sourceRows(p).filter((row) => row.flags.some((flag) => /missing|unconfirmed/i.test(flag))), [p])

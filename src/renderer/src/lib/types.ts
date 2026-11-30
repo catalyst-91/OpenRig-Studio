@@ -204,6 +204,8 @@ export interface FocusObj extends BaseObj {
 }
 
 export interface BoxObj extends BaseObj {
+  stageIo?: import('../engine/autoCable').StageIo
+  ampRack?: import('../engine/autoCable').AmpRack
   effectId?: string
   drapeFullness?: number
   seatingGroup?: string

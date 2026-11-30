@@ -1,3 +1,4 @@
+import { stageBoxPages } from '../export/stageBoxPatch'
 import { PaperworkImport } from './PaperworkImport'
 import { attachmentPages } from '../lib/paperwork'
 import { PreflightSummary } from './ShowTools'
@@ -207,8 +208,9 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
   const toggle = (id: PageId) => setPages((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const groups = ['Drawings', '3D views', 'Paperwork'] as const
   const led = hasLedData(p)
-  const available = (page: (typeof PAGES)[number]) => page.needs === 'custom-drawings' ? !!p.drafting?.sheets?.length : page.needs === 'led' ? led : page.needs === 'projection' ? projectionScreens(p).length > 0 : page.needs === 'speaker' ? p.objects.some((o) => o.kind === 'speaker') : true
-  const count = [...pages].filter((id) => PAGES.some((page) => page.id === id && available(page))).reduce((sum, id) => sum + (id === 'custom-drawings' ? p.drafting?.sheets?.length ?? 0 : id === 'signal-schematic' ? p.preview?.schematics?.length || 1 : 1), included.length)
+  const stageOuts = stageBoxPages(p).length
+  const available = (page: (typeof PAGES)[number]) => page.needs === 'custom-drawings' ? !!p.drafting?.sheets?.length : page.needs === 'led' ? led : page.needs === 'projection' ? projectionScreens(p).length > 0 : page.needs === 'speaker' ? p.objects.some((o) => o.kind === 'speaker') : page.needs === 'stagebox' ? stageOuts > 0 : true
+  const count = [...pages].filter((id) => PAGES.some((page) => page.id === id && available(page))).reduce((sum, id) => sum + (id === 'custom-drawings' ? p.drafting?.sheets?.length ?? 0 : id === 'signal-schematic' ? p.preview?.schematics?.length || 1 : id === 'stagebox-outs' ? stageOuts : 1), included.length)
   const [error, setError] = useState('')
   const run = async () => {
     setBusy(true)

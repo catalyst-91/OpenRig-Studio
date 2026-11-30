@@ -20,12 +20,14 @@ export type CableType = keyof typeof CABLE_TYPES
 export interface RoutePoint { pos: Vec3; objectId?: string; trussEnd?: 0 | 1 }
 export interface CableRoute {
   id: string; name: string; type: CableType; spec: string
+  autoCable?: { batch: string; key: string; audioOutput?: string; retained?: boolean }
   from: string; to: string
   points: RoutePoint[]; slackM: number; limitM?: number; stockM?: number[]; quantity: number
 }
 export interface StockItem { available?: number; spare?: number; unitCost?: number }
 export interface ProductionData {
   routes?: CableRoute[]
+  audioOuts?: import('./autoCable').AudioOut[]
   stock?: Record<string, StockItem>
   currency?: string
   cases?: Record<string, string>

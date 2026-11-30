@@ -1,3 +1,4 @@
+import { stageBoxPages } from './stageBoxPatch'
 import { drawingSheetSvg } from './drawingSheet'
 import { editedSchematicReport } from './schematicPage'
 import { signalReport } from './signalReport'
@@ -16,9 +17,9 @@ import {
 export type PageId =
   | 'lighting' | 'rigging' | 'audio' | 'audio-spl' | 'front' | 'side'
   | '3d-current' | '3d-iso' | '3d-front' | '3d-top'
-  | 'schedule' | 'hoists' | 'rigstack' | 'truss' | 'bridles' | 'speakers' | 'patch' | 'weights' | 'power' | 'led-build' | 'led-data' | 'led-power' | 'projection' | 'warnings' | 'power-line' | 'data-sources' | 'signal-schematic' | 'camera' | 'custom-drawings'
+  | 'schedule' | 'hoists' | 'rigstack' | 'truss' | 'bridles' | 'speakers' | 'patch' | 'weights' | 'power' | 'led-build' | 'led-data' | 'led-power' | 'projection' | 'warnings' | 'power-line' | 'data-sources' | 'signal-schematic' | 'stagebox-outs' | 'camera' | 'custom-drawings'
 
-export const PAGES: { id: PageId; title: string; group: 'Drawings' | '3D views' | 'Paperwork'; needs?: 'led' | 'projection' | 'speaker' | 'custom-drawings' }[] = [
+export const PAGES: { id: PageId; title: string; group: 'Drawings' | '3D views' | 'Paperwork'; needs?: 'led' | 'projection' | 'speaker' | 'custom-drawings' | 'stagebox' }[] = [
   { id: 'custom-drawings', title: 'Custom Drawing Sheets', group: 'Drawings', needs: 'custom-drawings' },
   { id: 'lighting', title: 'Lighting Plot', group: 'Drawings' },
   { id: 'rigging', title: 'Rigging Plot', group: 'Drawings' },
@@ -40,6 +41,7 @@ export const PAGES: { id: PageId; title: string; group: 'Drawings' | '3D views' 
   { id: 'patch', title: 'DMX Patch', group: 'Paperwork' },
   { id: 'weights', title: 'Weight Summary', group: 'Paperwork' },
   { id: 'power-line', title: 'Power Single-Line Schedule', group: 'Paperwork' },
+  { id: 'stagebox-outs', title: 'Stagebox Patch Outs', group: 'Paperwork', needs: 'stagebox' },
   { id: 'signal-schematic', title: 'Signal Schematic', group: 'Paperwork' },
   { id: 'data-sources', title: 'Equipment Data Sources', group: 'Paperwork' },
   { id: 'power', title: 'Power Plan', group: 'Paperwork' },
@@ -107,6 +109,7 @@ export function buildPdfHtml(p: Project, a: Analysis, pages: PageId[], images: P
         return ledCablingReport(p, 'data')
       case 'led-power':
         return ledCablingReport(p, 'power')
+      case 'stagebox-outs':
       case 'custom-drawings':
         return ''
       case 'warnings':
@@ -119,6 +122,7 @@ export function buildPdfHtml(p: Project, a: Analysis, pages: PageId[], images: P
     if (id === 'custom-drawings') return (p.drafting?.sheets ?? []).map((sheet) => ({
       title: sheet.name, heading: escape(sheet.name), contents: '<div class="drawing">' + drawingSheetSvg(p, a, sheet, user) + '</div>', isTable: false
     }))
+    if (id === 'stagebox-outs') return stageBoxPages(p).map((page) => ({ title: page.title, heading: escape(page.title), contents: page.body, isTable: true }))
     const layouts = p.preview?.schematics ?? []
     if (id === 'signal-schematic' && layouts.length) return layouts.map((page) => ({
       title: page.title, heading: escape(page.title), contents: editedSchematicReport(p, page), isTable: true

@@ -267,3 +267,9 @@ Equipment names and trademarks belong to their owners. The data is gathered from
 - **Show modes** captures scenery positions and display content for rehearsal, doors, show and reset. Preview each mode before applying it. Mounted displays retain their physical positions.
 - **Data sources** shows installed values, overrides and critical missing data. Record the manufacturer document and revision. Changes to the recorded values reopen review.
 - **Import MVR → Preview updates to existing fixtures** opens the field-by-field comparison. The console update preview also accepts patch CSV or TSV. A position update that is off an existing mounted chord stays pending until the mount is resolved in the drawing.
+
+### Auto-cabling and stagebox patch
+
+- **Show paperwork → Cable routes → Auto cable existing connections** drafts cable runs from a mounted truss, a patched DMX universe, a distro's assignment, the amp inputs on one side of the stage plan, or existing signal links. Choose a placed source where needed, preview lengths and warnings, then apply. Re-running a group updates generated runs and keeps manual and edited runs.
+- **Audio / PA → Stageboxes and amp patch** places analogue snakes, digital stageboxes, console output devices and amp racks. Set the rack input count and optional channel labels. Patch individual outputs or fill available outputs automatically from a chosen starting port.
+- **Stagebox Patch Outs** lists physical outputs, signal names, amp inputs, cable IDs, stock lengths and spares. Export from the audio tool as PDF or CSV, or include the sheets in the PDF paperwork pack. Digital transport links are drawn separately from line-level XLR runs.

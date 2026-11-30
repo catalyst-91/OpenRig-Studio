@@ -1,3 +1,4 @@
+import { stageBoxFor } from '../library/db/stageBoxes'
 import { PreviewPlayback, usePreview } from './previewPlayback'
 import { between, previewBounds, verticalFov, type Shot } from '../engine/showPreview'
 import { chordPosition, defaultChord, mountStation, type TrussMount } from '../engine/trussChords'
@@ -290,6 +291,7 @@ function addCableWaypoint(point: RoutePoint, name?: string) {
     if (!route.points.length && !route.from && name) route.from = name
     else if (name && !route.to) route.to = name
     route.points.push(point)
+    if (route.autoCable) route.autoCable.retained = true
   })
 }
 
@@ -500,11 +502,23 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
       case 'focus':
         objs.push(makeFocus({ x, y, z: 1.7 }, `FP${countKind(st.project.objects, 'focus') + 1}`))
         break
-      case 'box':
-        objs.push(makeBox('Deck', { x, y, z: 0.5 }, { x: 2, y: 1, z: 1 }))
+      case 'box': {
+        const model = placing.typeId.startsWith('stagebox:') ? stageBoxFor(placing.typeId.slice('stagebox:'.length)) : undefined
+        if (model) {
+          const box = makeBox(model.name, { x, y, z: .09 }, { x: .48, y: .3, z: .18 }, 'load', '#4e5866', 'Audio')
+          box.stageIo = { modelId: model.id }
+          objs.push(box)
+        } else if (placing.typeId === 'amp-rack') {
+          const rack = makeBox('Amp rack ' + (1 + st.project.objects.filter((o) => o.kind === 'box' && o.ampRack).length), { x, y, z: .36 },
+            { x: .6, y: .65, z: .72 }, 'load', '#2d343f', 'Audio')
+          rack.ampRack = { channels: 4 }
+          objs.push(rack)
+        } else objs.push(makeBox('Deck', { x, y, z: 0.5 }, { x: 2, y: 1, z: 1 }))
         break
+      }
     }
     st.addObjects(objs)
+    if (objs[0]?.kind === 'box' && (objs[0].stageIo || objs[0].ampRack)) st.select([objs[0].id])
     if (!keep) st.set({ placing: undefined, status: `Placed ${objs[0]?.name}` })
     if (objs[0]?.kind === 'truss') st.checkJoins(objs[0].id)
   }

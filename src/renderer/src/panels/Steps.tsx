@@ -817,6 +817,7 @@ function AudioStep() {
         <button className="btn" onClick={importSpeakers}>Import speakers (CSV / JSON)…</button>
       </div>
       <p className="hint">CSV columns: maker, model, kind, weight_kg, width_mm, height_mm, depth_mm, max_splay, max_spl, h_cov, v_cov. Built-in data is approximate. Check the manufacturer's rigging software.</p>
+      <div className="section"><h4>Audio I/O</h4><button className="btn" onClick={() => set({ showTools: 'audio-patch' })}>Stageboxes and amp patch…</button></div>
       <PowerEquipment audioOnly />
       <AudioTools />
     </>

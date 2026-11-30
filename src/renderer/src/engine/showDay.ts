@@ -1,3 +1,4 @@
+import { ampChannelName, amplifiers, audioSources, audioOutputCount, rackChannels } from './autoCable'
 import type { BoxObj, Project, SceneObj, SpeakerType } from '../lib/types'
 import { snapshotId } from '../library/specRegistry'
 import { planPower } from './power'
@@ -29,7 +30,7 @@ export interface ShowDay {
 
 export function objectDepartment(o?: SceneObj): Department {
   if (o?.kind === 'fixture' || o?.kind === 'focus') return 'Lighting'
-  if (o?.kind === 'speaker') return 'Audio'
+  if (o?.kind === 'speaker' || (o?.kind === 'box' && (o.stageIo || o.ampRack))) return 'Audio'
   if (o?.kind === 'box' && (o.role === 'screen' || o.projection || o.projectorSource)) return 'Video'
   return 'Rigging'
 }
@@ -46,7 +47,7 @@ export function departmentSignature(p: Project, department: Department) {
       load: o.kind === 'fixture' ? [p.fixtureTypes[o.typeId]?.weightKg, o.clampKg] : o.kind === 'speaker' ? [o.equipmentSpec, o.count, o.bumperKg, o.pickMode, o.pickSpacing, o.splays, o.rot] :
         o.kind === 'box' ? [o.weightKg, o.equipmentSpec, o.led, o.projection?.screenMount] : o })), house: housePoints(p).map((a) => [a.point, a.world]), settings: p.settings },
     Lighting: { types: own.flatMap((o) => o.kind === 'fixture' ? [p.fixtureTypes[o.typeId]] : []) },
-    Audio: { settings: p.settings.audio, channels: p.fieldWork?.audio },
+    Audio: { settings: p.settings.audio, channels: p.fieldWork?.audio, patchOuts: p.production?.audioOuts },
     Video: { modes: p.showDay?.modes },
     Power: { plan: department === 'Power' ? planPower(p) : undefined, feeds: p.fieldWork?.feeds }
   }
@@ -63,6 +64,13 @@ export function dependencies(p: Project) {
   }
   for (const link of p.preview?.signals ?? []) {
     if (nodes.has(link.from) && nodes.has(link.to)) connect('signal:' + link.id, link.from, link.to, link.kind + ' · ' + link.output + ' → ' + link.input, 'signal', link.backup)
+  }
+  const rackById = new Map(amplifiers(p).map((rack) => [rack.id, rack]))
+  const ioById = new Map(audioSources(p).map((source) => [source.id, source]))
+  for (const out of p.production?.audioOuts ?? []) {
+    const source = ioById.get(out.sourceId), rack = rackById.get(out.rackId)
+    if (source && rack && out.out >= 1 && out.out <= audioOutputCount(source) && out.channel >= 1 && out.channel <= rackChannels(rack))
+      connect('audio-out:' + out.sourceId + ':' + out.out, out.sourceId, out.rackId, 'XLR out ' + out.out + ' → ' + ampChannelName(rack, out.channel), 'signal')
   }
   const power = planPower(p)
   const addCircuit = (id: string, label: string, loads: typeof power.loads) => {

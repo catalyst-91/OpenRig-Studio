@@ -1,3 +1,4 @@
+import { AutoCable } from './AutoCable'
 import { useMemo, useState } from 'react'
 import { cableRun, CABLE_TYPES, captureDesign, gearName, pickList, switchDesign, variantMetrics, type CableRoute, type CableType, type StockItem } from '../engine/production'
 import { caseLabels, crewSheets, crewTargets, labelSheets, LABEL_SIZES, pickListCsv, routeScheduleCsv } from '../export/productionReports'
@@ -32,7 +33,10 @@ export function CableRoutes() {
   const route = routes.find((r) => r.id === selectedId) ?? routes[0]
   const change = (patch: Partial<CableRoute>) => updateProduction((p) => {
     const r = p.routes?.find((r) => r.id === route?.id)
-    if (r) Object.assign(r, patch)
+    if (r) {
+      Object.assign(r, patch)
+      if (r.autoCable) r.autoCable.retained = true
+    }
   })
   const result = route && cableRun(project, route)
   const addRoute = () => {
@@ -52,6 +56,7 @@ export function CableRoutes() {
       <button className="btn primary" onClick={addRoute}>New cable route</button>
       <button className="btn" disabled={!routes.length || save.busy} onClick={() => void save.run(() => saveCsv(project.name + '-cable-routes', routeScheduleCsv(project)))}>Route schedule CSV…</button>
     </div>
+    <details className="section"><summary>Auto cable existing connections</summary><AutoCable /></details>
     {save.message && <p role="status">{save.message}</p>}
     {route && result && <>
       <Field label="Route"><select value={route.id} onChange={(e) => set({ cableRoute: e.target.value })}>
