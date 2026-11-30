@@ -6,7 +6,8 @@ import { findSpeaker } from '../library/builtin'
 import type { BoxObj, Project, SceneObj } from '../lib/types'
 import { ledBuild } from './led'
 
-export type Phase = 'L1' | 'L2' | 'L3'
+export const PHASES = ['L1', 'L2', 'L3'] as const
+export type Phase = typeof PHASES[number]
 export interface HouseCircuit { name: string; amps: number; phase: Phase }
 export interface ExtraPowerLoad {
   id: string
@@ -55,8 +56,12 @@ export const defaultPower = (): PowerSettings => ({
 })
 
 export interface Load { id: string; name: string; group: string; watts: number; amps: number; part?: string; planOnly?: boolean }
-export interface Circuit { id: string; name: string; phase: Phase; breakerA: number; amps: number; watts: number; loads: Load[] }
-export interface Distro { name: string; phaseA: Record<Phase, number>; capA: number; supplyA: number; profile?: string; ways: number; circuits: Circuit[] }
+export interface Circuit { id: string; name: string; outlet: number; phase: Phase; breakerA: number; amps: number; watts: number; loads: Load[] }
+export interface Distro { name: string; phaseA: Record<Phase, number>; capA: number; supplyA: number; profile?: string; ways: number; circuits: Circuit[]; outlets: Circuit[] }
+function outletCount(ways: number, phaseIndex: number) {
+  return Math.floor(ways / PHASES.length) + Number(phaseIndex < ways % PHASES.length)
+}
+
 export interface HouseUse extends HouseCircuit { used: number; loads: Load[] }
 export interface PowerPlan {
   settings: PowerSettings
@@ -169,7 +174,7 @@ export function planPower(p: Project): PowerPlan {
   const capCircuit = s.circuitA * s.derate
   for (const l of loads) if (l.amps > capCircuit) warnings.push(`${l.name} draws ${l.amps.toFixed(1)} A – more than one ${s.circuitA} A circuit allows (${capCircuit.toFixed(1)} A continuous).`)
   const blocks = packCircuits(loads, capCircuit)
-  const house: HouseUse[] = s.house.map((h) => ({ ...h, used: 0, loads: [] }))
+  const house: HouseUse[] = s.house.map((h) => ({ ...h, used: 0, loads: [] })).sort((a, b) => PHASES.indexOf(a.phase) - PHASES.indexOf(b.phase))
   const distros: Distro[] = []
   const unassigned: Load[] = []
 
@@ -195,8 +200,9 @@ export function planPower(p: Project): PowerPlan {
     let baseCount = 0, overflowCount = 0
     const overall: Record<Phase, number> = { L1: 0, L2: 0, L3: 0 }
     for (const circuit of house) overall[circuit.phase] += circuit.used
-    const pick = (distro: Distro, loadA: number) => (['L1', 'L2', 'L3'] as const)
-      .filter((phase) => distro.circuits.length < distro.ways && distro.phaseA[phase] + loadA <= distro.capA + 1e-9)
+    const pick = (distro: Distro, loadA: number) => PHASES
+      .filter((phase, index) => distro.circuits.filter((circuit) => circuit.phase === phase).length < outletCount(distro.ways, index) &&
+        distro.phaseA[phase] + loadA <= distro.capA + 1e-9)
       .sort((a, b) => distro.phaseA[a] - distro.phaseA[b] || overall[a] - overall[b])[0]
     for (const block of [...rest].sort((x, y) => y.amps - x.amps)) {
       if (block.amps > capCircuit + 1e-9) {
@@ -214,22 +220,30 @@ export function planPower(p: Project): PowerPlan {
         const no = upgraded ? ++overflowCount : ++baseCount
         const baseName = upgraded?.label ?? s.distroName
         distro = { name: no > 1 ? `${baseName} ${no}` : baseName, supplyA, profile: upgraded?.label ?? profile?.label,
-          phaseA: { L1: 0, L2: 0, L3: 0 }, capA: supplyA * s.derate, ways: upgraded?.ways ?? s.distroWays, circuits: [] }
+          phaseA: { L1: 0, L2: 0, L3: 0 }, capA: supplyA * s.derate, ways: upgraded?.ways ?? Math.max(1, Math.round(s.distroWays) || 1), circuits: [], outlets: [] }
         distros.push(distro)
       }
       const phase = pick(distro, block.amps)!
       distro.phaseA[phase] += block.amps
       overall[phase] += block.amps
-      distro.circuits.push({ id: '', name: '', phase, breakerA: s.circuitA, amps: block.amps, watts: block.watts, loads: block.loads })
+      distro.circuits.push({ id: '', name: '', outlet: 0, phase, breakerA: s.circuitA, amps: block.amps, watts: block.watts, loads: block.loads })
     }
     const order = new Map(rest.map((block, index) => [block.loads[0], index]))
-    // number circuits in position order (keeps a truss's circuits together on the paperwork)
-    for (const dd of distros) {
-      dd.circuits.sort((x, y) => (order.get(x.loads[0]) ?? 0) - (order.get(y.loads[0]) ?? 0))
-      dd.circuits.forEach((c, i) => {
-        c.id = `${dd.name}/${i + 1}`
-        c.name = `${dd.name} · ${i + 1} (${c.phase}) ${c.loads[0]?.group ?? ''}`
-      })
+    for (const distro of distros) {
+      distro.circuits.sort((x, y) => PHASES.indexOf(x.phase) - PHASES.indexOf(y.phase) ||
+        (order.get(x.loads[0]) ?? 0) - (order.get(y.loads[0]) ?? 0))
+      let outlet = 0
+      for (const [index, phase] of PHASES.entries()) {
+        const assigned = distro.circuits.filter((c) => c.phase === phase)
+        for (let i = 0; i < outletCount(distro.ways, index); i++) {
+          const circuit = assigned[i] ?? { phase, breakerA: s.circuitA, amps: 0, watts: 0, loads: [] }
+          const number = ++outlet
+          distro.outlets.push(Object.assign(circuit, {
+            outlet: number, id: `${distro.name}/${number}`,
+            name: `${distro.name} · ${number} (${phase})${circuit.loads.length ? ' ' + circuit.loads[0].group : ''}`
+          }))
+        }
+      }
     }
   } else unassigned.push(...rest.flatMap((b) => b.loads))
 
@@ -240,12 +254,12 @@ export function planPower(p: Project): PowerPlan {
   if (unknown.length) warnings.push(`${unknown.length} items have no mains power figure. Enter it in the object properties or power equipment list.`)
   if (presetAmplifiers.size) warnings.push(`Amplifier mains figures use the listed manufacturer conditions for ${[...presetAmplifiers].join(', ')}. Verify circuit sizing for the actual operating load.`)
   for (const dd of distros) {
-    const v = Object.values(dd.phaseA)
+    const v = PHASES.map((phase) => dd.phaseA[phase])
     const max = Math.max(...v), min = Math.min(...v)
-    if (max > 0 && (max - min) / max > 0.25 && dd.circuits.length >= 3) warnings.push(`${dd.name}: phases are unbalanced (${v.map((a) => a.toFixed(1)).join(' / ')} A).`)
+    if (max > 0 && (max - min) / max > 0.25 && dd.circuits.length >= 3) warnings.push(`${dd.name}: phases are unbalanced (${PHASES.map((phase) => phase + ' ' + dd.phaseA[phase].toFixed(1)).join(' / ')} A).`)
   }
   const phaseA: Record<Phase, number> = { L1: 0, L2: 0, L3: 0 }
-  distros.forEach((dd) => (['L1', 'L2', 'L3'] as Phase[]).forEach((ph) => (phaseA[ph] += dd.phaseA[ph])))
+  distros.forEach((dd) => PHASES.forEach((ph) => (phaseA[ph] += dd.phaseA[ph])))
   house.forEach((h) => (phaseA[h.phase] += h.used))
   return { settings: s, loads, house, distros, unassigned, unknown, totals: { watts: totalW, amps: loads.reduce((sum, load) => sum + load.amps, 0), phaseA }, warnings }
 }
@@ -253,7 +267,7 @@ export function planPower(p: Project): PowerPlan {
 /** Circuit name for each object id (first circuit it appears on). */
 export function circuitNames(plan: PowerPlan): Record<string, string> {
   const out: Record<string, string> = {}
-  for (const d of plan.distros) d.circuits.forEach((c, i) => c.loads.forEach((l) => (out[l.id] ??= `${d.name}/${i + 1}`)))
+  for (const d of plan.distros) d.circuits.forEach((c) => c.loads.forEach((l) => (out[l.id] ??= c.id)))
   for (const h of plan.house) h.loads.forEach((l) => (out[l.id] ??= h.name))
   return out
 }

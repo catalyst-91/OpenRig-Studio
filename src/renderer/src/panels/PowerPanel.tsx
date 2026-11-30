@@ -59,7 +59,7 @@ export function PowerSide() {
             {DISTRO_PROFILES.filter((profile) => profile.amps > s.distroA).map((profile) => <option key={profile.id} value={profile.id}>{profile.label}</option>)}
           </select></Field>
           {s.overflowDistro && <Field label="Main distros before upgrade"><Num value={s.overflowDistro.after} min={1} max={50} onChange={(after) => setP({ overflowDistro: { ...s.overflowDistro!, after: Math.max(1, Math.round(after)) } })} /></Field>}
-          <Field label="Outgoing ways"><Num value={s.distroWays} min={1} max={72} onChange={(distroWays) => setP({ distroWays })} /></Field>
+          <Field label="Total outlets"><Num value={s.distroWays} min={1} max={72} onChange={(distroWays) => setP({ distroWays })} /></Field>
           <p className="hint">Profiles start with editable planning capacities. Verify the actual outlet mix and available incoming supply. Outgoing circuit limits still apply.</p>
         </div>
       )}
@@ -172,7 +172,7 @@ export function PowerTable() {
   const s = plan.settings
   const rows: { src: string; circuit: string; phase: string; breaker: string; amps: number; watts: number; loads: { id: string; name: string; planOnly?: boolean }[] }[] = []
   plan.house.forEach((h) => h.loads.length && rows.push({ src: 'House', circuit: h.name, phase: h.phase, breaker: `${h.amps} A`, amps: h.used, watts: h.loads.reduce((a, l) => a + l.watts, 0), loads: h.loads }))
-  plan.distros.forEach((d) => d.circuits.forEach((c, i) => rows.push({ src: d.name, circuit: `${i + 1}`, phase: c.phase, breaker: `${c.breakerA} A`, amps: c.amps, watts: c.watts, loads: c.loads })))
+  plan.distros.forEach((d) => d.outlets.forEach((c) => rows.push({ src: d.name, circuit: String(c.outlet), phase: c.phase, breaker: `${c.breakerA} A`, amps: c.amps, watts: c.watts, loads: c.loads })))
   return (
     <div className="doc-view" style={{ background: 'var(--bg)', padding: 0 }}>
       <table className="grid-table">
@@ -190,7 +190,7 @@ export function PowerTable() {
                 <td className={`num${r.amps > cap ? ' bad' : ''}`}>{r.amps.toFixed(2)}</td>
                 <td className="num">{Math.round(r.watts)}</td>
                 <td style={{ minWidth: 80 }}><div className="pw-bar"><div style={{ width: `${Math.min(100, u * 100)}%`, background: u > s.derate ? 'var(--bad)' : 'var(--ok)' }} /></div></td>
-                <td style={{ whiteSpace: 'normal' }}>{r.loads.map((l, j) => <span key={j} className="pw-load" onClick={l.planOnly ? undefined : () => select([l.id])}>{l.name}</span>)}</td>
+                <td style={{ whiteSpace: 'normal' }}>{!r.loads.length && <span className="hint">Spare</span>}{r.loads.map((l, j) => <span key={j} className="pw-load" onClick={l.planOnly ? undefined : () => select([l.id])}>{l.name}</span>)}</td>
               </tr>
             )
           })}

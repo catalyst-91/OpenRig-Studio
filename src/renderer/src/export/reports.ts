@@ -173,7 +173,7 @@ export function powerPlanReport(p: Project) {
   const s = plan.settings
   const PH: Record<string, string> = { L1: '#8a5a2b', L2: '#222', L3: '#888' }
   const parts: string[] = []
-  parts.push(`<p class="note">${s.voltage} V, power factor ${s.pf}, circuits ${s.circuitA} A, loads limited to ${Math.round(s.derate * 100)}% of rating, LED walls at ${s.ledBasis === 'max' ? 'maximum' : 'average'} draw. Supply: ${[s.houseOn && 'house circuits', s.distroOn && `3-phase distros${plan.distros.length ? ` (${[...new Set(plan.distros.map((d) => d.supplyA))].join(' / ')} A)` : ''}`].filter(Boolean).join(' then ') || 'none selected'}.</p>`)
+  parts.push(`<p class="note">${s.voltage} V, power factor ${s.pf}, circuits ${s.circuitA} A, loads limited to ${Math.round(s.derate * 100)}% of rating, LED walls at ${s.ledBasis === 'max' ? 'maximum' : 'average'} draw. Outlet numbering is grouped by phase. Match the plan to the distro’s actual labels and phase layout. Supply: ${[s.houseOn && 'house circuits', s.distroOn && `3-phase distros${plan.distros.length ? ` (${[...new Set(plan.distros.map((d) => d.supplyA))].join(' / ')} A)` : ''}`].filter(Boolean).join(' then ') || 'none selected'}.</p>`)
   parts.push(table(['Total load', 'Single-phase equivalent', 'L1', 'L2', 'L3', 'Distros', 'House circuits used'], [[`${(plan.totals.watts / 1000).toFixed(2)} kW`, `${plan.totals.amps.toFixed(1)} A`, `${plan.totals.phaseA.L1.toFixed(1)} A`, `${plan.totals.phaseA.L2.toFixed(1)} A`, `${plan.totals.phaseA.L3.toFixed(1)} A`, plan.distros.length, plan.house.filter((h) => h.loads.length).length]]))
   // one-line schematic
   if (plan.distros.length) {
@@ -188,7 +188,7 @@ export function powerPlanReport(p: Project) {
       ;(['L1', 'L2', 'L3'] as const).forEach((ph, i) => g.push(`<text x="118" y="${y + 46 + i * 12}" font-size="9.5" fill="${PH[ph]}">${ph}: ${d.phaseA[ph].toFixed(1)} A (${Math.round((d.phaseA[ph] / d.supplyA) * 100)}%)</text>`))
       d.circuits.forEach((c, i) => {
         const cy = y + i * rowH + rowH / 2
-        g.push(`<line x1="260" y1="${cy}" x2="300" y2="${cy}" stroke="${PH[c.phase]}" stroke-width="1.5"/><text x="304" y="${cy + 3.5}" font-size="9.5">${i + 1} · ${c.phase} · ${c.breakerA} A · ${c.amps.toFixed(1)} A · ${esc(c.loads[0]?.group ?? '')} (${c.loads.length})</text>`)
+        g.push(`<line x1="260" y1="${cy}" x2="300" y2="${cy}" stroke="${PH[c.phase]}" stroke-width="1.5"/><text x="304" y="${cy + 3.5}" font-size="9.5">${c.outlet} · ${c.phase} · ${c.breakerA} A · ${c.amps.toFixed(1)} A · ${esc(c.loads[0]?.group ?? '')} (${c.loads.length})</text>`)
       })
       y += h + 24
     }
@@ -197,7 +197,7 @@ export function powerPlanReport(p: Project) {
   }
   const rows: (string | number)[][] = []
   plan.house.forEach((h) => h.loads.length && rows.push(['House', esc(h.name), h.phase, `${h.amps} A`, h.used.toFixed(2), Math.round(h.loads.reduce((a, l) => a + l.watts, 0)), esc(h.loads.map((l) => l.name).join(', '))]))
-  plan.distros.forEach((d) => d.circuits.forEach((c, i) => rows.push([esc(d.name), i + 1, c.phase, `${c.breakerA} A`, c.amps.toFixed(2), Math.round(c.watts), esc(c.loads.map((l) => l.part ? `${l.name} (${l.part})` : l.name).join(', '))])))
+  plan.distros.forEach((d) => d.outlets.forEach((c) => rows.push([esc(d.name), c.outlet, c.phase, `${c.breakerA} A`, c.amps.toFixed(2), Math.round(c.watts), c.loads.length ? esc(c.loads.map((l) => l.part ? `${l.name} (${l.part})` : l.name).join(', ')) : 'Spare'])))
   plan.unassigned.forEach((l) => rows.push(['<span class="bad">Not powered</span>', '', '', '', l.amps.toFixed(2), Math.round(l.watts), esc(l.name)]))
   parts.push(table(['Supply', 'Circuit', 'Phase', 'Breaker', 'Load A', 'W', 'Feeds'], rows))
   if (plan.unknown.length) parts.push(`<p class="note">No power figure: ${esc(plan.unknown.map((u) => u.name).join(', '))}.</p>`)

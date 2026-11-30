@@ -3,7 +3,7 @@ import { makeBox, newProject } from '../src/renderer/src/lib/store'
 import { planLedSupport } from '../src/renderer/src/engine/ledSupport'
 import { housePointWorld, reviewedHousePoint } from '../src/renderer/src/engine/houseRigging'
 import { analyse } from '../src/renderer/src/engine/analysis'
-import { planPower } from '../src/renderer/src/engine/power'
+import { circuitNames, planPower } from '../src/renderer/src/engine/power'
 import { ledBuild } from '../src/renderer/src/engine/led'
 import { hoistReport, powerPlanReport } from '../src/renderer/src/export/reports'
 import type { Underlay } from '../src/renderer/src/lib/types'
@@ -75,6 +75,39 @@ describe('additional power equipment and LED controllers', () => {
     expect(power.loads.filter((load) => load.id === 'db').map((load) => load.amps)).toEqual([13, 13])
     expect(power.distros.flatMap((d) => d.circuits).filter((c) => c.loads.some((l) => l.id === 'db'))).toHaveLength(2)
     expect(powerPlanReport(project)).toContain('FOH desk')
+  })
+
+  it('uses all twelve phase-grouped outlets before opening another distro when the loads fit', () => {
+    const project = newProject()
+    project.power = { distroA: 32, distroWays: 12, circuitA: 10,
+      extraLoads: [{ id: 'rack', name: 'Rack', group: 'Audio', amps: 6, quantity: 13 }] }
+    const { distros, unassigned } = planPower(project)
+    expect(distros.map((d) => d.circuits.length)).toEqual([12, 1])
+    expect(distros[0].outlets.map(({ outlet, phase }) => [outlet, phase])).toEqual(
+      Array.from({ length: 12 }, (_, i) => [i + 1, 'L' + (Math.floor(i / 4) + 1)]))
+    expect(distros[0].phaseA).toEqual({ L1: 24, L2: 24, L3: 24 })
+    expect(distros[1].outlets.filter((row) => !row.loads.length)).toHaveLength(11)
+    expect(unassigned).toEqual([])
+  })
+
+  it('keeps spare outlet numbers in the plan and preserves them in circuit labels', () => {
+    const project = newProject()
+    project.power = { distroA: 32, distroWays: 12, circuitA: 10,
+      extraLoads: ['A', 'B', 'C'].map((id) => ({ id, name: id, group: id, amps: 6, quantity: 1 })) }
+    const plan = planPower(project)
+    expect(plan.distros[0].circuits.map((c) => c.outlet)).toEqual([1, 5, 9])
+    expect(circuitNames(plan)).toEqual({ A: 'Distro/1', B: 'Distro/5', C: 'Distro/9' })
+    expect(powerPlanReport(project)).toContain('<td>12</td><td>L3</td>')
+    expect(powerPlanReport(project)).toContain('Spare')
+  })
+
+  it('opens another distro if the phase current limit is reached with outlets still free', () => {
+    const project = newProject()
+    project.power = { distroA: 32, distroWays: 12,
+      extraLoads: [{ id: 'rack', name: 'Rack', group: 'Audio', amps: 9, quantity: 7 }] }
+    const plan = planPower(project)
+    expect(plan.distros.map((d) => d.circuits.length)).toEqual([6, 1])
+    expect(plan.distros[0].phaseA).toEqual({ L1: 18, L2: 18, L3: 18 })
   })
 
   it('switches from the 32 A supply to a Powerlock overflow without exceeding outlet limits', () => {
