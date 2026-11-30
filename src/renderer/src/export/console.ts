@@ -327,6 +327,8 @@ export async function importMVR(data: Uint8Array, p: Project): Promise<{ objects
             mode: String(f.GDTFMode ?? t.modes[0]?.name),
             layer
           })
+          const importedUuid = normalizeUuid(f.uuid)
+          if (importedUuid.length === 32) fx.consoleUuid = importedUuid
           fx.rot = rot
           fx.name = String(f.name ?? fx.name)
           fx.position = positions.get(normalizeUuid(f.Position)) ?? fx.position
@@ -338,7 +340,7 @@ export async function importMVR(data: Uint8Array, p: Project): Promise<{ objects
         for (const f of arr as Record<string, unknown>[]) {
           const focus = { ...makeFocus(parseMatrix(f.Matrix as string).pos, String(f.name ?? 'FP')), layer }
           const id = normalizeUuid(f.uuid)
-          if (id) focusIds.set(id, focus.id)
+          if (id.length === 32) { focus.consoleUuid = id; focusIds.set(id, focus.id) }
           objects.push(focus)
         }
       } else if (k === 'Layer') {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { analyse } from '../engine/analysis'
-import { audienceSightlines, cableOrder, changeoverRows, commissioningRows, dependencyOrder, fitThrough, rebookChecks, rebookVenue, setoutRows, workDesign, type CrewPlanning as CrewData, type FitPoint, type WorkState } from '../engine/crewPlanning'
+import { audienceSightlines, cableOrder, changeoverRows, commissioningRows, dependencyOrder, fitThrough, rebookChecks, rebookVenue, setoutRows, workDesign, type CrewPlanning as CrewData, type FitPoint, type LoadRoutePoint, type WorkState } from '../engine/crewPlanning'
 import { changeImpact } from '../engine/showOperations'
 import type { VenueTemplate } from '../engine/venueTemplates'
 import { fieldPdf, mmCoords, table } from '../export/fieldReports'
@@ -120,6 +120,8 @@ function Commissioning() {
   const [filter, setFilter] = useState('')
   const [active, setActive] = useState('')
   const [owner, setOwner] = useState('')
+  const [assignedTo, setAssignedTo] = useState('')
+  const [pendingOnly, setPendingOnly] = useState(false)
   const [note, setNote] = useState('')
   const all = useMemo(() => commissioningRows(p), [p])
   const rows = all.filter((r) => !filter || filter === r.group)
@@ -128,20 +130,33 @@ function Commissioning() {
     const entry = p.crewPlanning?.commissioning?.[r.id]
     return entry ? entry.source !== r.fingerprint ? 'Recheck' : entry.result === 'pass' ? 'Passed' : 'Issue' : 'Pending'
   }
-  const headers = ['Department', 'Equipment', 'Check', 'Status', 'Checked by', 'Notes']
-  const records = rows.map((r) => [r.group, r.name, r.expected, evalStatus(r), p.crewPlanning?.commissioning?.[r.id]?.owner ?? '', p.crewPlanning?.commissioning?.[r.id]?.note ?? ''])
-  return <><h4>Commissioning checklist</h4>
+  const queue = rows.filter((r) => !pendingOnly || evalStatus(r) !== 'Passed')
+  const nextCheck = (next?: typeof rows[number]) => {
+    if (!next) { setActive(''); setNote(''); setAssignedTo(''); return }
+    const record = p.crewPlanning?.commissioning?.[next.id]
+    setActive(next.id); setNote(record?.note ?? ''); setAssignedTo(record?.assignedTo ?? '')
+  }
+  const cursor = queue.findIndex((r) => r.id === active)
+  const headers = ['Department', 'Equipment', 'Check', 'Status', 'Checked by', 'Follow-up', 'Notes']
+  const records = rows.map((r) => [r.group, r.name, r.expected, evalStatus(r), p.crewPlanning?.commissioning?.[r.id]?.owner ?? '', p.crewPlanning?.commissioning?.[r.id]?.assignedTo ?? '', p.crewPlanning?.commissioning?.[r.id]?.note ?? ''])
+  return <><h4>Commissioning test run</h4>
+    <p className="hint">Work through the test steps on site. Record the observed result and assign follow-up for issues.</p>
+    <label className="chk"><input type="checkbox" checked={pendingOnly} onChange={(e) => { setPendingOnly(e.target.checked); nextCheck() }} />Skip passed checks</label>
+    <div className="btns"><button className="btn" disabled={!queue.length} onClick={() => nextCheck(queue[0])}>Start test run</button>
+      <button className="btn" disabled={cursor <= 0} onClick={() => nextCheck(queue[cursor - 1])}>Previous</button>
+      <button className="btn" disabled={cursor + 1 >= queue.length} onClick={() => nextCheck(queue[cursor + 1])}>Next check</button></div>
+    {current && <p>Step {cursor < 0 ? '—' : cursor + 1} of {queue.length} · {current.name} · {current.expected}</p>}
     <Field label="Department"><select value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">All departments</option>{[...new Set(all.map((r) => r.group))].map((group) => <option key={group}>{group}</option>)}</select></Field>
     <Grid headers={headers} rows={records} />
-    <Field label="Check to record"><select value={active} onChange={(e) => {
-      const id = e.target.value, existing = p.crewPlanning?.commissioning?.[id]
-      setActive(id); setOwner(existing?.owner ?? ''); setNote(existing?.note ?? '')
-    }}><option value="">Choose check</option>{rows.map((r) => <option key={r.id} value={r.id}>{r.name} · {r.expected}</option>)}</select></Field>
+    <Field label="Check to record"><select value={active} onChange={(e) => nextCheck(rows.find((row) => row.id === e.target.value))}><option value="">Choose check</option>{rows.map((r) => <option key={r.id} value={r.id}>{r.name} · {r.expected}</option>)}</select></Field>
     {current && <><Field label="Checked by"><input value={owner} onChange={(e) => setOwner(e.target.value)} /></Field>
+      <Field label="Follow-up assigned to"><input value={assignedTo} onChange={(e) => setAssignedTo(e.target.value)} /></Field>
       <Field label="Notes or unresolved action"><textarea value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-      <div className="btns">{(['pass', 'issue'] as const).map((result) => <button key={result} className="btn" disabled={!owner.trim() || (result === 'issue' && !note.trim())} onClick={() =>
-        write((crew) => { (crew.commissioning ??= {})[current.id] = { result, owner: owner.trim(), note: note.trim(), source: current.fingerprint } })
-      }>{result === 'pass' ? 'Record pass' : 'Record issue'}</button>)}</div></>}
+      <div className="btns">{(['pass', 'issue'] as const).map((result) => <button key={result} className="btn" disabled={!owner.trim() || (result === 'issue' && !note.trim())} onClick={() => {
+        write((crew) => { (crew.commissioning ??= {})[current.id] = { result, owner: owner.trim(), note: note.trim(),
+          assignedTo: result === 'issue' ? assignedTo.trim() : undefined, at: new Date().toISOString(), source: current.fingerprint } })
+        nextCheck(queue[cursor + 1])
+      }}>{result === 'pass' ? 'Record pass & advance' : 'Record issue & advance'}</button>)}</div></>}
     <ExportPdf project={p} title="Commissioning checklist" headers={headers} rows={records} />
   </>
 }
@@ -277,6 +292,75 @@ function Rebooking() {
   </>
 }
 
+function LoadRoute() {
+  const project = useStore((s) => s.project)
+  const speakers = useStore((s) => s.library.userSpeakers)
+  const [status, setStatus] = useState('')
+  const [busy, setBusy] = useState(false)
+  const setup = project.crewPlanning?.clearance ?? { size: { x: 1, y: .8, z: 1.2 }, allowance: .05, points: [] }
+  const path = setup.route ?? []
+  const fits = fitThrough(setup.size, setup.allowance, setup.points)
+  const analysis = useMemo(() => analyse(project, speakers), [project, speakers])
+  const draw = (width: number, height: number) => plotSvg(project, analysis, {
+    kind: 'rigging', width, height, labels: false, legend: false, underlays: true, route: path.map((p) => p.pos),
+    marks: path.map((p, i) => ({ id: p.id, name: 'Waypoint ' + (i + 1), pos: p.pos, state: 'added' }))
+  }, speakers)
+  const update = (route: LoadRoutePoint[]) => write((crew) => { crew.clearance = { ...setup, route } })
+  const move = (i: number, direction: number) => {
+    const next = [...path]
+    const [item] = next.splice(i, 1)
+    next.splice(i + direction, 0, item)
+    update(next)
+  }
+  const total = path.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.pos.x - path[i].pos.x, p.pos.y - path[i].pos.y), 0)
+  const fitLabel = (point: LoadRoutePoint) => {
+    const result = fits.find((f) => f.id === point.checkpointId)
+    if (!result) return point.checkpointId ? 'Missing checkpoint' : 'No checkpoint linked'
+    return (result.fits ? 'Fits envelope' : 'Does not fit') + ' · width ' + mm(result.widthMargin) +
+      ' · height ' + mm(result.heightMargin) + ' · depth ' + (result.depthMargin === undefined ? 'unchecked' : mm(result.depthMargin))
+  }
+  return <><h4>Load-in route</h4>
+    <p className="hint">Import and scale a venue plan, then click along the route from the truck to the stage. Link waypoints to fit-through checks for doors, turns and lifts.</p>
+    <div className="btns"><button className="btn" onClick={() => useStore.getState().set({ crewTab: 'fit' })}>Edit fit-through checks…</button>
+      <button className="btn" disabled={!path.length} onClick={() => update(path.slice(0, -1))}>Remove last waypoint</button>
+      <button className="btn primary" disabled={path.length < 2 || busy} onClick={async () => {
+        setBusy(true); setStatus('')
+        try {
+          const records = path.map((p, i) => [i + 1, mm(p.pos.x), mm(p.pos.y), fits.find((f) => f.id === p.checkpointId)?.name ?? '—', fitLabel(p)])
+          const headers = ['Waypoint', 'X', 'Y', 'Checkpoint', 'Clearance result']
+          const details = table(headers, records)
+          const pages = [{title: 'Load-in route', body: '<p>Plan length ' + total.toFixed(2) + ' m. Check fit and the path on site.</p>' + draw(1200, 550) + (records.length <= 10 ? details : '')}]
+          for (let i = 0; records.length > 10 && i < records.length; i += 25)
+            pages.push({title: 'Load-in route · checkpoints ' + (i + 1) + '–' + Math.min(i + 25, records.length), body: table(headers, records.slice(i, i + 25)) })
+          const saved = await window.api.savePdf(project.name + '-load-in-route.pdf', fieldPdf(project, pages), true, 'A3')
+          if (saved) setStatus('Load-in route sheet saved.')
+        } catch (e) { setStatus(String(e)) } finally { setBusy(false) }
+      }}>Export route sheet…</button></div>
+    <p>{path.length} waypoints · {total.toFixed(2)} m in plan</p>
+    <div className="sheet-preview survey-preview" style={{ cursor: 'crosshair' }} onClick={(e) => {
+      const svg = e.currentTarget.querySelector('svg')
+      const matrix = svg?.getScreenCTM()
+      if (!svg || !matrix) return
+      const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse())
+      const scale = Number(svg.dataset.plotScale)
+      const x = (pt.x - Number(svg.dataset.plotX0)) / scale
+      const y = (Number(svg.dataset.plotY0) - pt.y) / scale
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return
+      update([...path, { id: uid(), pos: { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000, z: 0 } }])
+    }} dangerouslySetInnerHTML={{ __html: draw(920, 515) }} />
+    {path.map((p, i) => <div className="section" key={p.id}><strong>{i + 1} · X {mm(p.pos.x)}, Y {mm(p.pos.y)}</strong>
+      <Field label={'Checkpoint at waypoint ' + (i + 1)}><select value={p.checkpointId ?? ''} onChange={(e) => update(path.map((item) => item.id === p.id ? { ...item, checkpointId: e.target.value || undefined } : item))}>
+        <option value="">No checkpoint</option>{p.checkpointId && !fits.some((f) => f.id === p.checkpointId) && <option value={p.checkpointId}>Missing checkpoint</option>}
+        {fits.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></Field>
+      <p>{fitLabel(p)}</p>
+      <div className="btns"><button className="btn small" disabled={i === 0} onClick={() => move(i, -1)}>Move earlier</button>
+        <button className="btn small" disabled={i === path.length - 1} onClick={() => move(i, 1)}>Move later</button>
+        <button className="btn small" onClick={() => update(path.filter((item) => item.id !== p.id))}>Remove</button></div>
+    </div>)}
+    {status && <p role="status">{status}</p>}
+  </>
+}
+
 function FitChecks() {
   const { project, selection } = useStore()
   const setup = project.crewPlanning?.clearance ?? { size: { x: 1, y: .8, z: 1.2 }, allowance: .05, points: [] }
@@ -288,7 +372,7 @@ function FitChecks() {
   const rows = fitThrough(setup.size, setup.allowance, setup.points)
   const headers = ['Checkpoint', 'Width needed', 'Height needed', 'Depth needed', 'Width spare', 'Height spare', 'Depth spare', 'Result']
   const records = rows.map((r) => [r.name, mm(r.widthNeeded), mm(r.heightNeeded), mm(r.depthNeeded), mm(r.widthMargin), mm(r.heightMargin), r.depthMargin === undefined ? 'Not checked' : mm(r.depthMargin), r.fits ? 'Fits envelope' : 'Does not fit'])
-  return <><h4>Fit-through checks</h4>
+  return <><h4>Fit-through checks</h4><button className="btn" onClick={() => useStore.getState().set({ crewTab: 'route' })}>Draw load-in route…</button>
     <p className="hint">Enter the smallest clear width and height along the loading path. Measure door hardware, ramps and lift openings. A turn uses a conservative full-rotation envelope. Check unusual shapes and multi-part turns on site.</p>
     <Vector title="Load dimensions · width X, depth Y, height Z" value={setup.size} change={(size) => { if (Object.values(size).every((n) => n > 0)) change({ size }) }} />
     {selected?.kind === 'box' && <button className="btn" onClick={() => change({ size: selected.size })}>Use selected object dimensions</button>}
@@ -358,6 +442,14 @@ function WorkStates() {
   const [id, setId] = useState('')
   const [loadId, setLoad] = useState(selection[0] ?? '')
   const state = states.find((s) => s.id === id) ?? states[0]
+  const stateIndex = states.findIndex((item) => item.id === state?.id)
+  const moveStage = (offset: number) => {
+    const position = stateIndex + offset
+    if (stateIndex < 0 || position < 0 || position >= states.length) return
+    const order = [...states]
+    ;[order[stateIndex], order[position]] = [order[position], order[stateIndex]]
+    write((crew) => { crew.workStates = order })
+  }
   const draft = useMemo(() => state && workDesign(project, state), [project, state])
   const object = project.objects.find((o) => o.id === loadId)
   const edited = object && (state?.overrides[object.id] ?? object)
@@ -367,20 +459,50 @@ function WorkStates() {
     save({ ...state, overrides: { ...state.overrides, [edited.id]: { ...edited, ...changes } as SceneObj } })
   }
   const a = useMemo(() => draft && analyse(draft, library.userSpeakers), [draft, library.userSpeakers])
-  const plot = draft && a ? plotSvg(draft, a, { kind: 'front', width: 1200, height: 520, labels: true }, library.userSpeakers) : undefined
+  const routeOptions = (item: WorkState) => {
+    const points = item.showRoute ? project.crewPlanning?.clearance?.route ?? [] : []
+    return { route: points.map((p) => p.pos), marks: points.map((p, i) => ({ id: p.id, pos: p.pos, name: 'Waypoint ' + (i + 1), state: 'added' as const })) }
+  }
+  const drawState = (design: Project, analysis: ReturnType<typeof analyse>, item: WorkState) => plotSvg(design, analysis, {
+    kind: item.view ?? 'front', width: 1200, height: 460, labels: true, underlays: true, ...routeOptions(item)
+  }, library.userSpeakers)
+  const plot = draft && a && state ? drawState(draft, a, state) : undefined
+  const [status, setStatus] = useState('')
+  const [exporting, setExporting] = useState(false)
   const headers = ['State', 'Finding']
   const records = state ? [[state.name, state.instructions || 'No stage instructions entered.'],
     ...Object.values(state.overrides).map((o) => ['Override', o.name + ' · ' + mmCoords(o.pos)]),
     ...state.omitted.map((id) => ['Omitted', project.objects.find((o) => o.id === id)?.name ?? id]),
     ...(a?.warnings ?? []).map((w) => [w.level, w.text])] : []
-  return <><h4>Temporary work states</h4><p className="hint">Give load-in, setup and strike their own positions and support configurations. Each state runs the drawing’s checks independently. Have the sequence and temporary supports verified on site.</p>
+  return <><h4>Build and strike views</h4><p className="hint">Give load-in, setup and strike their own positions and support configurations. Each state runs the drawing’s checks independently. Have the sequence and temporary supports verified on site.</p>
     <div className="btns"><input aria-label="Work state name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Truss at working height" />
       <button className="btn" disabled={!name.trim()} onClick={() => {
-        const next = { id: uid(), name: name.trim(), instructions: '', overrides: {}, omitted: [] }
+        const next = { id: uid(), name: name.trim(), instructions: '', phase: 'build' as const, overrides: {}, omitted: [] }
         write((crew) => { crew.workStates = [...states, next] }); setId(next.id); setName('')
       }}>Add work state</button></div>
     {state && <>
       <Field label="State"><select value={state.id} onChange={(e) => setId(e.target.value)}>{states.map((s, i) => <option key={s.id} value={s.id}>{i + 1}. {s.name}</option>)}</select></Field>
+      <div className="btns"><button className="btn" disabled={stateIndex <= 0} onClick={() => moveStage(-1)}>Move stage earlier</button>
+        <button className="btn" disabled={stateIndex >= states.length - 1} onClick={() => moveStage(1)}>Move stage later</button></div>
+      <Field label="Phase"><select value={state.phase ?? 'build'} onChange={(e) => save({ ...state, phase: e.target.value === 'strike' ? 'strike' : 'build' })}>
+        <option value="build">Build</option><option value="strike">Strike</option></select></Field>
+      <Field label="Drawing view"><select value={state.view ?? 'front'} onChange={(e) => save({ ...state, view: e.target.value as WorkState['view'] })}>
+        <option value="rigging">Plan</option><option value="front">Front</option><option value="side">Side</option></select></Field>
+      <label className="chk"><input type="checkbox" checked={!!state.showRoute} onChange={(e) => save({ ...state, showRoute: e.target.checked, view: e.target.checked ? 'rigging' : state.view })} />Include the load-in route</label>
+      <button className="btn" disabled={exporting} onClick={async () => {
+        setExporting(true); setStatus('')
+        try {
+          const pages = states.map((item, i) => {
+            const design = workDesign(project, item)
+            const analysis = analyse(design, library.userSpeakers)
+            return { title: (item.phase === 'strike' ? 'Strike' : 'Build') + ' · ' + (i + 1) + ' · ' + item.name,
+              body: drawState(design, analysis, item) + table(['Crew instructions', 'Checks'], [[item.instructions || '—',
+                analysis.warnings.filter((w) => w.level !== 'info').length + ' findings · Review checks for this state in OpenRig']]) }
+          })
+          if (await window.api.savePdf(project.name + '-build-strike.pdf', fieldPdf(project, pages), true, 'A3')) setStatus('Build and strike pack saved.')
+        } catch (e) { setStatus(String(e)) } finally { setExporting(false) }
+      }}>Export all stages…</button>
+      {status && <p role="status">{status}</p>}
       <Field label="Sequence instructions"><textarea key={state.id} defaultValue={state.instructions} onBlur={(e) => save({ ...state, instructions: e.target.value })} /></Field>
       <Field label="Equipment override"><select value={loadId} onChange={(e) => setLoad(e.target.value)}><option value="">Choose object</option>{project.objects.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
       {edited && <>
@@ -407,7 +529,7 @@ function WorkStates() {
 
 const tools = { setout: ['Set-out', Setout], changeover: ['Changeover', Changeover], commissioning: ['Commissioning', Commissioning],
   takeoff: ['Cable takeoff', CableTakeoff], layers: ['Layered PDF', LayeredDrawings], rebook: ['Venue rebooking', Rebooking],
-  fit: ['Fit-through', FitChecks], sightlines: ['Sightlines', Sightlines], stages: ['Work states', WorkStates] } as const
+  route: ['Load-in route', LoadRoute], fit: ['Fit-through', FitChecks], sightlines: ['Sightlines', Sightlines], stages: ['Build & strike', WorkStates] } as const
 export type CrewTab = keyof typeof tools
 
 export function CrewPlanning() {

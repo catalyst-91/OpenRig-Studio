@@ -1,3 +1,6 @@
+import { ShowDayDesk } from './ShowDayDesk'
+import { ProblemSnapshots } from './ProblemSnapshots'
+import { LinkedLayout, RoofAlternatives } from './LayoutPlanning'
 import { SpecReview } from './SpecReview'
 import { CrewPlanning } from './CrewPlanning'
 import { AlignDrawing, IssuePack, ScaleProof, Substitution } from './IssueTools'
@@ -16,7 +19,7 @@ import { LoadInTools } from './LoadInTools'
 import { CableRoutes, CrewAndLabels, EquipmentPick, Variants } from './ProductionTools'
 import { useEffect, useMemo, useState } from 'react'
 import { mediaFiles, preflight, type Finding } from '../engine/preflight'
-import { compareRevision, takeRevision } from '../engine/revisions'
+import { compareRevision, revisionOutputs, takeRevision } from '../engine/revisions'
 import { makeHandover } from '../export/handover'
 import { uid, useStore } from '../lib/store'
 import { Field, Modal } from './ui'
@@ -44,7 +47,8 @@ export function usePreflight() {
 
 function openFinding(finding: Finding) {
   const store = useStore.getState()
-  store.set({ showTools: finding.routeId ? 'cables' : finding.reviewLoadIn ? 'loadin' : null, showExport: false, step: finding.step, placing: undefined,
+  store.set({ showTools: finding.reviewShowDay ? 'show-day' : finding.routeId ? 'cables' : finding.reviewLoadIn ? 'loadin' : null, showExport: false, step: finding.step, placing: undefined,
+    ...(finding.reviewShowDay ? { showDayTab: 'issues' } : {}),
     ...(finding.step === 'patch' ? { patchView: finding.patchView ?? 'dmx' } : {}),
     ...(finding.routeId ? { cableRoute: finding.routeId } : {}),
     ...(finding.reviewVenue ? { showVenueTemplates: true } : {}),
@@ -76,11 +80,13 @@ function Revisions() {
   const [department, setDepartment] = useState('')
   const [message, notify] = useState('')
   const speakers = useStore((s) => s.library.userSpeakers)
-  const [selected, setSelected] = useState(project.revisions?.at(-1)?.id ?? '')
-  const revision = project.revisions?.find((r) => r.id === selected)
+  const issued = project.issues?.at(-1)?.snapshot
+  const [selected, setSelected] = useState(issued ? 'issued' : project.revisions?.at(-1)?.id ?? '')
+  const [detailId, setDetail] = useState('')
+  const revision = selected === 'issued' ? issued : project.revisions?.find((r) => r.id === selected)
   const changes = revision ? compareRevision(revision, project) : []
   const rows = changes.filter((c) => !department || (department === 'Power' ? c.changes.some((item) => item.startsWith('Circuit ')) : c.department === department))
-  const [overlay, setOverlay] = useState(false)
+  const [overlay, setOverlay] = useState(!!issued)
   const [view, setView] = useState<'rigging' | 'front' | 'side'>('rigging')
   const marks = rows.flatMap((c) => {
     const pos = project.objects.find((o) => o.id === c.id)?.pos ?? c.previous
@@ -100,7 +106,7 @@ function Revisions() {
     </Field>
     <Field label="Compare current to">
       <select value={selected} onChange={(e) => setSelected(e.target.value)}>
-        <option value="">Choose revision</option>
+        <option value="">Choose revision</option>{issued && <option value="issued">Last issued · {issued.name}</option>}
         {(project.revisions ?? []).map((r) => <option key={r.id} value={r.id}>{r.name} · {new Date(r.date).toLocaleString()}</option>)}
       </select>
     </Field>
@@ -120,14 +126,17 @@ function Revisions() {
       {overlay && <select aria-label="Overlay view" value={view} onChange={(e) => setView(e.target.value as typeof view)}><option value="rigging">Plan</option><option value="front">Front</option><option value="side">Side</option></select>}
     </div>}
     {message && <p role="status">{message}</p>}
-    {revision && overlay && <div><p className="hint">Green is added, red is removed and amber is changed. A dashed line connects an earlier position to its current marker.</p><div className="sheet-preview survey-preview" dangerouslySetInnerHTML={{ __html: draw(960) }} /></div>}
+    {revision && overlay && <div><p className="hint">Green is added, red is removed and amber is changed. A dashed line connects an earlier position to its current marker.</p><div className="sheet-preview survey-preview" onClick={(e) => {
+      const marked = (e.target as SVGElement).closest('[data-mark-id]')
+      if (marked) setDetail(marked.getAttribute('data-mark-id') ?? '')
+    }} dangerouslySetInnerHTML={{ __html: draw(960) }} /></div>}
+    <div className="btns">{issued && <button className="btn primary" onClick={() => useStore.getState().set({ showTools: 'issue' })}>Prepare reissue…</button>}</div>
+    {rows.filter((row) => row.id === detailId).map((row) => <section key={row.id} className="section"><h4>{row.name}</h4><p>{row.changes.join(' · ')}</p><p>Review these outputs for reissue</p><ul>{revisionOutputs(row).map((name) => <li key={name}>{name}</li>)}</ul>
+      {row.current && <button className="btn" onClick={() => { const s = useStore.getState(); s.select([row.id]); s.set({ showTools: null, step: 'structural' }); s.frameSelection() }}>Show object</button>}
+    </section>)}
     {revision && !changes.length && <p className="hint">No layout or patch changes.</p>}
     <div className="list show-findings">{changes.map((change) =>
-      <button key={change.id} className="btn" disabled={!change.current} onClick={() => {
-        const s = useStore.getState()
-        s.set({ showTools: null, step: 'structural' })
-        s.select([change.id])
-      }}><strong>{change.name}</strong>{change.changes.join(' · ')}</button>
+      <button key={change.id} className="btn" onClick={() => setDetail(change.id)}><strong>{change.name}</strong>{change.changes.join(' · ')}</button>
     )}</div>
   </>
 }
@@ -161,12 +170,16 @@ export function ShowTools() {
   const tab = useStore((s) => s.showTools)
   const set = useStore((s) => s.set)
   const tabs = { preflight: 'Preflight', revisions: 'Revisions', handover: 'Handover', cables: 'Cable routes',
-    pick: 'Pick list', variants: 'Variants', crew: 'Crew & labels', loadin: 'Load-in', field: 'Production details', preview: 'Stage previews', signals: 'Signal schematics', readings: 'Measurements', impact: 'Change impact', failure: 'Failure drills', assemblies: 'Assemblies', merge: 'Merge shows', drafting: 'Drafting', drawings: 'Drawing sheets', finder: 'Find objects', survey: 'Venue survey', restore: 'Restore points', issue: 'Issued packs', substitute: 'Substitute equipment', align: 'Align drawings', scale: 'Print-scale proof', 'crew-planning': 'Crew planning', 'spec-review': 'Equipment specs' } as const
+    pick: 'Pick list', variants: 'Variants', crew: 'Crew & labels', loadin: 'Load-in', field: 'Production details', preview: 'Stage previews', signals: 'Signal schematics', readings: 'Measurements', impact: 'Change impact', failure: 'Failure drills', assemblies: 'Assemblies', merge: 'Merge shows', drafting: 'Drafting', drawings: 'Drawing sheets', finder: 'Find objects', survey: 'Venue survey', restore: 'Restore points', issue: 'Issued packs', substitute: 'Substitute equipment', align: 'Align drawings', scale: 'Print-scale proof', 'crew-planning': 'Crew planning', 'spec-review': 'Equipment specs', 'linked-layout': 'Linked layout', 'roof-options': 'Roof alternatives', 'problem-snapshots': 'Problem snapshots', 'show-day': 'Show-day desk' } as const
   return <Modal title="Show paperwork" wide onClose={() => set({ showTools: null })}>
     <div className="btns">
       {(Object.keys(tabs) as (keyof typeof tabs)[]).map((id) =>
         <button key={id} className={'btn small' + (tab === id ? ' primary' : '')} onClick={() => set({ showTools: id })}>{tabs[id]}</button>)}
     </div>
+    {tab === 'show-day' && <ShowDayDesk />}
+    {tab === 'problem-snapshots' && <ProblemSnapshots />}
+    {tab === 'linked-layout' && <LinkedLayout />}
+    {tab === 'roof-options' && <RoofAlternatives />}
     {tab === 'spec-review' && <SpecReview />}
     {tab === 'crew-planning' && <CrewPlanning />}
     {tab === 'issue' && <IssuePack />}

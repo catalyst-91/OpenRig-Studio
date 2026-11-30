@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import JSZip from 'jszip'
+import { departments, departmentSignature, sourceRows } from '../engine/showDay'
+import { takeRevision } from '../engine/revisions'
 import { analyse } from '../engine/analysis'
-import { alignedUnderlay, fitAlignment, issueSignatures, substituteEquipment, type AlignmentPair } from '../engine/issueTools'
+import { alignedUnderlay, fitAlignment, issueSignatures, substituteEquipment, type AlignmentPair, type ProjectorSubstitution } from '../engine/issueTools'
 import { exportCSV, exportMVR } from '../export/console'
 import { exportCrewView } from '../export/crewView'
 import { attachmentPages } from '../lib/paperwork'
@@ -12,6 +14,7 @@ import { printProof } from '../export/printProof'
 import { plotSvg, type PlotKind } from '../export/plot'
 import { LED_PANELS } from '../library/power'
 import { SPEAKER_TYPES } from '../library/builtin'
+import { PROJECTORS } from '../library/db/projectors'
 import { DB_FIXTURES } from '../library/db/fixtures'
 import { useStore } from '../lib/store'
 import { saveRestorePoint } from '../lib/restorePoints'
@@ -33,6 +36,7 @@ export function IssuePack() {
         : page.needs === 'custom-drawings' ? !!p.drafting?.sheets?.length : true))
   const [pages, setPages] = useState<PageId[]>(() => p.drafting?.defaultPages ?? ['lighting', 'rigging', 'front', 'schedule', 'patch', 'power', 'warnings', 'custom-drawings'])
   const last = p.issues?.at(-1)
+  const missingSources = useMemo(() => sourceRows(p).filter((row) => row.flags.some((flag) => /missing|unconfirmed/i.test(flag))), [p])
   useEffect(() => {
     let current = true
     setSignatures(undefined)
@@ -42,7 +46,12 @@ export function IssuePack() {
   return <section className="section"><h4>Issued show pack</h4>
     <p className="hint">Bundle PDF drawings, crew view, MVR and CSV under one revision. Changes to the drawing or its inputs flag the affected outputs for reissue.</p>
     {last && <><p>Last issued {last.revision} · {last.file}</p>
+      {last.snapshot && <button className="btn" onClick={() => useStore.getState().set({ showTools: 'revisions' })}>Compare with last issue…</button>}
       {signatures && Object.entries(signatures).map(([key, value]) => <p key={key}>{key} · {last.signatures[key] === value ? 'Current' : 'Reissue needed'}</p>)}</>}
+    {!!missingSources.length && <details className="section"><summary>Critical equipment data to verify ({missingSources.length})</summary>
+      <ul>{missingSources.map((row) => <li key={row.id}>{row.name} · {row.flags.filter((flag) => /missing|unconfirmed/i.test(flag)).join(' · ')}</li>)}</ul>
+      <button className="btn small" onClick={() => useStore.getState().set({ showTools: 'show-day', showDayTab: 'sources' })}>Review equipment sources…</button>
+    </details>}
     <Field label="Revision"><input value={revision} onChange={(e) => setRevision(e.target.value)} placeholder="e.g. R03" /></Field>
     <details><summary>PDF pages</summary>{available.map((page) => <label className="chk" key={page.id}>
       <input type="checkbox" checked={pages.includes(page.id)} onChange={(e) => setPages(e.target.checked ? [...pages, page.id] : pages.filter((id) => id !== page.id))} />{page.title}
@@ -64,7 +73,7 @@ export function IssuePack() {
         ])
         const zip = new JSZip()
         zip.file(stem + ' - drawings.pdf', pdf)
-        zip.file(stem + ' - crew.html', exportCrewView(snapshot, speakers))
+        zip.file(stem + ' - crew.html', exportCrewView(snapshot, speakers, { sourceShow: p.name }))
         zip.file(stem + '.mvr', consoleFile.data)
         zip.file(stem + ' - patch.csv', exportCSV(snapshot))
         if (snapshot.venueSurvey?.changes.length) zip.file(stem + ' - show-day changes.pdf',
@@ -75,7 +84,7 @@ export function IssuePack() {
         if (useStore.getState().project !== p) { setMessage('Saved the captured revision. The open project changed during export, so no issue was recorded in it.'); return }
         useStore.getState().commit((project) => {
           project.titleBlock.values.revision = rev
-          ;(project.issues ??= []).push({ revision: rev, at, file: file.split(/[/\\]/).at(-1) ?? stem + '.zip', signatures })
+          ;(project.issues ??= []).push({ revision: rev, at, file: file.split(/[/\\]/).at(-1) ?? stem + '.zip', signatures, snapshot: takeRevision(p, rev, rev), departments: Object.fromEntries(departments.map((department) => [department, departmentSignature(p, department)])) })
         })
         setRevision(''); setMessage('Issued ' + rev + ' to ' + file)
       } catch (e) { setMessage((e as Error).message) } finally { setBusy(false) }
@@ -86,35 +95,51 @@ export function IssuePack() {
 
 export function Substitution() {
   const { project, library, selection } = useStore()
-  const candidates = project.objects.filter((o) => o.kind === 'fixture' || o.kind === 'speaker' || (o.kind === 'box' && o.led))
+  const candidates = project.objects.filter((o) => o.kind === 'fixture' || o.kind === 'speaker' || (o.kind === 'box' && (o.led || o.projection)))
   const [id, setId] = useState(candidates.find((o) => selection.includes(o.id))?.id ?? candidates[0]?.id ?? '')
   const [type, setType] = useState('')
   const [mode, setMode] = useState('')
+  const [physical, setPhysical] = useState<ProjectorSubstitution>({})
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const object = candidates.find((o) => o.id === id)
   const fixtureTypes = useMemo(() => ({ ...Object.fromEntries(DB_FIXTURES.map((f) => [f.id, f])), ...project.fixtureTypes }), [project.fixtureTypes])
   const choices = object?.kind === 'fixture' ? Object.values(fixtureTypes).map((f) => [f.id, f.manufacturer + ' ' + f.name])
     : object?.kind === 'speaker' ? [...library.userSpeakers, ...SPEAKER_TYPES].filter((s) => s.kind !== 'bumper').map((s) => [s.id, s.maker + ' ' + s.model])
-      : LED_PANELS.map((p) => [p.id, p.maker + ' ' + p.name])
+      : object?.kind === 'box' && object.projection ? PROJECTORS.map((p) => [p.id, p.name])
+        : LED_PANELS.map((p) => [p.id, p.maker + ' ' + p.name])
   const result = useMemo(() => {
     if (!type || !object) return undefined
     try {
       const source = project.fixtureTypes[type] || object.kind !== 'fixture' ? project : { ...project, fixtureTypes: { ...project.fixtureTypes, [type]: fixtureTypes[type] } }
-      return { plan: substituteEquipment(source, id, type, mode, library.userSpeakers) }
+      return { plan: substituteEquipment(source, id, type, mode, library.userSpeakers, physical) }
     } catch (e) { return { error: (e as Error).message } }
-  }, [project, object, id, type, mode, fixtureTypes, library.userSpeakers])
+  }, [project, object, id, type, mode, fixtureTypes, library.userSpeakers, physical])
   return <section className="section"><h4>Equipment substitution</h4>
-    <Field label="Equipment"><select value={id} onChange={(e) => { setId(e.target.value); setType(''); setMessage('') }}><option value="">Choose equipment</option>
+    <Field label="Equipment"><select value={id} onChange={(e) => { setId(e.target.value); setType(''); setPhysical({}); setMessage('') }}><option value="">Choose equipment</option>
       {candidates.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
-    {object && <Field label="Replacement"><select value={type} onChange={(e) => { setType(e.target.value); setMode(fixtureTypes[e.target.value]?.modes[0]?.name ?? ''); setMessage('') }}>
+    {object && <Field label="Replacement"><select value={type} onChange={(e) => { setType(e.target.value); setMode(fixtureTypes[e.target.value]?.modes[0]?.name ?? PROJECTORS.find((p) => p.id === e.target.value)?.lenses[0]?.name ?? ''); setMessage('') }}>
       <option value="">Choose replacement</option>{choices.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>}
     {object?.kind === 'fixture' && type && <Field label="DMX mode"><select value={mode} onChange={(e) => setMode(e.target.value)}>{fixtureTypes[type]?.modes.map((m) => <option key={m.name}>{m.name}</option>)}</select></Field>}
+    {object?.kind === 'box' && object.projection && type && <Field label="Lens"><select value={mode} onChange={(e) => setMode(e.target.value)}>{PROJECTORS.find((p) => p.id === type)?.lenses.map((lens) => <option key={lens.name}>{lens.name}</option>)}</select></Field>}
+    {object?.kind === 'box' && object.projection && type && <details><summary>Placed projector specs</summary>
+      <p className="hint">Enter the installed weight and maximum draw per projector to include them in the structural and power preview.</p>
+      <Field label="Installed weight per unit (kg)"><input type="number" min="0" step="any" value={physical.weightKg ?? ''} onChange={(e) => setPhysical({ ...physical, weightKg: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)) })}/></Field>
+      <Field label="Maximum draw per unit (W)"><input type="number" min="0" step="any" value={physical.powerW ?? ''} onChange={(e) => setPhysical({ ...physical, powerW: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)) })}/></Field>
+      {(['x', 'y', 'z'] as const).map((axis, i) => <Field key={axis} label={'Body ' + ['width', 'depth', 'height'][i] + ' (mm)'}>
+        <input type="number" min="1" step="any" value={physical.size?.[axis] == null ? '' : physical.size[axis] * 1000} onChange={(e) => {
+          const size = { ...physical.size }
+          if (e.target.value === '') delete size[axis]
+          else size[axis] = Number(e.target.value) / 1000
+          setPhysical({ ...physical, size })
+        }}/>
+      </Field>)}
+    </details>}
     {result?.error && <p role="alert">{result.error}</p>}
     {result?.plan && <>
       <p>Current · {result.plan.before.join(' · ')}</p><p>Replacement · {result.plan.after.join(' · ')}</p>
       {object?.kind === 'speaker' && <p className="hint">The replacement uses its default frame and a single pick. Recheck the hanging geometry and manufacturer limits.</p>}
-      {object?.kind === 'box' && <p className="hint">Panel-specific hardware, overrides and manually assigned cable runs reset. Review the new runs before issuing.</p>}
+      {object?.kind === 'box' && !object.projection && <p className="hint">Panel-specific hardware, overrides and manually assigned cable runs reset. Review the new runs before issuing.</p>}
       {[...result.plan.errors, ...result.plan.warnings].map((warning, i) => <p key={i} className="warn">{warning}</p>)}
       <button className="btn primary" disabled={busy || !!result.plan.errors.length} onClick={async () => {
         const draft = result.plan

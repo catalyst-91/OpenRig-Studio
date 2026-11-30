@@ -12,6 +12,7 @@ export interface PlotOpts {
   width: number // px
   height: number
   labels?: boolean
+  route?: import('../lib/types').Vec3[]
   marks?: { name: string; id?: string; pos: import('../lib/types').Vec3; from?: import('../lib/types').Vec3; state?: 'added' | 'removed' | 'changed' }[]
   legend?: boolean
   underlays?: boolean
@@ -85,7 +86,7 @@ function fixtureSymbol(cls: string, size: number, fill: string, stroke: string) 
 
 export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: SpeakerType[] = []): string {
   const b = bounds(p, o.kind)
-  for (const pos of (o.marks ?? []).flatMap((mark) => mark.from ? [mark.pos, mark.from] : [mark.pos])) {
+  for (const pos of [...(o.route ?? []), ...(o.marks ?? []).flatMap((mark) => mark.from ? [mark.pos, mark.from] : [mark.pos])]) {
     const x = o.kind === 'side' ? pos.y : pos.x
     const y = o.kind === 'front' || o.kind === 'side' ? pos.z : pos.y
     b.minX = Math.min(b.minX, x - 1.5); b.maxX = Math.max(b.maxX, x + 1.5)
@@ -416,6 +417,10 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
     const [x, y] = elevPt(reading.pos)
     const label = [reading.name, reading.spl == null ? '' : reading.spl + ' dB', reading.delayMs == null ? '' : reading.delayMs + ' ms'].filter(Boolean).join(' · ')
     out.push(`<circle cx="${x}" cy="${y}" r="5" fill="#43b5cc" stroke="#143344"/><text x="${x + 7}" y="${y - 7}" fill="${ink}" font-size="10">${esc(label)}</text>`)
+  }
+  if (o.route && o.route.length > 1) {
+    const points = o.route.map((point) => elevPt(point).join(',')).join(' ')
+    out.push(`<polyline points="${points}" fill="none" stroke="white" stroke-width="7"/><polyline points="${points}" fill="none" stroke="#14754c" stroke-width="4" stroke-dasharray="8 4"/>`)
   }
   for (const [index, mark] of (o.marks ?? []).entries()) {
     const [x, y] = elevPt(mark.pos)

@@ -57,6 +57,7 @@ export function draftLayout(project: Project, ids: string[], options: LayoutOpti
       for (const source of selected) {
         const copy = structuredClone(source)
         copy.id = mapping.get(source.id)!
+        if (copy.kind === 'fixture' || copy.kind === 'focus') delete copy.consoleUuid
         copy.name += operation === 'mirror' ? ' mirror' : ' ' + (position + 1)
         copy.circuit = undefined
         if (operation === 'mirror') {

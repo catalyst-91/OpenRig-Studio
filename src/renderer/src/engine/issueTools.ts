@@ -1,4 +1,7 @@
-import type { Project, SpeakerType, Underlay } from '../lib/types'
+import { syncChordMounts } from './trussChords'
+import { projectionPlan } from './projection'
+import { PROJECTORS } from '../library/db/projectors'
+import type { Project, SpeakerType, Underlay, Vec3 } from '../lib/types'
 import { bumpersFor, findSpeaker, SPEAKER_TYPES } from '../library/builtin'
 import { LED_PANELS } from '../library/power'
 import { analyse, arrayGeometry, balancedPickOffset } from './analysis'
@@ -7,10 +10,10 @@ import { circuitNames, objectWatts, planPower } from './power'
 import { checkPatch, footprintOf } from './patchcheck'
 import { fixtureConflicts } from './fixtureClearance'
 
-export interface IssueRecord { revision: string; at: string; file: string; signatures: Record<string, string> }
+export interface IssueRecord { revision: string; at: string; file: string; signatures: Record<string, string>; snapshot?: import('./revisions').ShowRevision; departments?: Partial<Record<import('./showDay').Department, string>> }
 
 export async function issueSignatures(p: Project, speakers: SpeakerType[]) {
-  const { issues, revisions, ...content } = p
+  const { issues, revisions, showDay, ...content } = p
   const common = { ...content.titleBlock, values: { ...content.titleBlock.values, revision: undefined } }
   const data = {
     Drawings: { ...content, titleBlock: common, speakers },
@@ -49,10 +52,13 @@ export function alignedUnderlay(u: Underlay, alignment: ReturnType<typeof fitAli
     rigPoints: u.rigPoints?.map((p) => ({ ...p, x: p.x * scale, y: p.y * scale })) }
 }
 
-export function substituteEquipment(p: Project, id: string, replacement: string, mode: string, user: SpeakerType[]) {
+export interface ProjectorSubstitution { weightKg?: number; powerW?: number; size?: Partial<Vec3> }
+
+export function substituteEquipment(p: Project, id: string, replacement: string, mode: string, user: SpeakerType[], physical?: ProjectorSubstitution) {
   const next = structuredClone(p)
   const o = next.objects.find((o) => o.id === id)
   if (!o || o.locked) throw new Error('Select an unlocked fixture, speaker or LED wall.')
+  const projectionErrors: string[] = []
   let metrics: (project: Project) => string[] = () => []
   if (o.kind === 'fixture') {
     const type = next.fixtureTypes[replacement]
@@ -79,6 +85,36 @@ export function substituteEquipment(p: Project, id: string, replacement: string,
       const g = arrayGeometry(a, user)
       return [g.totalKg.toFixed(1) + ' kg including frame', (objectWatts(project, a) ?? 0) + ' W', findSpeaker(a.typeId, user).model]
     }
+  } else if (o.kind === 'box' && o.projection) {
+    const model = PROJECTORS.find((item) => item.id === replacement)
+    if (!model?.lenses.some((lens) => lens.name === mode)) throw new Error('Choose a projector and a compatible lens.')
+    o.projection = { ...o.projection, model: model.id, lens: mode }
+    if ([physical?.weightKg, physical?.powerW].some((value) => value != null && (!Number.isFinite(value) || value < 0)))
+      throw new Error('Enter finite, non-negative installed weight and maximum draw.')
+    if (Object.values(physical?.size ?? {}).some((value) => !Number.isFinite(value) || value <= 0))
+      throw new Error('Enter positive projector dimensions.')
+    for (const unit of next.objects) {
+      if (unit.kind !== 'box' || unit.projectorSource?.id !== id || !physical) continue
+      if (physical.weightKg == null && physical.powerW == null && !Object.keys(physical.size ?? {}).length) continue
+      if (unit.locked) throw new Error('Unlock placed projectors before changing their physical properties.')
+      if (physical.weightKg != null) unit.weightKg = physical.weightKg
+      if (physical.powerW != null) unit.powerW = physical.powerW
+      if (physical.size) unit.size = { ...unit.size, ...physical.size }
+    }
+    const build = projectionPlan(o.size.x, o.projection.surface === 'top' ? o.size.y : o.size.z, o.projection)
+    if (!build?.fits) projectionErrors.push('The selected lens cannot cover the target at its current throw distance.')
+    metrics = (project) => {
+      const surface = project.objects.find((item) => item.id === id)
+      if (surface?.kind !== 'box' || !surface.projection) return []
+      const cfg = surface.projection
+      const plan = projectionPlan(surface.size.x, cfg.surface === 'top' ? surface.size.y : surface.size.z, cfg)
+      const analyseMounts = analyse(project, user).attached
+      const units = project.objects.filter((item) => item.kind === 'box' && item.projectorSource?.id === id)
+      return plan ? [plan.name + ' · ' + plan.selected.name, cfg.distanceM.toFixed(2) + ' m throw (' + plan.near.toFixed(2) + '–' + plan.far.toFixed(2) + ' m lens range)',
+        plan.rasterWidth + ' × ' + plan.rasterHeight + ' px', plan.blendPxX + ' × ' + plan.blendPxY + ' px blend',
+        units.length + ' placed projectors · ' + units.reduce((sum, item) => sum + (item.kind === 'box' ? item.weightKg : 0), 0).toFixed(1) + ' kg · ' + units.reduce((sum, item) => sum + (item.powerW ?? 0), 0) + ' W entered',
+        ...units.map((unit) => unit.name + ' · ' + (project.objects.find((item) => item.id === analyseMounts[unit.id])?.name ?? 'no modelled support'))] : []
+    }
   } else if (o.kind === 'box' && o.led && LED_PANELS.some((panel) => panel.id === replacement)) {
     if (o.led.canvasLeader || next.objects.some((other) => other.kind === 'box' && other.led?.canvasLeader === o.id)) throw new Error('Detach this wall from its shared LED canvas before changing panel type.')
     o.led = { ...o.led, panelId: replacement, bendDeg: undefined, panelW: undefined, panelH: undefined, maxW: undefined, avgW: undefined, kg: undefined,
@@ -89,13 +125,25 @@ export function substituteEquipment(p: Project, id: string, replacement: string,
       return led ? [led.n + ' panels · ' + led.resW + ' × ' + led.resH + ' px', led.totalKg.toFixed(1) + ' kg', led.maxW + ' W maximum', led.dataRuns.length + ' data / ' + led.powerRuns.length + ' power runs'] : []
     }
   } else throw new Error('Choose a compatible replacement.')
-  const old = new Set(analyse(p, user).warnings.map((w) => w.text))
-  const warnings = analyse(next, user).warnings.filter((w) => !old.has(w.text)).map((w) => w.text)
+  syncChordMounts(next)
+  const old = new Set(analyse(p, user).warnings.map((w) => w.id + ':' + w.text))
+  const findings = analyse(next, user).warnings.filter((w) => !old.has(w.id + ':' + w.text) && w.level !== 'info')
+  const warnings = findings.filter((w) => w.level !== 'error').map((w) => w.text)
+  if (o.kind === 'box' && o.projection) warnings.push('Compare the new body and mounting hardware against the physical installation. Blank physical inputs keep the values on the placed projectors.')
   const priorPatch = new Set(checkPatch(p).issues.filter((w) => w.level === 'error').map((w) => w.text))
-  const errors = checkPatch(next).issues.filter((w) => w.level === 'error' && !priorPatch.has(w.text)).map((w) => w.text)
+  const errors = [...projectionErrors, ...findings.filter((w) => w.level === 'error').map((w) => w.text), ...checkPatch(next).issues.filter((w) => w.level === 'error' && !priorPatch.has(w.text)).map((w) => w.text)]
   const pairKey = (pair: { id: string }[]) => pair.map((f) => f.id).sort().join('/')
   const conflicts = new Set(fixtureConflicts(p).map(pairKey))
   if (fixtureConflicts(next).some((pair) => !conflicts.has(pairKey(pair)))) errors.push('The replacement creates a pan/tilt clearance conflict.')
-  const circuits = (project: Project) => 'Power circuit: ' + (circuitNames(planPower(project))[id] ?? 'unassigned')
-  return { next, before: [...metrics(p), circuits(p)], after: [...metrics(next), circuits(next)], warnings, errors }
+  const previousPower = planPower(p)
+  const nextPower = planPower(next)
+  const powerWarnings = new Set(previousPower.warnings)
+  warnings.push(...nextPower.warnings.filter((w) => !powerWarnings.has(w)))
+  const circuits = (project: Project, plan: typeof previousPower) => {
+    const names = circuitNames(plan)
+    if (o.kind === 'box' && o.projection) return project.objects.flatMap((unit) =>
+      unit.kind === 'box' && unit.projectorSource?.id === id ? [unit.name + ' power · ' + (names[unit.id] ?? 'unassigned')] : [])
+    return ['Power circuit: ' + (names[id] ?? 'unassigned')]
+  }
+  return { next, before: [...metrics(p), ...circuits(p, previousPower)], after: [...metrics(next), ...circuits(next, nextPower)], warnings, errors }
 }

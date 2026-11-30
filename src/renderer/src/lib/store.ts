@@ -92,7 +92,8 @@ interface State {
   showExport: boolean
   alignUnderlayId?: string
   crewTab?: import('../panels/CrewPlanning').CrewTab
-  showTools: 'preflight' | 'revisions' | 'handover' | 'cables' | 'pick' | 'variants' | 'crew' | 'loadin' | 'field' | 'preview' | 'signals' | 'readings' | 'impact' | 'failure' | 'assemblies' | 'merge' | 'drafting' | 'drawings' | 'finder' | 'survey' | 'restore' | 'issue' | 'substitute' | 'align' | 'scale' | 'crew-planning' | 'spec-review' | null
+  showDayTab?: import('../panels/ShowDayDesk').ShowDayTab
+  showTools: 'preflight' | 'revisions' | 'handover' | 'cables' | 'pick' | 'variants' | 'crew' | 'loadin' | 'field' | 'preview' | 'signals' | 'readings' | 'impact' | 'failure' | 'assemblies' | 'merge' | 'drafting' | 'drawings' | 'finder' | 'survey' | 'restore' | 'issue' | 'substitute' | 'align' | 'scale' | 'crew-planning' | 'spec-review' | 'linked-layout' | 'roof-options' | 'problem-snapshots' | 'show-day' | null
   showVenueTemplates: boolean
   showConsoleCompare: boolean
   cableRoute: string | null
@@ -234,7 +235,8 @@ export const useStore = create<State>((set, get) => ({
         c.name = o.name + ' copy'
         c.pos = { ...c.pos, x: c.pos.x + 0.5 }
         delete c.trussMount
-        if (c.kind === 'fixture') c.fid = nextFid(project)
+        if (c.kind === 'fixture') { c.fid = nextFid(project); delete c.consoleUuid }
+        if (c.kind === 'focus') delete c.consoleUuid
         if (c.kind === 'truss') delete c.ledWallId
         if (c.kind === 'hoist') {
           delete c.housePointId

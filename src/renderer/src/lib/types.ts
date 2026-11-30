@@ -145,6 +145,7 @@ export interface HoistObj extends BaseObj {
 }
 
 export interface FixtureObj extends BaseObj {
+  consoleUuid?: string
   kind: 'fixture'
   typeId: string
   fid: number // fixture id
@@ -284,6 +285,7 @@ export interface HouseRigPoint {
   source: 'symbol' | 'label'
   layer?: string
   selected?: boolean
+  referenceForPointId?: string
   heightM?: number // confirmed stage height, independent of the underlay Z
   maxKg?: number // confirmed maximum allowable load at the house point
 }
@@ -322,6 +324,9 @@ export interface Project {
   layers: { name: string; visible: boolean; color: string }[]
   titleBlock: TitleBlock
   underlays: Underlay[]
+  showDay?: import('../engine/showDay').ShowDay
+  problemSnapshots?: import('../export/problemSnapshots').ProblemSnapshot[]
+  layoutLinks?: import('../engine/linkedLayout').LayoutLink[]
   specHistory?: import('../engine/specReview').SpecDecision[]
   issues?: import('../engine/issueTools').IssueRecord[]
   revisions?: import('../engine/revisions').ShowRevision[]

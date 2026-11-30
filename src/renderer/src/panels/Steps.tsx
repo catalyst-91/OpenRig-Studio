@@ -351,6 +351,7 @@ function RiggingStep() {
         <div className="btns">
           <button className="btn small" onClick={() => set({ showUnderlay: true })}>Import venue drawing</button>
           <button className="btn small" disabled={!points.length} onClick={() => set({ showHousePoints: true })}>Review house points</button>
+          <button className="btn small" disabled={!points.length} onClick={() => set({ showTools: 'roof-options' })}>Compare roof pairs…</button>
         </div>
       </div>
       <div className="section">

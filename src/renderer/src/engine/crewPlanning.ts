@@ -10,13 +10,14 @@ import { applyVenue, type VenueTemplate } from './venueTemplates'
 import { syncChordMounts } from './trussChords'
 
 export interface SetoutReading { pos: Vec3 }
-export interface CrewCheck { source: string; result: 'pass' | 'issue'; owner: string; note: string }
+export interface CrewCheck { source: string; result: 'pass' | 'issue'; owner: string; note: string; assignedTo?: string; at?: string }
+export interface LoadRoutePoint { id: string; pos: Vec3; checkpointId?: string }
 export interface FitPoint { id: string; name: string; width: number; height: number; depth?: number; pitch: number; yaw: number; turn: boolean }
-export interface WorkState { id: string; name: string; instructions: string; overrides: Record<string, SceneObj>; omitted: string[] }
+export interface WorkState { id: string; name: string; instructions: string; phase?: 'build' | 'strike'; showRoute?: boolean; view?: 'rigging' | 'front' | 'side'; overrides: Record<string, SceneObj>; omitted: string[] }
 export interface CrewPlanning {
   setout?: { origin: Vec3; baseline: Vec3; tolerance: number; readings: Record<string, SetoutReading> }
   commissioning?: Record<string, CrewCheck>
-  clearance?: { size: Vec3; allowance: number; points: FitPoint[] }
+  clearance?: { size: Vec3; allowance: number; points: FitPoint[]; route?: LoadRoutePoint[] }
   workStates?: WorkState[]
   changeovers?: Record<string, Record<string, string[]>>
 }

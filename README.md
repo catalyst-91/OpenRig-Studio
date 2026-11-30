@@ -241,3 +241,29 @@ Before opening a pull request, run `npm run typecheck` and `npm test`.
 [MIT](LICENSE). Free to use, change and share. There are no accounts and no licence codes.
 
 Equipment names and trademarks belong to their owners. The data is gathered from public specifications for planning use only.
+
+## Layout and field coordination
+
+- **Show paperwork → Linked layout** keeps screens centred, holds side offsets and can resize a straight truss with a stage. Link mounted fixtures with **Space fixtures along their chord**, then use **Preview changes** to check the new positions before applying.
+- **Rig Points & Hoists → Compare roof pairs** models direct motor pairs using reviewed house points. Enter the truss centreline trim and compare reactions, roof demand, chain out and utilisation. Confirm the selected points and rigging with the venue.
+- **LED Setup → Ports → Mixed cabinets & receiver map → Export cabinet map & numbered pattern** saves a CSV and JSON map plus a test pattern at the output raster size. Black areas represent gaps or unused pixels. Match the map in the processor software.
+- **Show paperwork → Crew planning → Load-in route** lets you click out waypoints over a scaled venue underlay, link them to the fit-through checks and export a route sheet.
+- **Show paperwork → Production details → Crew markups** exports an offline HTML markup pack. Crew select an object, attach a note or photo and return the JSON report. Review the report before adding its selected entries to the show’s review queue.
+
+### Change review and show-day checks
+
+- **Issued packs → Compare with last issue** opens an interactive overlay and shows which outputs to review before reissuing. The baseline is saved with new issues.
+- **Venue survey → Drawing discrepancies** compares point labels, locations, heights and ratings on two aligned plans. Confirm revised point data individually and recheck existing motor positions.
+- **Crew planning → Commissioning** steps through fixtures, LED circuits, speaker checks and projection. Record results and assign follow-up. **Build & strike** saves temporary scene views and their crew instructions, with a PDF page per stage.
+- **Substitute equipment** previews fixtures, speakers, LED walls and projector/lens combinations. Enter projector body dimensions, installed mass and maximum draw to compare the placed units.
+- **Problem snapshots** saves a cropped plan or the current 3D viewport around selected objects. Export its sheet or include it in offline crew and client reviews.
+
+### Show-day desk and console updates
+
+- **Issue board** tracks production findings, crew notes and snapshots with an owner and status. Unresolved blockers also appear in preflight.
+- **Sign-off** records each department lead against a new issued pack. Design changes reopen the relevant departments, and tracked blockers prevent sign-off.
+- **Operator sheets** export a station's signal connections, power feeds, patch, startup instructions and fallback actions.
+- **Dependencies** traces a drawn source through signal links, power circuits and LED processors or extenders. Shared upstream points are highlighted when both paths depend on them.
+- **Show modes** captures scenery positions and display content for rehearsal, doors, show and reset. Preview each mode before applying it. Mounted displays retain their physical positions.
+- **Data sources** shows installed values, overrides and critical missing data. Record the manufacturer document and revision. Changes to the recorded values reopen review.
+- **Import MVR → Preview updates to existing fixtures** opens the field-by-field comparison. The console update preview also accepts patch CSV or TSV. A position update that is off an existing mounted chord stays pending until the mount is resolved in the drawing.

@@ -1,3 +1,4 @@
+import { applyDrawingPoint, confirmedDrawingMatch, drawingPointChanges } from '../engine/venueDiscrepancies'
 import { useMemo, useState } from 'react'
 import { analyse } from '../engine/analysis'
 import { housePoints } from '../engine/houseRigging'
@@ -46,7 +47,7 @@ export function VenueSurvey() {
     } catch (e) { setMessage((e as Error).message) } finally { setBusy(false) }
   }
   return <section className="section"><h4>Venue survey</h4>
-    <div className="btns">{['Survey pins', 'Compare visits', 'Show-day changes'].map((name) => <button className={'btn' + (tab === name ? ' primary' : '')} key={name} onClick={() => setTab(name)}>{name}</button>)}</div>
+    <div className="btns">{['Survey pins', 'Compare visits', 'Drawing discrepancies', 'Show-day changes'].map((name) => <button className={'btn' + (tab === name ? ' primary' : '')} key={name} onClick={() => setTab(name)}>{name}</button>)}</div>
     {tab === 'Survey pins' && <>
       <Field label="New site visit"><div className="btns"><input value={visitName} onChange={(e) => setVisitName(e.target.value)} placeholder="Visit name" /><button className="btn" disabled={!visitName.trim()} onClick={addVisit}>Add visit</button></div></Field>
       {visit && <>
@@ -130,6 +131,7 @@ export function VenueSurvey() {
           <td>{row.distance == null ? row.after ? 'Added' : 'Removed' : Math.round(row.distance * 1000) + ' mm'}</td></tr>)}
       </tbody></table>}
     </>}
+    {tab === 'Drawing discrepancies' && <DrawingDiscrepancies />}
     {tab === 'Show-day changes' && <DayChanges records={survey.changes} write={write} exportPages={exportPages} busy={busy} />}
     <p role="status">{message}</p>
   </section>
@@ -169,4 +171,32 @@ function DayChanges({ records, write, exportPages, busy }: {
       }}>Show object</button>}</div>
     </div>)}
   </>
+}
+
+function DrawingDiscrepancies() {
+  const { project, set, commit } = useStore()
+  const drawings = project.underlays
+  const [before, setBefore] = useState(drawings[0]?.id ?? '')
+  const [after, setAfter] = useState(drawings[1]?.id ?? '')
+  const [status, setStatus] = useState('')
+  const original = drawings.find((u) => u.id === before)
+  const revised = drawings.find((u) => u.id === after)
+  const result = original && revised && original !== revised ? drawingPointChanges(original, revised) : undefined
+  return <section className="section"><h4>Revised drawing discrepancies</h4>
+    <p className="hint">Import both drawings and align them to the same venue coordinates. The comparison matches unique point labels. Confirm each change before updating the original point. Existing motor positions stay as drawn and need to be checked against the updated point.</p>
+    <div className="btns"><button className="btn" onClick={() => set({ showTools: 'align', alignUnderlayId: after || undefined })}>Align revised drawing…</button>
+      <button className="btn" onClick={() => set({ showHousePoints: true })}>Review point ratings…</button></div>
+    {([[before, setBefore, 'Original drawing'], [after, setAfter, 'Revised drawing']] as const).map(([id, change, label]) =>
+      <Field key={label} label={label}><select value={id} onChange={(e) => { change(e.target.value); setStatus('') }}><option value="">Choose drawing</option>{drawings.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>)}
+    {result?.rows.map((row) => <article key={row.point.id} className="section">
+      <strong>{row.point.label} · {row.status}</strong>
+      {row.match && <p>Plan shift {Math.round((row.movement ?? 0) * 1000)} mm · Roof height {row.point.heightM ?? '?'} → {row.match.heightM ?? '?'} m · Limit {row.point.maxKg ?? '?'} → {row.match.maxKg ?? '?'} kg</p>}
+      {row.status === 'Changed' && <button className="btn" disabled={!row.match || !confirmedDrawingMatch(row.point.id, row.match)} onClick={() => {
+        try { commit((p) => applyDrawingPoint(p, before, after, row.point.id)); setStatus(row.point.label + ' updated. Recheck its motor assignments.') }
+        catch (e) { setStatus((e as Error).message) }
+      }}>Confirm point update</button>}
+    </article>)}
+    {!!result?.added.length && <p>New on revised drawing · {result.added.map((p) => p.label).join(', ')}</p>}
+    {status && <p role="status">{status}</p>}
+  </section>
 }

@@ -5,7 +5,8 @@ import { housePoints, reviewedHousePoint } from '../engine/houseRigging'
 import { objectWatts } from '../engine/power'
 import { useEffect, useMemo, useState } from 'react'
 import { analyse } from '../engine/analysis'
-import { applySurvey, powerFeedRows, voltageDrop, zoneIntersections, type AudioChannel, type CrewMarkup, type PowerFeed, type VenueZone } from '../engine/fieldWork'
+import { exportCrewView } from '../export/crewView'
+import { applySurvey, prepareCrewMarkups, powerFeedRows, voltageDrop, zoneIntersections, type AudioChannel, type CrewMarkup, type PowerFeed, type VenueZone } from '../engine/fieldWork'
 import { applyVenue, type VenueTemplate } from '../engine/venueTemplates'
 import { checkPatch } from '../engine/patchcheck'
 import { fixtureConflicts } from '../engine/fixtureClearance'
@@ -251,31 +252,60 @@ function Substitute({ notify }: { notify: (text: string) => void }) {
 }
 
 function CrewMarkups({ reveal, notify }: { reveal: (id: string) => void; notify: (text: string) => void }) {
-  const { project, commit } = useStore()
+  const { project, commit, library } = useStore()
+  const [incoming, setIncoming] = useState<ReturnType<typeof prepareCrewMarkups> & { base: Project }>()
+  const [selected, setSelected] = useState<string[]>([])
+  const [showReviewed, setShowReviewed] = useState(false)
   const importNotes = async () => {
     try {
+      setIncoming(undefined)
       const [file] = await window.api.openFiles([{ name: 'OpenRig crew report', extensions: ['json'] }])
       if (!file) return
-      const data = JSON.parse(new TextDecoder().decode(file.data))
-      if (data.show !== project.name || !Array.isArray(data.markups)) throw new Error('Choose a crew report for this show.')
-      const ids = new Set(project.objects.map((o) => o.id))
-      const notes: CrewMarkup[] = data.markups.slice(0, 500).flatMap((m: CrewMarkup) =>
-        m && typeof m.id === 'string' && ids.has(m.objectId) && typeof m.note === 'string'
-          ? [{ id: m.id, objectId: m.objectId, note: m.note.slice(0, 4000),
-            videoSeconds: typeof m.videoSeconds === 'number' && Number.isFinite(m.videoSeconds) && m.videoSeconds >= 0 ? m.videoSeconds : undefined,
-            photo: typeof m.photo === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(m.photo) && m.photo.length <= 1500000 ? m.photo : undefined }] : [])
-      commit((p) => {
-        const f = p.fieldWork ??= {}
-        f.markups = [...new Map([...(f.markups ?? []), ...notes].map((row) => [row.id, row])).values()]
-      })
-      notify('Imported ' + notes.length + ' object-linked markups.')
+      if (useStore.getState().project !== project) throw new Error('The project changed while opening the file. Open the report again.')
+      const report = prepareCrewMarkups(project, JSON.parse(new TextDecoder().decode(file.data)))
+      setIncoming({ ...report, base: project })
+      setSelected(report.rows.map((m) => m.id))
+      notify('')
     } catch (error) { notify(String(error)) }
   }
-  return <><button className="btn" onClick={() => void importNotes()}>Import offline crew report…</button>
-    {project.fieldWork?.markups?.map((m) => <article className="section" key={m.id}>
-      <button className="btn small" onClick={() => reveal(m.objectId)}>{project.objects.find((o) => o.id === m.objectId)?.name ?? 'Missing object'}</button>
-      <p>{m.videoSeconds != null && <strong>{m.videoSeconds.toFixed(1)} s · </strong>}{m.note}</p>{m.photo && <img src={m.photo} alt="Crew markup attachment" style={{ maxWidth: 280 }} />}
-    </article>)}</>
+  const name = (id: string) => project.objects.find((o) => o.id === id)?.name
+  const detail = (m: CrewMarkup) => <>
+    {(m.revision || m.author || m.at) && <small>{[m.revision && 'Revision ' + m.revision, m.author, m.at && new Date(m.at).toLocaleString()].filter(Boolean).join(' · ')}</small>}
+    <p>{m.videoSeconds != null && <strong>{m.videoSeconds.toFixed(1)} s · </strong>}{m.note}</p>
+    {m.photo && <img src={m.photo} alt="Crew markup attachment" style={{ maxWidth: 'min(100%, 280px)' }} />}
+  </>
+  return <>
+    <p className="hint">Send an offline markup pack to the crew. They can pick objects on the plan, add notes and photos, then return a JSON report for review.</p>
+    <div className="btns"><button className="btn" disabled={!project.objects.length} onClick={async () => {
+      try {
+        const path = await window.api.saveFile(project.name + '-field-markup.html', [{ name: 'Offline field markup', extensions: ['html'] }],
+          exportCrewView(project, library.userSpeakers, { markupOnly: true }))
+        if (path) notify('Field markup pack saved.')
+      } catch (error) { notify(String(error)) }
+    }}>Export field markup pack…</button><button className="btn" onClick={() => void importNotes()}>Review returned report…</button></div>
+    {incoming && <section className="section"><h4>Incoming report</h4>
+      <p>{incoming.rows.length} ready · {incoming.missing} missing objects · {incoming.duplicates} already present · {incoming.invalid} invalid or over limit</p>
+      {incoming.rows.map((m) => <article className="section" key={m.id}><label className="chk">
+        <input type="checkbox" checked={selected.includes(m.id)} onChange={(e) => setSelected(e.target.checked ? [...selected, m.id] : selected.filter((id) => id !== m.id))} />
+        {name(m.objectId) ?? 'Missing object'}</label>{detail(m)}</article>)}
+      {incoming.base !== project && <p className="warn">The project changed. Reopen the report to confirm its object links.</p>}
+      <div className="btns"><button className="btn primary" disabled={!selected.length || incoming.base !== project} onClick={() => {
+        const rows = incoming.rows.filter((m) => selected.includes(m.id))
+        commit((p) => { ((p.fieldWork ??= {}).markups ??= []).push(...rows) })
+        setIncoming(undefined); notify('Added ' + rows.length + ' markups to the review queue.')
+      }}>Add selected to review queue</button><button className="btn" onClick={() => setIncoming(undefined)}>Close report</button></div>
+    </section>}
+    <h4>Review queue</h4>
+    <label className="chk"><input type="checkbox" checked={showReviewed} onChange={(e) => setShowReviewed(e.target.checked)} />Show reviewed markups</label>
+    {project.fieldWork?.markups?.filter((m) => showReviewed || !m.reviewed).map((m) => <article className="section" key={m.id}>
+      <div className="btns"><button className="btn small" disabled={!name(m.objectId)} onClick={() => reveal(m.objectId)}>{name(m.objectId) ?? 'Missing object'}</button>
+        <button className="btn small" onClick={() => commit((p) => {
+          const row = p.fieldWork?.markups?.find((item) => item.id === m.id)
+          if (row) row.reviewed = !row.reviewed
+        })}>{m.reviewed ? 'Reopen markup' : 'Mark reviewed'}</button></div>
+      {detail(m)}
+    </article>)}
+  </>
 }
 
 function TourComparison() {

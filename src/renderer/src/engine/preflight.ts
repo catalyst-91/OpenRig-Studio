@@ -14,6 +14,7 @@ export interface Finding {
   step: StepId
   text: string
   id?: string
+  reviewShowDay?: boolean
   reviewHouse?: boolean
   reviewVenue?: boolean
   reviewLoadIn?: boolean
@@ -37,6 +38,11 @@ export function preflight(p: Project, user: SpeakerType[], missing: ReadonlySet<
       text: load.name + ': ' + load.amps.toFixed(1) + ' A is unassigned in the power plan.' })),
     ...power.unknown.map((load): Finding => ({ level: 'warn', step: 'patch', patchView: 'power', id: load.id, text: load.name + ': mains draw is unknown.' }))
   ]
+  for (const issue of p.showDay?.issues ?? []) {
+    if (issue.status === 'resolved') continue
+    findings.push({ level: issue.severity === 'blocker' ? 'error' : 'warn', id: issue.objectId, step: 'plot',
+      text: 'Show-day issue · ' + issue.title + (issue.owner ? ' · ' + issue.owner : ''), reviewShowDay: true })
+  }
   for (const { point } of housePoints(p)) {
     if (point.selected && !reviewedHousePoint(point)) findings.push({ level: 'error', step: 'rigging', reviewHouse: true, text: point.label + ': confirm roof height and permitted load.' })
   }

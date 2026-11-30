@@ -1,3 +1,5 @@
+import { validateDraft } from './drafting'
+import { chordPosition, mountStation } from './trussChords'
 import { Matrix4 } from 'three'
 import JSZip from 'jszip'
 import { XMLParser } from 'fast-xml-parser'
@@ -181,12 +183,19 @@ export function compareFocus(project: Project, focuses: IncomingFocus[]) {
 export function comparePatch(project: Project, rows: PatchRow[]) {
   const fixtures = project.objects.filter((o): o is FixtureObj => o.kind === 'fixture')
   const localUuids = new Map(fixtures.map((f) => [normalizeUuid(toUuid(f.id)), f]))
+  const aliases = new Map<string, FixtureObj[]>()
+  for (const fixture of fixtures) {
+    const alias = normalizeUuid(fixture.consoleUuid)
+    if (alias.length === 32) aliases.set(alias, [...(aliases.get(alias) ?? []), fixture])
+  }
   const byId = new Map<number, FixtureObj[]>()
   for (const f of fixtures) byId.set(f.fid, [...(byId.get(f.fid) ?? []), f])
   const focusByUuid = new Map(project.objects.filter((o) => o.kind === 'focus').map((o) => [normalizeUuid(focusUuid(o)), o]))
   const matched = rows.map((r) => {
     const fromId = byId.get(r.previousId ?? r.fid) ?? []
-    return { r, target: (r.uuid && localUuids.get(r.uuid)) || (fromId.length === 1 ? fromId[0] : undefined) }
+    const alias = r.uuid ? aliases.get(r.uuid) : undefined
+    const generated = r.uuid ? localUuids.get(r.uuid) : undefined
+    return { r, target: generated ?? (alias?.length === 1 ? alias[0] : fromId.length === 1 ? fromId[0] : undefined) }
   })
   const targetCounts = new Map<string, number>()
   for (const { target } of matched) if (target) targetCounts.set(target.id, (targetCounts.get(target.id) ?? 0) + 1)
@@ -228,4 +237,40 @@ export function comparePatch(project: Project, rows: PatchRow[]) {
     })
     return { row: r, target, changes, issue: '' }
   })
+}
+
+
+export function applyConsoleChanges(p: Project, updates: { id: string; change: Partial<FixtureObj> }[]) {
+  const draft = structuredClone(p)
+  for (const { id, change } of updates) {
+    const item = draft.objects.find((o) => o.id === id)
+    if (item?.kind !== 'fixture' || item.locked) throw new Error('The fixture is missing or locked.')
+    const { pos, fid, mode, position, address, universe, typeId, focusId } = change
+    if (pos && item.trussMount) {
+      const truss = draft.objects.find((o) => o.kind === 'truss' && o.id === item.trussMount?.trussId)
+      if (truss?.kind !== 'truss') throw new Error(item.name + ': the existing truss mount is missing.')
+      const mount = { ...item.trussMount, station: mountStation(truss, pos) }
+      const point = chordPosition(truss, mount, item)
+      if (!point || Math.hypot(point.x - pos.x, point.y - pos.y, point.z - pos.z) > .003)
+        throw new Error(item.name + ': incoming XYZ is off the mounted chord. Keep the existing XYZ or move the mount in the drawing first.')
+      item.trussMount = mount
+    }
+    if (pos) item.pos = pos
+    if (fid !== undefined) item.fid = fid
+    if (mode !== undefined) item.mode = mode
+    if (position !== undefined) item.position = position
+    if (address !== undefined) item.address = address
+    if (universe !== undefined) item.universe = universe
+    if (typeId !== undefined) item.typeId = typeId
+    if ('focusId' in change) item.focusId = focusId
+  }
+  const oldDuplicates = new Set(p.objects.filter((o): o is FixtureObj => o.kind === 'fixture').map((fixture) => fixture.fid).filter((fid, i, ids) => ids.indexOf(fid) !== i))
+  const used = new Set<number>()
+  for (const item of draft.objects) if (item.kind === 'fixture') {
+    if (used.has(item.fid) && !oldDuplicates.has(item.fid)) throw new Error('Fixture ID ' + item.fid + ' is already used.')
+    used.add(item.fid)
+    if (updates.some((update) => update.id === item.id && ('typeId' in update.change || 'mode' in update.change)) && !draft.fixtureTypes[item.typeId]?.modes.some((m) => m.name === item.mode))
+      throw new Error(item.name + ': select a compatible fixture mode.')
+  }
+  return validateDraft(p, draft)
 }

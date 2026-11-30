@@ -22,5 +22,5 @@ export function housePoints(project: Pick<Project, 'underlays'>) {
 }
 
 export function reviewedHousePoint(point: HouseRigPoint): boolean {
-  return point.selected === true && (point.heightM ?? 0) > 0 && (point.maxKg ?? 0) > 0
+  return !point.referenceForPointId && point.selected === true && (point.heightM ?? 0) > 0 && (point.maxKg ?? 0) > 0
 }

@@ -1,19 +1,20 @@
 import { analyse } from '../engine/analysis'
 import { plotSvg } from './plot'
+import { problemSnapshotsHtml } from './problemSnapshots'
 import type { Project, SpeakerType } from '../lib/types'
 import { caseLabels } from './productionReports'
 import { shortKey } from './labelQr'
 
-export function exportCrewView(project: Project, user: SpeakerType[]) {
+export function exportCrewView(project: Project, user: SpeakerType[], options: { sourceShow?: string; markupOnly?: boolean } = {}) {
   const ids = project.objects.map((o) => o.id)
-  const grouped = caseLabels(project, user, ids, true)
-  const individual = caseLabels({ ...project, production: { ...project.production, cases: {} } }, user, ids, false)
+  const grouped = options.markupOnly ? [] : caseLabels(project, user, ids, true)
+  const individual = options.markupOnly ? [] : caseLabels({ ...project, production: { ...project.production, cases: {} } }, user, ids, false)
   const labels = [...new Map([...grouped, ...individual].map((label) => [label.code, label])).values()]
-  const tasks = project.loadIn ?? []
-  const key = shortKey(project.name + '|' + (project.activeVariant ?? '') + '|' +
+  const tasks = options.markupOnly ? [] : project.loadIn ?? []
+  const key = shortKey(project.name + '|' + (options.markupOnly ? 'markup|' + (project.titleBlock.values.revision ?? '') + '|' : '') + (project.activeVariant ?? '') + '|' +
     [...project.objects.map((o) => o.id), ...tasks.map((t) => t.id)].join('|'))
   const payload = JSON.stringify({
-    key, show: project.name, venue: project.venue, objects: project.objects.map(({ id, name }) => ({ id, name })), access: project.venueReference?.access, labels, tasks
+    key, show: project.name, sourceShow: options.sourceShow ?? project.name, revision: project.titleBlock.values.revision, variant: project.activeVariant, venue: project.venue, objects: project.objects.map(({ id, name }) => ({ id, name })), access: project.venueReference?.access, labels, tasks
   }).replaceAll('<', '\\u003c')
   const drawing = plotSvg(project, analyse(project, user), {
     kind: 'rigging', width: 740, height: 520, marks: project.objects.map(({ id, name, pos }) => ({ id, name, pos }))
@@ -27,16 +28,17 @@ label{display:block;margin:8px 0}input[type=search],select{width:100%;font:inher
 button{font:inherit;padding:10px;cursor:pointer;border:1px solid #345270;border-radius:5px;background:#e6f2ff;color:#10253b}
 small{color:#42566a}#crewDrawing svg{width:100%;height:auto}#crewDrawing [data-mark-id]{cursor:pointer}#access{white-space:pre-wrap}.blocked{color:#795217}input[type=checkbox]{width:20px;height:20px;vertical-align:middle}
 </style></head><body><main><h1 id="show"></h1><p id="venue"></p><p id="access"></p>
-<p>Offline show copy. Scan a printed QR with your phone to read its details, then paste its text or type its short code below. Check-offs are stored on this device when the browser permits local storage.</p>
+<div ${options.markupOnly ? 'hidden' : ''}><p>Offline show copy. Scan a printed QR with your phone to read its details, then paste its text or type its short code below. Check-offs are stored on this device when the browser permits local storage.</p>
 <label>Fixture, case, cable or QR code<input type="search" id="lookup" autocomplete="off" placeholder="Fixture ID, case name or QR text"></label>
 <div id="result" aria-live="polite"></div><section><h2>Load-in sequence</h2><label>Department<select id="department"><option>All</option></select></label>
-<div id="tasks"></div></section><section><h2>Mark up the show</h2>
+<div id="tasks"></div></section></div><section><h2>Mark up the show</h2>
 <details><summary>Choose an object on the drawing</summary><div id="crewDrawing">${drawing}</div></details>
 <label>Object<select id="markupObject"><option value="">Select an object</option></select></label>
+<label>Your name<input id="markupAuthor" maxlength="120"></label>
 <label>Note<textarea id="markupNote" rows="3" maxlength="4000"></textarea></label>
 <label>Photo<input id="markupPhoto" type="file" accept="image/png,image/jpeg,image/webp"></label>
 <button id="addMarkup">Add markup</button><p id="markupStatus" role="status"></p><div id="markups"></div>
-<button id="download">Save crew report</button></section></main>
+<button id="download">Save markup report</button></section>${problemSnapshotsHtml(project)}</main>
 <script id="data" type="application/json">${payload}</script><script>
 'use strict';
 const data = JSON.parse(document.getElementById('data').textContent);
@@ -84,7 +86,7 @@ byId('addMarkup').addEventListener('click', async () => {
   const photo = file && await new Promise((resolve) => {
     const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => resolve(null); reader.readAsDataURL(file);
   });
-  local.markups.push({ id: globalThis.crypto?.randomUUID?.() ?? Date.now() + '-' + Math.random(), objectId, note, photo });
+  local.markups.push({ id: globalThis.crypto?.randomUUID?.() ?? Date.now() + '-' + Math.random(), objectId, note, photo, author: byId('markupAuthor').value.trim(), at: new Date().toISOString() });
   byId('markupNote').value = ''; byId('markupPhoto').value = '';
   message.textContent = 'Markup added. Save the crew report to share it.';
   save(); render();
@@ -133,10 +135,17 @@ function render() {
   }
   if (!data.tasks.length) taskList.append(node('p', 'No load-in checks were included.'));
 }
+for (const button of document.querySelectorAll('[data-snapshot-object]')) button.addEventListener('click', () => {
+  const select = byId('markupObject');
+  const id = button.dataset.snapshotObject;
+  if (![...select.options].some((option) => option.value === id)) return;
+  select.value = id;
+  byId('markupNote').focus();
+});
 byId('lookup').addEventListener('input', render);
 byId('department').addEventListener('change', render);
 byId('download').addEventListener('click', () => {
-  const report = { show: data.show, markups: local.markups, exported: new Date().toISOString(),
+  const report = { show: data.show, sourceShow: data.sourceShow, revision: data.revision, variant: data.variant, markups: local.markups, exported: new Date().toISOString(),
     checks: data.tasks.filter((t) => depsReady(t.id)).map((t) => t.title),
     labels: data.labels.filter((l) => local.labels[l.code]).map((l) => ({ code: l.code, label: l.title })) };
   const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));

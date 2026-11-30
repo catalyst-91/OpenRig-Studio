@@ -1,3 +1,4 @@
+import { buildProcessorMap, processorMapZip } from '../export/ledProcessorMap'
 import { useState } from 'react'
 import { ledCanvas } from '../engine/ledCanvas'
 import { ledBuild } from '../engine/led'
@@ -8,6 +9,7 @@ import { Field, MM, Num, Txt } from './ui'
 
 export function LedCabinetMap({ wall }: { wall: BoxObj }) {
   const { project, addObjects, updateObj, set } = useStore()
+  const [busy, setBusy] = useState(false)
   const [panelId, setPanel] = useState(wall.led!.panelId)
   const [offsetX, setX] = useState(wall.size.x / 2 + .25)
   const [offsetZ, setZ] = useState(0)
@@ -62,6 +64,14 @@ export function LedCabinetMap({ wall }: { wall: BoxObj }) {
       <Num value={wall.led!.receiverOrigin![axis]} min={0} max={32768} unit="px" onChange={(value) =>
         updateObj(wall.id, { led: { ...wall.led!, receiverOrigin: { ...wall.led!.receiverOrigin!, [axis]: Math.round(value) } } })} />
     </Field>)}
-    <button className="btn" disabled={!group} onClick={() => void save()}>Export receiver map…</button>
+    <div className="btns"><button className="btn" disabled={!group} onClick={() => void save()}>Export section receiver map…</button>
+      <button className="btn primary" disabled={busy} onClick={async () => {
+        setBusy(true)
+        try {
+          const map = buildProcessorMap(project, wall)
+          const file = await window.api.saveFile(leader.name + '-processor-map.zip', [{ name: 'Processor mapping pack', extensions: ['zip'] }], await processorMapZip(map))
+          if (file) set({ status: 'Saved processor map and numbered pattern: ' + file })
+        } catch (error) { set({ status: String(error) }) } finally { setBusy(false) }
+      }}>{busy ? 'Building map…' : 'Export cabinet map & numbered pattern…'}</button></div>
   </details>
 }

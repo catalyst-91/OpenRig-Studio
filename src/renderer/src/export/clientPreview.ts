@@ -1,3 +1,4 @@
+import { problemSnapshotsHtml } from './problemSnapshots'
 import type { Project } from '../lib/types'
 import { previewSolid } from '../engine/showPreview'
 
@@ -31,7 +32,7 @@ select,button,textarea{font:inherit;background:#283747;color:#f1f5f9;padding:8px
 <label>Walkthrough <input id="videoFile" type="file" accept="video/*"></label>
 <video id="walkthrough" controls hidden style="width:100%;max-height:55vh"></video></details>
 <textarea id="note"  rows="2" placeholder="Review comment"></textarea>
-<button id="add">Add comment</button> <button id="save">Save comments</button><div id="comments"></div></main>
+<button id="add">Add comment</button> <button id="save">Save comments</button><div id="comments"></div>${problemSnapshotsHtml(project)}</main>
 <script id="data" type="application/json">${payload}</script><script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -44,6 +45,11 @@ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
 const vec=o=>[o.x,o.y,o.z];
 function option(select,value,label){const o=document.createElement('option');o.value=value;o.textContent=label;$(select).append(o);}
 $('show').textContent=data.show||'Show';
+for(const button of document.querySelectorAll('[data-snapshot-object]')) button.addEventListener('click',()=>{
+ const id=button.dataset.snapshotObject;
+ if(!data.scenes[0].objects.some(o=>o.id===id))return;
+ $('scene').value='0';setScene();$('object').value=id;$('note').focus();
+});
 for(const [i,scene] of data.scenes.entries()) option('scene',String(i),scene.name);
 function setScene(){
  current=data.scenes[Number($('scene').value)];

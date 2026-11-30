@@ -4,9 +4,10 @@ import { motorUpgrade } from './engine/rigSuggestions'
 import { rigStack } from './library/hardware'
 import { checkAdvice } from './engine/checkAdvice'
 import { VenueTemplates } from './panels/VenueTemplates'
-import { ConsoleCompare } from './panels/ConsoleCompare'
+import { ConsoleCompare, type ConsoleUpdateFile } from './panels/ConsoleCompare'
 import { PaneResize, usePaneWidths } from './panels/PaneResize'
 import { ShowTools } from './panels/ShowTools'
+import { Modal } from './panels/ui'
 import type React from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useStore, WORKFLOW, newProject } from './lib/store'
@@ -60,6 +61,8 @@ export function App() {
     return upgrade ? [[o.id, upgrade] as const] : []
   })), [project, analysis])
   const patch = useMemo(() => checkPatch(project), [project])
+  const [mvrChoice, setMvrChoice] = useState<ConsoleUpdateFile>()
+  const [consoleUpdate, setConsoleUpdate] = useState<ConsoleUpdateFile>()
   const [checkFilter, setCheckFilter] = useState<'both' | 'error' | 'warn'>('both')
   const [showChecks, setShowChecks] = useState(false)
   const listedChecks = useMemo(() => [...analysis.warnings, ...patch.issues].filter((item) =>
@@ -143,12 +146,10 @@ export function App() {
       useStore.setState({ status: `Could not open: ${e}` })
     }
   }, [])
-  const importMvrFile = useCallback(async () => {
-    const f = await window.api.openFiles([{ name: 'My Virtual Rig', extensions: ['mvr'] }])
-    if (!f[0]) return
+  const addMvrContents = useCallback(async (file: ConsoleUpdateFile) => {
     try {
       const original = useStore.getState().project
-      const r = await importMVR(f[0].data, original)
+      const r = await importMVR(file.data, original)
       if (r.objects.length) await saveRestorePoint(original, 'Before MVR import')
       if (useStore.getState().project !== original) throw new Error('The drawing changed during import. Import the file again.')
       const revisions = new Map(r.types.map((t) => [t.id, useStore.getState().addFixtureType(t)]))
@@ -158,6 +159,14 @@ export function App() {
       useStore.setState({ status: `MVR import failed: ${e}` })
     }
   }, [])
+  const importMvrFile = useCallback(async () => {
+    try {
+      const [file] = await window.api.openFiles([{ name: 'My Virtual Rig', extensions: ['mvr'] }])
+      if (!file) return
+      if (useStore.getState().project.objects.length) setMvrChoice(file)
+      else await addMvrContents(file)
+    } catch (error) { useStore.getState().setStatus(String(error)) }
+  }, [addMvrContents])
 
   const newProj = useCallback(() => {
     if (!useStore.getState().dirty || confirm('Discard unsaved changes?')) useStore.getState().loadProject(newProject())
@@ -438,7 +447,14 @@ export function App() {
       {s.showRigCalc && <RigCalcModal />}
       {s.showSettings && <SettingsModal />}
       {s.showVenueTemplates && <VenueTemplates />}
-      {s.showConsoleCompare && <ConsoleCompare />}
+      {mvrChoice && <Modal title="Open MVR in this project" onClose={() => setMvrChoice(undefined)}>
+        <p>{mvrChoice.name}</p>
+        <div className="btns"><button className="btn primary" onClick={() => {
+          setConsoleUpdate(mvrChoice); setMvrChoice(undefined); s.set({ showConsoleCompare: true })
+        }}>Preview updates to existing fixtures</button>
+        <button className="btn" onClick={() => { const file = mvrChoice; setMvrChoice(undefined); void addMvrContents(file) }}>Add file contents as new objects</button></div>
+      </Modal>}
+      {s.showConsoleCompare && <ConsoleCompare incoming={consoleUpdate} onClose={() => setConsoleUpdate(undefined)} />}
       {s.showTools && <ShowTools />}
       {s.showExport && <PdfExportModal analysis={analysis} />}
       {s.showUnderlay && <UnderlayImportModal />}
