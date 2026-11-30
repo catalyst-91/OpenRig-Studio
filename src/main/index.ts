@@ -1,12 +1,13 @@
 import { recogniseDrawingText } from './venueOcr'
 import { convertRodeoDrawing } from './rodeo'
-import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, safeStorage, session, shell, systemPreferences } from 'electron'
+import { app, autoUpdater as nativeUpdater, BrowserWindow, desktopCapturer, dialog, ipcMain, safeStorage, session, shell, systemPreferences } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { DmxEngine } from './dmx'
 import { join, basename, extname, dirname } from 'node:path'
 import { promises as fs, constants, existsSync } from 'node:fs'
 import os from 'node:os'
 import { createHash } from 'node:crypto'
+import { spawnSync } from 'node:child_process'
 
 const GDTF_API = 'https://gdtf-share.com/apis/public'
 let win: BrowserWindow | null = null
@@ -394,28 +395,71 @@ ipcMain.handle('media:askCamera', async () => {
 function hasUpdateConfig(): boolean {
   return app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml'))
 }
+let manualMacUpdate = false
+let readyUpdate: string | undefined
+let stagingMacUpdate: string | undefined
+function sendUpdate(status: { state: string; version?: string; percent?: number; message?: string }) {
+  if (win && !win.isDestroyed()) win.webContents.send('update:status', status)
+}
 function setupUpdater() {
   if (!hasUpdateConfig()) return
-  autoUpdater.autoDownload = true
-  autoUpdater.on('update-available', (i) => win?.webContents.send('update:status', { state: 'available', version: i.version }))
-  autoUpdater.on('download-progress', (p) => win?.webContents.send('update:status', { state: 'downloading', percent: p.percent }))
-  autoUpdater.on('update-downloaded', (i) => win?.webContents.send('update:status', { state: 'ready', version: i.version }))
-  autoUpdater.on('error', (e) => win?.webContents.send('update:status', { state: 'error', message: String(e?.message ?? e) }))
+  if (process.platform === 'darwin') {
+    const signature = spawnSync('/usr/bin/codesign', ['-dv', '--verbose=4', app.getPath('exe')], {
+      encoding: 'utf8', timeout: 5000
+    })
+    manualMacUpdate = signature.status !== 0 || !/^TeamIdentifier=[A-Z0-9]{10}$/m.test(signature.stderr ?? '') ||
+      !/^Authority=Developer ID Application:/m.test(signature.stderr ?? '') || app.getPath('exe').startsWith('/Volumes/')
+    if (!manualMacUpdate) nativeUpdater.on('update-downloaded', () => {
+      if (!stagingMacUpdate) return
+      readyUpdate = stagingMacUpdate
+      stagingMacUpdate = undefined
+      sendUpdate({ state: 'ready', version: readyUpdate })
+    })
+  }
+  autoUpdater.autoDownload = !manualMacUpdate
+  autoUpdater.autoInstallOnAppQuit = !manualMacUpdate
+  autoUpdater.on('update-available', (i) => {
+    if (i.version === readyUpdate) return
+    sendUpdate({ state: manualMacUpdate ? 'manual' : 'available', version: i.version })
+  })
+  autoUpdater.on('download-progress', (p) => sendUpdate({ state: 'downloading', percent: p.percent }))
+  autoUpdater.on('update-downloaded', (i) => {
+    if (manualMacUpdate) return
+    if (process.platform === 'darwin') {
+      stagingMacUpdate = i.version
+      sendUpdate({ state: 'verifying', version: i.version })
+    } else {
+      readyUpdate = i.version
+      sendUpdate({ state: 'ready', version: readyUpdate })
+    }
+  })
+  autoUpdater.on('error', (e) => {
+    readyUpdate = undefined
+    stagingMacUpdate = undefined
+    sendUpdate({ state: 'error', message: String(e?.message ?? e) })
+  })
   autoUpdater.checkForUpdates().catch(() => undefined)
   setInterval(() => autoUpdater.checkForUpdates().catch(() => undefined), 4 * 60 * 60 * 1000)
 }
 ipcMain.handle('update:check', async () => {
   if (!app.isPackaged) return { state: 'dev' }
   if (!hasUpdateConfig()) return { state: 'unconfigured' }
+  if (readyUpdate) {
+    sendUpdate({ state: 'ready', version: readyUpdate })
+    return { state: 'ready', version: readyUpdate }
+  }
   try {
     const result = await autoUpdater.checkForUpdates()
     if (!result) return { state: 'unsupported' }
-    return { state: result.isUpdateAvailable ? 'available' : 'current', version: result.updateInfo.version }
+    if (!result.isUpdateAvailable) return { state: 'current', version: result.updateInfo.version }
+    return { state: manualMacUpdate ? 'manual' : 'available', version: result.updateInfo.version }
   } catch (e) {
     return { state: 'error', message: e instanceof Error ? e.message : String(e) }
   }
 })
-ipcMain.handle('update:install', () => autoUpdater.quitAndInstall())
+ipcMain.handle('update:install', () => {
+  if (readyUpdate) autoUpdater.quitAndInstall()
+})
 ipcMain.handle('app:version', () => app.getVersion())
 
 app.whenReady().then(() => {

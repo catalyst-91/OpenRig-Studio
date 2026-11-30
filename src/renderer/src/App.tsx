@@ -74,7 +74,7 @@ export function App() {
     }
     return marks
   }, [listedChecks, showChecks])
-  const [update, setUpdate] = useState<{ state: string; version?: string; percent?: number } | null>(null)
+  const [update, setUpdate] = useState<{ state: string; version?: string; percent?: number; message?: string } | null>(null)
   const [recovery, setRecovery] = useState<{ file: string; name: string; time: number } | null>(null)
 
   // ---------- autosave ----------
@@ -407,10 +407,13 @@ export function App() {
 
       <div className="status">
         <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.status}</span>
-        {update && update.state !== 'error' && (
+        {update && (
           <span>
             {update.state === 'available' && `Update ${update.version} found – downloading…`}
             {update.state === 'downloading' && `Downloading update ${Math.round(update.percent ?? 0)}%`}
+            {update.state === 'manual' && <>Update {update.version} available · <a className="btn small primary" href="https://github.com/catalyst-91/OpenRig-Studio/releases/latest" target="_blank" rel="noreferrer">Download Mac installer</a></>}
+            {update.state === 'verifying' && `macOS is verifying update ${update.version}…`}
+            {update.state === 'error' && <span title={update.message}>Update could not be installed · <a href="https://github.com/catalyst-91/OpenRig-Studio/releases/latest" target="_blank" rel="noreferrer">GitHub Releases</a></span>}
             {update.state === 'ready' && <>Update {update.version} ready · <button className="btn small primary" onClick={() => window.api.updateInstall()}>Restart to update</button></>}
           </span>
         )}

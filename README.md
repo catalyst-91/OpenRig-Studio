@@ -181,7 +181,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-Installed copies check for new releases on launch and every 4 hours, download in the background and offer **Restart to update**.
+Installed copies check for new releases on launch and every 4 hours. Builds that support in-app installation download in the background and offer **Restart to update** once the update is ready. Ad-hoc-signed Mac builds show **Download Mac installer**. Quit OpenRig, open the downloaded DMG and replace the existing app in Applications.
 
 Configure all five Mac secrets together to publish a Developer ID-signed, notarized installer. The release checks the bundle signature in either mode and validates the notarization ticket when configured.
 
