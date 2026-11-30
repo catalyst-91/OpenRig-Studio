@@ -43,7 +43,7 @@ export function PowerSide() {
           <Field label="Name"><Txt value={s.distroName} onChange={(distroName) => setP({ distroName })} /></Field>
           <Field label="Profile"><select value={s.distroProfileId ?? ''} onChange={(e) => {
             const profile = DISTRO_PROFILES.find((item) => item.id === e.target.value)
-            setP(profile ? { distroProfileId: profile.id, distroA: profile.amps, distroWays: profile.ways, distroName: profile.label,
+            setP(profile ? { distroProfileId: profile.id, distroA: profile.amps, distroWays: profile.ways, distroOutletPhases: undefined, distroName: profile.label,
               overflowDistro: s.overflowDistro && DISTRO_PROFILES.some((item) => item.id === s.overflowDistro?.profileId && item.amps > profile.amps) ? s.overflowDistro : undefined }
               : { distroProfileId: undefined })
           }}>
@@ -59,7 +59,9 @@ export function PowerSide() {
             {DISTRO_PROFILES.filter((profile) => profile.amps > s.distroA).map((profile) => <option key={profile.id} value={profile.id}>{profile.label}</option>)}
           </select></Field>
           {s.overflowDistro && <Field label="Main distros before upgrade"><Num value={s.overflowDistro.after} min={1} max={50} onChange={(after) => setP({ overflowDistro: { ...s.overflowDistro!, after: Math.max(1, Math.round(after)) } })} /></Field>}
-          <Field label="Total outlets"><Num value={s.distroWays} min={1} max={72} onChange={(distroWays) => setP({ distroWays })} /></Field>
+          {s.distroOutletPhases && <div className="row"><span className="hint">Using the reviewed physical outlet phase map.</span>
+            <button className="btn small" onClick={() => setP({ distroOutletPhases: undefined })}>Restore default numbering</button></div>}
+          <Field label="Total outlets"><Num value={s.distroWays} min={1} max={72} onChange={(distroWays) => setP({ distroWays, distroOutletPhases: undefined })} /></Field>
           <p className="hint">Profiles start with editable planning capacities. Verify the actual outlet mix and available incoming supply. Outgoing circuit limits still apply.</p>
         </div>
       )}

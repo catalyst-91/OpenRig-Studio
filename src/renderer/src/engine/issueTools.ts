@@ -49,6 +49,12 @@ export function alignedUnderlay(u: Underlay, alignment: ReturnType<typeof fitAli
   const scaleLayers = (layers?: Record<string, number[]>) => layers && Object.fromEntries(Object.entries(layers).map(([name, values]) => [name, values.map((n) => n * scale)]))
   return { ...u, rotation, offset, widthM: u.widthM && u.widthM * scale, heightM: u.heightM && u.heightM * scale,
     segments: scaleLayers(u.segments), segments3D: scaleLayers(u.segments3D),
+    venueDrawing: u.venueDrawing && { ...u.venueDrawing,
+      marks: u.venueDrawing.marks.map((mark) => ({ ...mark, x: mark.x * scale, y: mark.y * scale,
+        width: mark.width == null ? undefined : mark.width * scale, height: mark.height == null ? undefined : mark.height * scale })),
+      bar: u.venueDrawing.bar && { ...u.venueDrawing.bar,
+        from: { x: u.venueDrawing.bar.from.x * scale, y: u.venueDrawing.bar.from.y * scale },
+        to: { x: u.venueDrawing.bar.to.x * scale, y: u.venueDrawing.bar.to.y * scale } } },
     rigPoints: u.rigPoints?.map((p) => ({ ...p, x: p.x * scale, y: p.y * scale })) }
 }
 

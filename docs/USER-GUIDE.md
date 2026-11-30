@@ -141,7 +141,7 @@ In the projection Inspector, open **Calibration & masks** for numbered test patt
 - Under **Plot & Paperwork**, use **Import paperwork** for PDFs and images. Choose which imported pages to include in the PDF checklist. The filename becomes the drawing name. Multi-page sources keep their source page numbers as well as the pack’s sheet numbers. Export Word and spreadsheet documents to PDF first.
 - In **Crew & labels**, turn on **Print offline QR codes**. A phone can read the short equipment details directly from a label. Open the crew HTML file and search by fixture, case or cable, or paste the QR text for the full entry.
 - In **Load-in**, build a starter sequence or add your own checks. Assign departments, positions and prerequisites. Open checks appear in preflight and handover. The offline crew file supports device-local check-offs and can download a check-off record. The desktop project keeps its own checklist.
-- Use **Compare console patch** in **Console Export** to review an incoming MVR or CSV. Accept changes one field at a time. CSV files need a Fixture ID column and can include Previous Fixture ID, Mode, Position, Universe, Address, and X/Y/Z columns with explicit metre or millimetre units.
+- Use **Compare console patch** in **Console Export** to review an incoming MVR or CSV. Accept individual fields or apply a checked group together. CSV files need a Fixture ID column and can include Previous Fixture ID, Mode, Position, Universe, Address, and X/Y/Z columns with explicit metre or millimetre units.
 
 ## Frequency-specific SPL mapping
 
@@ -177,7 +177,7 @@ In **Venue & Stage**, **Choose set picture** uses the same picker to make a cut-
 - **LED walls** use a panel type (built-in list, or your own figures) and are worked out as cols × rows. Power is at max or average draw; the panel weight also sets the wall's flown weight.
 - **Circuits** are packed by position (truss) or fixture type, up to the breaker rating × load factor (80 % by default).
 - **House power:** venue circuits are filled first.
-- **3-phase distro:** choose a base profile and optionally set a larger Powerlock profile for overflow after a specified number of base distros. Confirm that the venue has the appropriate feeds and outlets.
+- **3-phase distro:** choose a profile and optionally set a larger Powerlock profile for overflow. The plan lists outlets in L1, L2, L3 order. A 12-outlet unit has four planned positions per phase. Unused positions show as **Spare**, and current limits can require another distro before all outlets are assigned. Match the chart to the label and phase layout of the actual unit.
 - **Equipment loads:** use **Add amp** for passive PA or **Add equipment load** for gear outside the drawing. Set quantity and mains draw using the manufacturer’s figures for the intended operating conditions.
 - **Write circuits to fixtures** puts the circuit name on each fixture for the schedule.
 - **PDF:** tick **Power Plan** in the PDF export to add a one-line schematic, phase loading and a circuit-by-circuit table.
@@ -235,7 +235,9 @@ The app autosaves every 2 minutes (configurable) and keeps the last 10 copies. I
 
 - **Local GDTF files:** the Lighting step searches Downloads, its OpenRig GDTF subfolder and the app cache. Use **Import .gdtf** for files elsewhere.
 - **Powered by GDTF.** Sign in with your own [GDTF Share](https://gdtf-share.com) account. Credentials are stored encrypted on this computer only.
-- **Vectorworks `.vwx` / AutoCAD `.dwg`:** export DXF, PDF or MVR from those apps first, then import.
+- **Vectorworks `.vwx`:** Choose the file in the drawing picker. To convert supported files locally, install Rodeo separately, select its `dist/rodeo.mjs` using **Choose installed Rodeo**, then click **Convert with Rodeo**. Check the layers, units and drawing origin. If conversion fails, choose a companion DXF, PDF or MVR export.
+- **AutoCAD `.dwg`:** Export DXF or PDF first.
+- **CAST Vivien `.vvn`:** Open the design in the associated app and load a companion export.
 - **NDI / Syphon:** use NDI Webcam / Syphon Virtual Webcam (or OBS virtual camera) and pick it as a camera source on the screen.
 - **Soundvision / ArrayCalc / MAPP / EASE:** these have no open import format. Use the DXF (venue geometry) and the array sheet (positions, trims, angles, delays).
 
@@ -268,3 +270,39 @@ Catalogue references for recent additions: [ROE Vanish V8T](https://www.roevisua
 | Lost work after a crash | Reopen the app and accept the recovery offer, or Settings → **Open autosave folder**. |
 
 Found a bug or have an idea? Open an issue on the project's GitHub page.
+
+
+## Auto cable and stagebox patch
+
+1. Place the source equipment in the drawing. Patch fixtures, run the power plan or enter signal links for the system you want to cable.
+2. Open **Patch & Power → Cable routes → Auto cable existing connections** or use **Show paperwork → Cable routes**. Choose the routing method, add service slack and enter a maximum run length when known.
+3. Select **Preview cable runs**. Check the endpoints, required lengths, stock sizes and warnings. Apply the plan after review. Rerunning a group updates its generated routes and keeps manual and edited routes.
+4. Use **Audio / PA → Stageboxes and amp patch** to place analogue snakes, digital stageboxes, console outputs and amp racks. Enter the rack input count and optional labels. Use **Auto cable amp inputs** to choose the starting output and rack side, or patch individual outputs manually.
+5. Use **Patch outs PDF** or **Patch outs CSV** to save the output schedule. **Stagebox Patch Outs** can also be included in the full PDF set. Patch outs cover line-level returns. Draw and verify the digital transport as a separate signal link.
+
+![Automatic stagebox runs and stock lengths](images/stagebox-auto-cable.jpg)
+
+## Recent how-to videos
+
+Episodes **40–57** are in the separate **Male Australian narration** video collection. Open **New tutorial index.html** in that folder to play the clips.
+
+| Episode | Workflow | Open in the app |
+|---|---|---|
+| 40 | Auto cable a patched truss | Patch & Power → Cable routes |
+| 41 | Stagebox patch outs | Audio / PA → Stageboxes and amp patch |
+| 42 | Phase-ordered distro plans | Patch & Power → Power |
+| 43 | Linked layouts | Show paperwork → Linked layout |
+| 44 | Roof point alternatives | Rig Points & Hoists → Compare roof pairs |
+| 45 | Revised venue drawings | Venue survey → Drawing discrepancies |
+| 46 | Numbered LED processor map | LED Setup → Ports |
+| 47 | Load-in route | Crew planning → Load-in route |
+| 48 | Crew markups and snapshots | Problem snapshots and Production details → Crew markups |
+| 49 | Compare and reissue | Issued packs → Compare with last issue |
+| 50 | Commissioning test runs | Crew planning → Commissioning |
+| 51 | Build and strike sheets | Crew planning → Build & strike |
+| 52 | Projector substitution | Show paperwork → Substitute equipment |
+| 53 | Issue board and sign-off | Show-day desk → Issue board and Sign-off |
+| 54 | Dependencies and operator handoff | Show-day desk → Dependencies and Operator sheets |
+| 55 | Show modes | Show-day desk → Show modes |
+| 56 | Equipment data sources | Show-day desk → Data sources |
+| 57 | Console update preview | Console Export → Console round-trip review |

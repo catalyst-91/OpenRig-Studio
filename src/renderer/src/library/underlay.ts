@@ -1,9 +1,11 @@
+import { parseVenueEvidence } from '../engine/venueEvidence'
 // Import PDF pages and DXF layers as scaled underlays.
 import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import DxfParser from 'dxf-parser'
 import type { HouseRigPoint, Underlay } from '../lib/types'
 import { uid } from '../lib/store'
+import { inferVenueMarks, type PdfPlanShape, type DrawingPoint } from '../engine/venueDrawing'
 import { rigPointLabel, rigPointLayer } from '../engine/houseRigging'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
@@ -13,12 +15,16 @@ export interface PdfInfo {
   doc: pdfjs.PDFDocumentProxy
 }
 
-export async function openPdf(data: Uint8Array): Promise<PdfInfo> {
+export async function openPdf(data: Uint8Array, options: { firstThumbnailOnly?: boolean } = {}): Promise<PdfInfo> {
   const doc = await pdfjs.getDocument({ data: data.slice() }).promise
   const pages: PdfInfo['pages'] = []
   for (let i = 1; i <= doc.numPages; i++) {
     const page = await doc.getPage(i)
     const vp = page.getViewport({ scale: 1 })
+    if (options.firstThumbnailOnly && i > 1) {
+      pages.push({ index: i, widthPt: vp.width, heightPt: vp.height, thumb: '' })
+      continue
+    }
     const s = 160 / vp.width
     const tv = page.getViewport({ scale: s })
     const c = document.createElement('canvas')
@@ -34,44 +40,109 @@ export async function openPdf(data: Uint8Array): Promise<PdfInfo> {
 export async function pdfPageUnderlay(info: PdfInfo, index: number, scaleDenominator: number, name: string): Promise<Underlay> {
   const page = await info.doc.getPage(index)
   const vp1 = page.getViewport({ scale: 1 })
-  const target = 4096
-  const s = Math.min(target / vp1.width, target / vp1.height)
-  const vp = page.getViewport({ scale: s })
-  const c = document.createElement('canvas')
-  c.width = Math.round(vp.width)
-  c.height = Math.round(vp.height)
-  const ctx = c.getContext('2d')!
-  ctx.fillStyle = '#ffffff'
-  ctx.fillRect(0, 0, c.width, c.height)
-  await page.render({ canvas: c, canvasContext: ctx, viewport: vp }).promise
-  const mPerPt = (0.0254 / 72) * scaleDenominator
-  const rigPoints: HouseRigPoint[] = []
   const text = await page.getTextContent()
-  for (const item of text.items) {
-    if (!('str' in item)) continue
-    const label = rigPointLabel(item.str)
-    if (!label) continue
+  const labels = text.items.flatMap((item) => {
+    if (!('str' in item)) return []
     const [x, y] = vp1.convertToViewportPoint(item.transform[4], item.transform[5])
-    rigPoints.push({ id: uid(), label, x: (x - vp1.width / 2) * mPerPt, y: (vp1.height / 2 - y) * mPerPt, source: 'label' })
-  }
+    return [{ text: item.str, x, y }]
+  })
+  const evidence = parseVenueEvidence(name, text.items.flatMap((item) => {
+    if (!('str' in item) || !item.str.trim()) return []
+    const [x, y] = vp1.convertToViewportPoint(item.transform[4], item.transform[5])
+    const [, b] = item.transform
+    const vertical = Math.abs(b) > Math.abs(item.transform[0])
+    return [{ text: item.str, x: x / vp1.width, y: (vertical ? y - (b > 0 ? item.width : 0) : y - item.height) / vp1.height,
+      w: (vertical ? item.height : item.width) / vp1.width, h: (vertical ? item.width : item.height) / vp1.height }]
+  }))
+  const target = ['fixture-schedule', 'dmx', 'universe'].includes(evidence.kind) ? 4096 : 2560
+  const vp = page.getViewport({ scale: Math.min(target / vp1.width, target / vp1.height) })
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(vp.width)
+  canvas.height = Math.round(vp.height)
+  const context = canvas.getContext('2d')!
+  context.fillStyle = '#fff'
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  await page.render({ canvas, canvasContext: context, viewport: vp }).promise
+  const image = canvas.toDataURL('image/jpeg', 0.93)
+  canvas.width = 0
+  canvas.height = 0
+  const mPerPt = (0.0254 / 72) * scaleDenominator
+  const treatAsDrawing = ['plan', 'elevation', 'universe', 'dmx'].includes(evidence.kind)
+  const result = treatAsDrawing ? inferVenueMarks(pdfPlanShapes(await page.getOperatorList(), vp1.transform), labels, vp1.width, vp1.height, uid, evidence.kind === 'elevation') : { marks: [], bar: undefined }
+  const isPlan = ['plan', 'universe', 'dmx'].includes(evidence.kind)
+  const local = (point: DrawingPoint) => ({ x: (point.x - vp1.width / 2) * mPerPt, y: (vp1.height / 2 - point.y) * mPerPt })
+  const bar = result.bar
+  page.cleanup()
   return {
     id: uid(),
     name: `${name} – p${index}`,
     kind: 'pdf',
-    image: c.toDataURL('image/jpeg', 0.9),
-    rigPoints,
+    image,
+    venueEvidence: evidence,
+    venueDrawing: {
+      marks: result.marks.map((mark) => ({ ...mark, ...local(mark), width: mark.width == null ? undefined : mark.width * mPerPt, height: mark.height == null ? undefined : mark.height * mPerPt })),
+      bar: bar && { ...bar, from: local(bar.from), to: local(bar.to) }
+    },
     widthM: vp1.width * mPerPt,
     heightM: vp1.height * mPerPt,
     offset: { x: 0, y: 0 },
     rotation: 0,
     z: 0.002,
     opacity: 0.6,
-    visible: true,
+    visible: isPlan,
     color: '#ffffff'
   }
 }
 
 const INSUNITS: Record<number, number> = { 0: 0.001, 1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1, 14: 0.1 }
+
+/** Read painted path bounds in viewport coordinates. Image masks and clips are ignored. */
+function pdfPlanShapes(ops: Awaited<ReturnType<pdfjs.PDFPageProxy['getOperatorList']>>, matrix: number[]) {
+  const { OPS } = pdfjs
+  let state = { matrix, fill: '#000000', stroke: '#000000', dashed: false }
+  const stack: typeof state[] = []
+  const result: PdfPlanShape[] = []
+  const transforms = (next: number[]) => {
+    const [a, b, c, d, e, f] = state.matrix
+    const [x, y, z, w, u, v] = next
+    state.matrix = [a*x+c*y, b*x+d*y, a*z+c*w, b*z+d*w, a*u+c*v+e, b*u+d*v+f]
+  }
+  const stroked = new Set<number>([OPS.stroke, OPS.closeStroke, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke])
+  const filled = new Set<number>([OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke])
+  for (let i = 0; i < ops.fnArray.length; i++) {
+    const fn = ops.fnArray[i]
+    const args = ops.argsArray[i]
+    if (fn === OPS.save || fn === OPS.paintFormXObjectBegin || fn === OPS.beginGroup) {
+      stack.push({ ...state })
+      if (fn === OPS.paintFormXObjectBegin && args?.[0]) transforms(args[0])
+      if (fn === OPS.beginGroup && args?.[0]?.matrix) transforms(args[0].matrix)
+    } else if (fn === OPS.restore || fn === OPS.paintFormXObjectEnd || fn === OPS.endGroup) {
+      state = stack.pop() ?? state
+    } else if (fn === OPS.transform && args) transforms(args)
+    else if (fn === OPS.setStrokeRGBColor && args) state.stroke = args[0]
+    else if (fn === OPS.setFillRGBColor && args) state.fill = args[0]
+    else if (fn === OPS.setDash && args) state.dashed = !!args[0]?.length
+    else if (fn === OPS.constructPath && args?.[2]) {
+      const [operation, paths, bounds] = args
+      if (!stroked.has(operation) && !filled.has(operation)) continue
+      const [x0, y0, x1, y1] = bounds
+      const [a, b, c, d, e, f] = state.matrix
+      const corners = [[x0,y0],[x1,y0],[x0,y1],[x1,y1]].map(([x,y]) => [a*x+c*y+e,b*x+d*y+f])
+      const xs = corners.map(([x]) => x), ys = corners.map(([,y]) => y)
+      const x = Math.min(...xs), y = Math.min(...ys)
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue
+      const path = paths?.[0]
+      const dx = path?.length === 6 ? path[4] - path[1] : 0
+      const dy = path?.length === 6 ? path[5] - path[2] : 0
+      const direction = (a * dx + c * dy) * (b * dx + d * dy)
+      const diagonal = direction === 0 ? undefined : direction > 0 ? 1 : -1
+      result.push({ x, y, diagonal, w: Math.max(...xs) - x, h: Math.max(...ys) - y,
+        stroke: stroked.has(operation) ? state.stroke : undefined, fill: filled.has(operation) ? state.fill : undefined,
+        dashed: state.dashed, complexity: paths?.[0]?.length ?? 0 })
+    }
+  }
+  return result
+}
 
 export interface DxfInfo {
   layers: { name: string; count: number }[]

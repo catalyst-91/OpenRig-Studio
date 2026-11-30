@@ -25,7 +25,7 @@ export const venueDay = () => {
 }
 
 export function captureVenue(project: Project, review: VenueReference): VenueTemplate {
-  const stage = project.objects.filter((o): o is BoxObj => o.kind === 'box' && (o.role === 'deck' || o.layer === 'Stage' || o.layer === 'Set') && !o.effectId && !o.led && !o.projection && o.role !== 'screen')
+  const stage = project.objects.filter((o): o is BoxObj => o.kind === 'box' && (o.venueMarker || ((o.role === 'deck' || o.layer === 'Stage' || o.layer === 'Set') && o.role !== 'screen')) && !o.effectId && !o.led && !o.projection)
   return structuredClone({
     ...review, format: 'openrig-venue',
     underlays: project.underlays,
@@ -40,10 +40,19 @@ export function captureVenue(project: Project, review: VenueReference): VenueTem
 export function applyVenue(project: Project, template: VenueTemplate, id: () => string, house: boolean) {
   if (project.venueReference?.id === template.id) return false
   const venue = structuredClone(template)
+  const sheets = new Map(venue.underlays.map((u) => [u.id, id()]))
+  const points = new Map(venue.underlays.flatMap((u) => u.rigPoints?.map((p) => [p.id, id()] as const) ?? []))
   project.underlays.push(...venue.underlays.map((u) => ({
-    ...u, id: id(), rigPoints: u.rigPoints?.map((point) => ({ ...point, id: id() }))
+    ...u, id: sheets.get(u.id)!,
+    venueDrawing: u.venueDrawing && { ...u.venueDrawing, marks: u.venueDrawing.marks.map((mark) => ({ ...mark,
+      imported: mark.imported && (mark.kind === 'rig-point' || venue.stage.some((o) => o.venueMarker?.underlayId === u.id && o.venueMarker.markId === mark.id)) })) },
+    rigPoints: u.rigPoints?.map((point) => ({ ...point, id: points.get(point.id)!,
+      referenceForPointId: point.referenceForPointId ? points.get(point.referenceForPointId) : undefined }))
   })))
-  project.objects.push(...venue.stage.map((o) => ({ ...o, id: id() })))
+  project.objects.push(...venue.stage.map((o) => {
+    const sheet = o.venueMarker && sheets.get(o.venueMarker.underlayId)
+    return { ...o, id: id(), venueMarker: o.venueMarker && sheet ? { ...o.venueMarker, underlayId: sheet } : undefined }
+  }))
   project.layers.push(...venue.layers.filter((layer) => !project.layers.some((l) => l.name === layer.name)))
   if (house) project.power = { ...project.power, house: venue.house, houseOn: venue.houseOn,
     voltage: venue.voltage ?? project.power?.voltage }

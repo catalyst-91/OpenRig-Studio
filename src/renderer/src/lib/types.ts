@@ -204,6 +204,7 @@ export interface FocusObj extends BaseObj {
 }
 
 export interface BoxObj extends BaseObj {
+  venueMarker?: { underlayId: string; markId: string; kind: import('../engine/venueDrawing').VenueMarkKind }
   stageIo?: import('../engine/autoCable').StageIo
   ampRack?: import('../engine/autoCable').AmpRack
   effectId?: string
@@ -293,6 +294,9 @@ export interface HouseRigPoint {
 }
 
 export interface Underlay {
+  sourceDrawing?: { name: string; format: 'vwx' | 'vvn' }
+  venueEvidence?: import('../engine/venueEvidence').VenueEvidence
+  venueDrawing?: import('../engine/venueDrawing').VenueDrawingReview
   id: string
   name: string
   kind: 'pdf' | 'dxf' | 'image'

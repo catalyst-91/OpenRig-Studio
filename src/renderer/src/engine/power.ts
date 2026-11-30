@@ -28,6 +28,7 @@ export interface PowerSettings {
   circuitA: number // outgoing circuit breaker, A
   distroA: number // per phase, A (e.g. 63 / 125)
   distroWays: number // outgoing circuits per distro
+  distroOutletPhases?: Phase[] // physical outlet number, by index
   distroName: string
   distroProfileId?: DistroProfileId
   overflowDistro?: { profileId: DistroProfileId; after: number }
@@ -200,8 +201,9 @@ export function planPower(p: Project): PowerPlan {
     let baseCount = 0, overflowCount = 0
     const overall: Record<Phase, number> = { L1: 0, L2: 0, L3: 0 }
     for (const circuit of house) overall[circuit.phase] += circuit.used
+    const physical = new Map<Distro, Record<Phase, number[]>>()
     const pick = (distro: Distro, loadA: number) => PHASES
-      .filter((phase, index) => distro.circuits.filter((circuit) => circuit.phase === phase).length < outletCount(distro.ways, index) &&
+      .filter((phase) => distro.circuits.filter((circuit) => circuit.phase === phase).length < physical.get(distro)![phase].length &&
         distro.phaseA[phase] + loadA <= distro.capA + 1e-9)
       .sort((a, b) => distro.phaseA[a] - distro.phaseA[b] || overall[a] - overall[b])[0]
     for (const block of [...rest].sort((x, y) => y.amps - x.amps)) {
@@ -221,6 +223,13 @@ export function planPower(p: Project): PowerPlan {
         const baseName = upgraded?.label ?? s.distroName
         distro = { name: no > 1 ? `${baseName} ${no}` : baseName, supplyA, profile: upgraded?.label ?? profile?.label,
           phaseA: { L1: 0, L2: 0, L3: 0 }, capA: supplyA * s.derate, ways: upgraded?.ways ?? Math.max(1, Math.round(s.distroWays) || 1), circuits: [], outlets: [] }
+        const entered = !upgraded && s.distroOutletPhases?.length === distro.ways && s.distroOutletPhases.every((phase) => PHASES.includes(phase))
+          ? s.distroOutletPhases : undefined
+        const ways = distro.ways
+        const phases = entered ?? PHASES.flatMap((phase, i) => Array<Phase>(outletCount(ways, i)).fill(phase))
+        const numbers: Record<Phase, number[]> = { L1: [], L2: [], L3: [] }
+        phases.forEach((phase, i) => numbers[phase].push(i + 1))
+        physical.set(distro, numbers)
         distros.push(distro)
       }
       const phase = pick(distro, block.amps)!
@@ -232,12 +241,10 @@ export function planPower(p: Project): PowerPlan {
     for (const distro of distros) {
       distro.circuits.sort((x, y) => PHASES.indexOf(x.phase) - PHASES.indexOf(y.phase) ||
         (order.get(x.loads[0]) ?? 0) - (order.get(y.loads[0]) ?? 0))
-      let outlet = 0
-      for (const [index, phase] of PHASES.entries()) {
+      for (const phase of PHASES) {
         const assigned = distro.circuits.filter((c) => c.phase === phase)
-        for (let i = 0; i < outletCount(distro.ways, index); i++) {
+        for (const [i, number] of physical.get(distro)![phase].entries()) {
           const circuit = assigned[i] ?? { phase, breakerA: s.circuitA, amps: 0, watts: 0, loads: [] }
-          const number = ++outlet
           distro.outlets.push(Object.assign(circuit, {
             outlet: number, id: `${distro.name}/${number}`,
             name: `${distro.name} · ${number} (${phase})${circuit.loads.length ? ' ' + circuit.loads[0].group : ''}`

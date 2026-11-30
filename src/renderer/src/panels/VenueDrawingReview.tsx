@@ -1,0 +1,193 @@
+import { VenueEvidence } from './VenueEvidence'
+import { useState } from 'react'
+import { calibrateVenueSheet, nearbyReviewedPoint, venueMarkKinds, type DrawingPoint, type VenueDrawingMark, type VenueMarkKind } from '../engine/venueDrawing'
+import { makeBox, uid, useStore } from '../lib/store'
+import type { Underlay } from '../lib/types'
+import { Field, MM, Num } from './ui'
+
+const markColours: Record<VenueMarkKind, string> = { 'rig-point': '#df7128', 'lighting-bar': '#447eea', pa: '#11828d', projector: '#8b51c6', screen: '#2e8e55' }
+type ClickPurpose = 'pick' | 'add' | 'move' | 'calibrate'
+
+export function VenueDrawingReview() {
+  const { project, commit, set, venueDrawingId } = useStore()
+  const sheets = project.underlays.filter((u) => u.venueDrawing || (u.kind === 'pdf' && u.image && u.widthM && u.heightM))
+  const [id, setId] = useState(sheets.find((u) => u.id === venueDrawingId)?.id ?? sheets.at(-1)?.id ?? '')
+  const underlay = sheets.find((u) => u.id === id)
+  const activate = (u: Underlay, fn: (sheet: Underlay, draft: typeof project) => void) => commit((p) => {
+    const sheet = p.underlays.find((v) => v.id === u.id)
+    if (sheet) { sheet.venueDrawing ??= { marks: [] }; fn(sheet, p) }
+  })
+  return <section className="section"><h4>Interpret venue drawings</h4>
+    <p className="hint">Review each inferred symbol on its source drawing. Confirm the scale and align the sheets before adding locations to the project. Click to mark equipment that uses a different symbol or appears only in a scan.</p>
+    <Field label="Drawing sheet"><select value={id} onChange={(e) => setId(e.target.value)}>
+      <option value="">Choose imported PDF</option>{sheets.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+    </select></Field>
+    {underlay ? <Review key={id} sheet={underlay} update={(fn) => activate(underlay, fn)} align={() => set({ showTools: 'align', alignUnderlayId: id })} />
+      : <button className="btn" onClick={() => set({ showTools: null, showUnderlay: true })}>Import PDF drawing…</button>}
+  </section>
+}
+
+function Review({ sheet, update, align }: {
+  sheet: Underlay
+  update: (fn: (s: Underlay, p: ReturnType<typeof useStore.getState>['project']) => void) => void
+  align: () => void
+}) {
+  const [kind, setKind] = useState<VenueMarkKind>('screen')
+  const [mode, setMode] = useState<ClickPurpose>('pick')
+  const [filter, setFilter] = useState<VenueMarkKind | ''>('')
+  const [selected, setSelected] = useState('')
+  const [tape, setTape] = useState<DrawingPoint[]>([])
+  const [length, setLength] = useState(0)
+  const [height, setHeight] = useState(0)
+  const [capacity, setCapacity] = useState(0)
+  const [status, setStatus] = useState('')
+  const data = sheet.venueDrawing
+  const elevation = sheet.venueEvidence?.kind === 'elevation'
+  const record = sheet.venueEvidence && ['fixture-schedule', 'distro', 'load-report'].includes(sheet.venueEvidence.kind)
+  const marks = data?.marks ?? []
+  const current = marks.find((m) => m.id === selected)
+  const visible = marks.filter((m) => !filter || m.kind === filter)
+  const width = sheet.widthM ?? 1, pageHeight = sheet.heightM ?? 1
+  const project = useStore((s) => s.project)
+  const imported = marks.some((m) => m.imported) || !!sheet.rigPoints?.some((p) => p.selected)
+  const choose = (mark: VenueDrawingMark) => { setSelected(mark.id); setHeight(0); setCapacity(0); setStatus(''); setMode('pick') }
+  const changeMark = (change: Partial<VenueDrawingMark>) => update((u) => {
+    const row = u.venueDrawing?.marks.find((mark) => mark.id === selected)
+    if (row && !row.imported) Object.assign(row, change)
+  })
+  const confirmScale = () => {
+    try {
+      update((u) => {
+        if (tape.length === 2) calibrateVenueSheet(u, tape[0], tape[1], length)
+        else u.venueDrawing!.scaleConfirmed = true
+      })
+      setMode('pick'); setTape([]); setStatus('Drawing scale confirmed.')
+    } catch (e) { setStatus((e as Error).message) }
+  }
+  const addToProject = (input: VenueDrawingMark[], z = height) => {
+    if (!data?.scaleConfirmed || elevation || record) return
+    let count = 0, duplicates = 0
+    update((u, p) => {
+      for (const mark of input) {
+        const row = u.venueDrawing?.marks.find((m) => m.id === mark.id)
+        if (!row || row.imported) continue
+        const angle = u.rotation * Math.PI / 180
+        const x = u.offset.x + row.x * Math.cos(angle) - row.y * Math.sin(angle)
+        const y = u.offset.y + row.x * Math.sin(angle) + row.y * Math.cos(angle)
+        if (row.kind === 'rig-point') {
+          if (!(height > 0 && capacity > 0) || !Number.isFinite(height) || !Number.isFinite(capacity)) continue
+          if (nearbyReviewedPoint(p, u, row)) { duplicates++; continue }
+          ;(u.rigPoints ??= []).push({ id: uid(), x: row.x, y: row.y, label: row.label,
+            source: row.source === 'label' ? 'label' : 'symbol', maxKg: capacity, heightM: height, selected: true })
+        } else {
+          if (p.objects.some((o) => o.kind === 'box' && o.venueMarker?.kind === row.kind &&
+            Math.hypot(o.pos.x - x, o.pos.y - y) < .12 &&
+            (o.venueMarker.underlayId !== u.id || o.venueMarker.markId === row.id))) { duplicates++; continue }
+          const isBar = row.kind === 'lighting-bar', isScreen = row.kind === 'screen'
+          const size = { x: row.width ?? (isScreen ? 1.5 : .35), y: isBar || isScreen ? .08 : .35, z: isBar ? .08 : isScreen ? row.height ?? .85 : .25 }
+          const box = makeBox(row.label, { x, y, z: Math.max(0, Number.isFinite(z) ? z : 0) || size.z / 2 }, size, isScreen ? 'screen' : 'set', markColours[row.kind], 'Venue equipment')
+          box.rot.z = u.rotation + (row.angle ?? 0)
+          box.venueMarker = { underlayId: u.id, markId: row.id, kind: row.kind }
+          if (!p.layers.some((l) => l.name === box.layer)) p.layers.push({ name: box.layer, visible: true, color: '#447eea' })
+          p.objects.push(box)
+        }
+        row.imported = true
+        count++
+      }
+    })
+    setStatus(count + ' locations added.' + (duplicates ? ' ' + duplicates + ' matching locations already exist.' : ''))
+  }
+  const clickPlan = (e: React.MouseEvent<SVGSVGElement>) => {
+    const matrix = e.currentTarget.getScreenCTM()
+    if (!matrix || mode === 'pick') return
+    const raw = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse())
+    const at = { x: raw.x - width / 2, y: pageHeight / 2 - raw.y }
+    if (mode === 'calibrate') {
+      setTape((prev) => prev.length >= 2 ? [at] : [...prev, at])
+      return
+    }
+    if (mode === 'move') { changeMark(at); setMode('pick'); return }
+    const mark: VenueDrawingMark = { id: uid(), ...at, kind, label: venueMarkKinds[kind] + ' ' + (marks.filter((m) => m.kind === kind).length + 1), source: 'manual' }
+    update((u) => { u.venueDrawing!.marks.push(mark) })
+    choose(mark)
+  }
+  if (record) return <>
+    <VenueEvidence sheet={sheet} />
+    {sheet.image && <details className="section"><summary>View source sheet</summary><img src={sheet.image} alt="Source PDF sheet" style={{ width: '100%' }} /></details>}
+  </>
+  const rows = visible.filter((m) => m.kind !== 'rig-point' && !m.imported)
+  return <>
+    <VenueEvidence sheet={sheet} />
+    {elevation && <p className="hint">The vertical axis is elevation. Read screen dimensions here and mark its location on a plan sheet before adding it to the layout.</p>}
+    <div className="btns">
+      <button className="btn" disabled={imported || elevation} onClick={align}>Align to venue coordinates…</button>
+      <button className="btn" disabled={imported} onClick={() => { setMode('calibrate'); setTape([]); setStatus('Click the two endpoints of a known dimension.') }}>Pick scale endpoints</button>
+      {data?.bar && <button className="btn" disabled={imported} onClick={() => {
+        setTape([data.bar!.from, data.bar!.to]); setMode('pick'); setStatus('Enter the total distance printed on the detected scale bar.')
+      }}>Use detected scale bar ({data.bar.divisions} divisions)</button>}
+      <button className="btn" disabled={!!data?.scaleConfirmed} onClick={() => { setTape([]); setMode('pick')
+        update((u) => { u.venueDrawing!.scaleConfirmed = true }); setStatus('Current drawing scale confirmed.') }}>Confirm current scale</button>
+    </div>
+    {tape.length === 2 && <div className="btns"><Field label="Known distance"><MM value={length} onChange={setLength} /></Field>
+      <button className="btn primary" disabled={!(length > 0) || imported} onClick={confirmScale}>Apply measured scale</button></div>}
+    <p>{data?.scaleConfirmed ? 'Drawing scale confirmed.' : 'Confirm the scale before adding locations.'} {marks.length} candidates · {width.toFixed(2)} × {pageHeight.toFixed(2)} m sheet.</p>
+    <div className="btns">
+      <Field label="Show"><select value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)}>
+        <option value="">All types</option>{Object.entries(venueMarkKinds).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
+      </select></Field>
+      <Field label="Manual mark type"><select value={kind} onChange={(e) => setKind(e.target.value as VenueMarkKind)}>{Object.entries(venueMarkKinds).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select></Field>
+      <button className="btn" onClick={() => { setMode('add'); setStatus('Click the equipment symbol on the drawing.'); setFilter('') }}>Mark location on sheet</button>
+    </div>
+    <svg className="sheet-preview" aria-label="Imported drawing with review markers" viewBox={`0 0 ${width} ${pageHeight}`}
+      style={{ display: 'block', width: '100%', minWidth: 400, cursor: mode === 'pick' ? 'default' : 'crosshair' }} onClick={clickPlan}>
+      {sheet.image && <image href={sheet.image} width={width} height={pageHeight} />}
+      {tape.length === 2 && <line x1={tape[0].x + width / 2} y1={pageHeight / 2 - tape[0].y} x2={tape[1].x + width / 2} y2={pageHeight / 2 - tape[1].y}
+        stroke="#f09726" strokeWidth={width / 280} />}
+      {tape.map((pt, i) => <circle key={i} cx={pt.x + width / 2} cy={pageHeight / 2 - pt.y} r={width / 160} fill="#f09726"/>)}
+      {visible.map((mark) => {
+        const x = mark.x + width / 2, y = pageHeight / 2 - mark.y
+        const colour = markColours[mark.kind]
+        return <g key={mark.id} onClick={(e) => { if (mode === 'pick') { e.stopPropagation(); choose(mark) } }}
+          style={{ cursor: mode === 'pick' ? 'pointer' : 'inherit' }}>
+          {mark.kind === 'screen' && mark.width && mark.height && elevation && <rect x={x - mark.width / 2} y={y - mark.height / 2}
+            width={mark.width} height={mark.height} fill="none" stroke={colour} strokeWidth={width / 500} />}
+          {mark.kind === 'lighting-bar' && mark.width && <line x1={x - mark.width / 2} x2={x + mark.width / 2} y1={y} y2={y}
+            transform={`rotate(${-(mark.angle ?? 0)} ${x} ${y})`} stroke={colour} strokeWidth={width / 330} />}
+          <circle cx={x} cy={y} r={width / 180} fill={mark.imported ? '#fff' : colour} stroke={selected === mark.id ? '#e40040' : '#fff'}
+            strokeWidth={width / 550}><title>{mark.label}</title></circle>
+        </g>
+      })}
+    </svg>
+    <Field label="Review location"><select value={selected} onChange={(e) => {
+      const mark = marks.find((m) => m.id === e.target.value)
+      if (mark) choose(mark)
+    }}><option value="">Select a marker</option>{visible.map((m) => <option key={m.id} value={m.id}>{m.label} · {m.source}{m.imported ? ' · added' : ''}</option>)}</select></Field>
+    {current && <>
+      <p>{venueMarkKinds[current.kind]} · {current.source === 'label' ? 'Approximate label position' : current.source === 'symbol' ? 'Drawing symbol candidate' : 'Manually marked'}</p>
+      {!current.imported && <>
+        <div className="cols2">
+          <Field label="Location name"><input value={current.label} onChange={(e) => changeMark({ label: e.target.value })} /></Field>
+          <Field label="Location type"><select value={current.kind} onChange={(e) => { setHeight(0); setCapacity(0); changeMark({ kind: e.target.value as VenueMarkKind }) }}>
+            {Object.entries(venueMarkKinds).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
+          </select></Field>
+          {current.kind === 'screen' && <>
+            <Field label="Screen width"><MM value={current.width ?? 0} onChange={(width) => changeMark({ width: width > 0 ? width : undefined })}/></Field>
+            <Field label="Screen height"><MM value={current.height ?? 0} onChange={(height) => changeMark({ height: height > 0 ? height : undefined })}/></Field>
+          </>}
+          {current.kind === 'rig-point' && !elevation ? <>
+            <Field label="Confirmed roof height"><MM value={height} onChange={setHeight}/></Field>
+            <Field label="Confirmed maximum permitted load"><Num value={capacity} unit="kg" min={0} onChange={setCapacity}/></Field>
+          </> : <Field label="Reference height (optional)"><MM value={height} onChange={setHeight}/></Field>}
+        </div>
+        <div className="btns">
+          <button className="btn" onClick={() => { setMode('move'); setStatus('Click the correct symbol position on the drawing.') }}>Move marker on sheet</button>
+          {!elevation && <button className="btn primary" disabled={!data?.scaleConfirmed || (current.kind === 'rig-point' && (!(height > 0) || !(capacity > 0)))}
+            onClick={() => addToProject([current])}>Add reviewed location</button>}
+        </div>
+      </>}
+    </>}
+    {!elevation && <button className="btn" disabled={!data?.scaleConfirmed || !rows.length} onClick={() => addToProject(rows, 0)}>Add visible equipment references</button>}
+    <p className="hint">The batch button adds only equipment references. Rigging points need individual load and height confirmation. For a reference bar, PA, projector or screen, choose the real equipment and settings separately.</p>
+    {status && <p role="status">{status}</p>}
+  </>
+}

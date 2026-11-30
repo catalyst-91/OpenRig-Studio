@@ -101,6 +101,7 @@ function VenueStep() {
         <p className="hint">Import a PDF page or DXF layers as a scaled underlay. Vectorworks and AutoCAD files: export DXF, PDF or MVR first.</p>
         <div className="btns">
           <button className="btn" onClick={() => set({ showUnderlay: true })}>Import PDF / DXF…</button>
+          <button className="btn" onClick={() => set({ showTools: 'venue-drawing', venueDrawingId: undefined })}>Interpret venue drawings…</button>
           <button className="btn" onClick={() => set({ showUnderlay: true, importVivien: true })}>Import CAST Vivien…</button>
           <button className="btn" onClick={() => set({ showVenueTemplates: true })}>Venue templates…</button>
         </div>
@@ -326,6 +327,7 @@ function UnderlayList() {
         <div key={x.id} className="li" style={{ display: 'block' }}>
           <div className="row" style={{ marginBottom: 4 }}>
             <label className="chk" style={{ flex: 3 }}><input type="checkbox" checked={x.visible} onChange={(e) => commit((p) => { p.underlays[i].visible = e.target.checked })} /> {x.name}</label>
+            {x.kind === 'pdf' && <button className="btn small" onClick={() => set({ showTools: 'venue-drawing', venueDrawingId: x.id })}>Review symbols…</button>}
             <button className="btn small" style={{ flex: 'none' }} onClick={() => set({ showTools: 'align', alignUnderlayId: x.id })}>Align…</button>
             <button className="btn small danger" style={{ flex: 'none' }} onClick={() => commit((p) => { p.underlays.splice(i, 1) })}>Remove</button>
           </div>

@@ -5,6 +5,14 @@ type Filter = { name: string; extensions: string[] }
 const api = {
   sysInfo: () => ipcRenderer.invoke('sys:info'),
   openFiles: (filters: Filter[], multi = false) => ipcRenderer.invoke('file:open', { filters, multi }),
+  chooseRodeo: (): Promise<boolean> => ipcRenderer.invoke('drawing:choose-rodeo'),
+  convertRodeoDrawing: (path: string): Promise<{ path: string; name: string; data: Uint8Array }> =>
+    ipcRenderer.invoke('drawing:convert-rodeo', path),
+  recogniseDrawingText: (image: string): Promise<import('../renderer/src/engine/venueEvidence').EvidenceText[]> => ipcRenderer.invoke('drawing:recognise', image),
+  openDrawingSource: (path: string): Promise<void> => ipcRenderer.invoke('drawing:open-source', path),
+  findDrawingCompanions: (path: string): Promise<string[]> => ipcRenderer.invoke('drawing:find-companions', path),
+  readDrawingCompanion: (path: string, name: string): Promise<{ path: string; name: string; data: Uint8Array }> =>
+    ipcRenderer.invoke('drawing:read-companion', path, name),
   saveFile: (defaultName: string, filters: Filter[], data: Uint8Array | string) =>
     ipcRenderer.invoke('file:save', { defaultName, filters, data }),
   savePdf: (defaultName: string, html: string, landscape = true, pageSize = 'A3') =>

@@ -92,8 +92,10 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
   <a href="#install">Install</a>
   <a href="#window">The main window</a>
   <a href="#first">Your first rig in 5 minutes</a>
+  <a href="#video-topics">Recent video tutorials</a>
   <a href="#navigate">Moving around the 3D view</a>
   <h4>The twelve steps</h4>
+  <a href="#venue-drawing-import">Interpret venue drawings</a>
   <a href="#venue"><i class="dot" style="background:var(--venue)"></i>Venue &amp; Stage</a>
   <a href="#rigging"><i class="dot" style="background:var(--rig)"></i>Rig Points &amp; Hoists</a>
   <a href="#truss"><i class="dot" style="background:var(--truss)"></i>Truss</a>
@@ -108,6 +110,8 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
   <a href="#export"><i class="dot" style="background:var(--export)"></i>Console Export</a>
   <h4>Tools</h4>
   <a href="#crew">Crew, labels and handover</a>
+  <a href="#automation">Auto cable and stagebox patch</a>
+  <a href="#show-day">Show-day desk</a>
   <a href="#calc">Rigging Calculator</a>
   <a href="#views">Render modes</a>
   <a href="#keys">Keyboard shortcuts</a>
@@ -120,6 +124,32 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
   <p class="lede">Plan truss, hoists, lighting, PA, LED walls and power for a show, check the structure as you go, then export to your console and print a titled drawing set. This guide walks through the app with annotated screenshots.</p>
   <div class="note safety"><b>Safety.</b> OpenRig Studio is a planning aid. Truss tables, speaker data, LED figures and the power plan are indicative. Before anything is flown or powered, a competent rigger, structural engineer and electrician must check every figure against manufacturers' certified data and local regulations.</div>
 </header>
+
+<section id="video-topics">
+  <h2>Recent video tutorials</h2>
+  <p>Episodes 40–57 show the new workflows using a demo project. In the separate video collection, open <strong>Male Australian narration → New tutorial index.html</strong> to play them.</p>
+  <figure><div class="shot"><img loading="lazy" src="../images/console-update.jpg" alt="Console update preview with an incoming DMX patch change selected"></div><figcaption>Review the incoming fields and apply the checked changes as a batch.</figcaption></figure>
+  <table><thead><tr><th>Episode</th><th>Topic</th><th>Where to open it</th></tr></thead><tbody>
+<tr><td>40</td><td>Auto cable a patched truss</td><td>Patch &amp; Power → Cable routes</td></tr>
+<tr><td>41</td><td>Stagebox patch outs</td><td>Audio / PA → Stageboxes and amp patch</td></tr>
+<tr><td>42</td><td>Phase-ordered distro plans</td><td>Patch &amp; Power → Power</td></tr>
+<tr><td>43</td><td>Linked layouts</td><td>Show paperwork → Linked layout</td></tr>
+<tr><td>44</td><td>Roof point alternatives</td><td>Rig Points &amp; Hoists → Compare roof pairs</td></tr>
+<tr><td>45</td><td>Revised venue drawings</td><td>Venue survey → Drawing discrepancies</td></tr>
+<tr><td>46</td><td>Numbered LED processor map</td><td>LED Setup → Ports</td></tr>
+<tr><td>47</td><td>Load-in route</td><td>Crew planning → Load-in route</td></tr>
+<tr><td>48</td><td>Crew markups and snapshots</td><td>Problem snapshots and Production details → Crew markups</td></tr>
+<tr><td>49</td><td>Compare and reissue</td><td>Issued packs → Compare with last issue</td></tr>
+<tr><td>50</td><td>Commissioning test runs</td><td>Crew planning → Commissioning</td></tr>
+<tr><td>51</td><td>Build and strike sheets</td><td>Crew planning → Build &amp; strike</td></tr>
+<tr><td>52</td><td>Projector substitution</td><td>Show paperwork → Substitute equipment</td></tr>
+<tr><td>53</td><td>Issue board and sign-off</td><td>Show-day desk → Issue board and Sign-off</td></tr>
+<tr><td>54</td><td>Dependencies and operator handoff</td><td>Show-day desk → Dependencies and Operator sheets</td></tr>
+<tr><td>55</td><td>Show modes</td><td>Show-day desk → Show modes</td></tr>
+<tr><td>56</td><td>Equipment data sources</td><td>Show-day desk → Data sources</td></tr>
+<tr><td>57</td><td>Console update preview</td><td>Console Export → Console round-trip review</td></tr>
+  </tbody></table>
+</section>
 
 <section id="install">
 <h2>Install</h2>
@@ -232,6 +262,19 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
   <li><b>Backdrop</b>: a full-width cloth upstage.</li>
   <li><b>Onto selected</b>: puts the picture on the front, front and back, or all faces of the selected object.</li>
 </ul>
+</section>
+
+<section id="venue-drawing-import">
+  <h2>Interpret venue drawings</h2>
+  <ol class="steps">
+    <li>In <strong>Venue &amp; Stage</strong>, choose <strong>Import PDF / DXF</strong>. Use <strong>Choose PDF set</strong> to bring in the floor plan, roof plan and lighting sheets together.</li>
+    <li>Confirm each sheet’s scale. Use a detected scale bar or click the two ends of a known dimension, then enter its full distance in millimetres. Use <strong>Align</strong> to register sheets to common venue coordinates before adding markers.</li>
+    <li>Review rigging points, lighting bars, PA, projectors and screens on the sheet. A candidate can come from a recognised vector symbol or a searchable label. Use <strong>Mark location on sheet</strong> for other symbols or image-only scans.</li>
+    <li>Add equipment as location references. For each house rig point, enter the venue-confirmed roof height and maximum permitted load before accepting it. Enter equipment specifications and support separately.</li>
+  </ol>
+  <p>On an <strong>Elevation</strong>, confirm the printed scale and review the detected screen size. Mark the screen on the corresponding plan using those dimensions. On a <strong>Fixture schedule</strong>, review the unit, universe and address together, then export complete candidates for Console round-trip review. If the PDF has outlined text, use <strong>Read outlined text locally</strong> on macOS.</p>
+  <p>On a <strong>Distro patch</strong>, verify the physical outlet phase map before using its numbering in Power. The plan groups the rows by phase and keeps the original outlet numbers. Check the breaker and supply settings separately. Keep <strong>Load verification</strong> reports as source references and confirm current point ratings with the venue.</p>
+  <p>Choose a <b>.vwx</b> or <b>.vvn</b> file in the drawing picker to open its native-file workflow. Open it in the associated app or load a companion export. PDF carries the venue sheet, ASCII DXF carries layers, and MVR can carry fixtures with GDTF. For compatible Vectorworks files, link the separately installed Rodeo CLI with <b>Choose installed Rodeo</b> (select its <code>dist/rodeo.mjs</code>), then click <b>Convert with Rodeo</b>. Check the layer list, units and alignment before importing. For Vivien or a Vectorworks file Rodeo cannot read, use a companion export.</p>
 </section>
 
 <section id="rigging">
@@ -414,7 +457,7 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
 <figure><div class="shot"><img src="../images/pdf-export.jpg" alt="Export PDF set dialog with drawings, 3D views and paperwork checklists"></div><figcaption>LED build, data cabling and power cabling pages appear once a screen has LED panel data.</figcaption></figure>
 </section>
 
-<section id="crew-planning">
+<section id="automation">
   <h2>Auto cable and stagebox patch</h2>
   <ol>
     <li>Place the required sources in the drawing, then assign DMX addresses, run the power plan or draw signal links as appropriate.</li>
@@ -422,6 +465,11 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
     <li>Under <strong>Audio / PA → Stageboxes and amp patch</strong>, choose a stagebox or console, place it, and place one or more amplifier racks. Enter the rack input count and labels.</li>
     <li>Patch an individual output or use <strong>Auto cable amp inputs</strong> to fill the available outputs. Use <strong>Patch outs PDF</strong> or include <strong>Stagebox Patch Outs</strong> in the paperwork pack.</li>
   </ol>
+  <figure><div class="shot"><img loading="lazy" src="../images/stagebox-auto-cable.jpg" alt="Preview of three stagebox outputs routed to main, fill and sub amp inputs"></div><figcaption>Choose a route method, review the proposed cables and their stock lengths, then apply.</figcaption></figure>
+  <figure><div class="shot"><img loading="lazy" src="../images/phase-ordered-power.jpg" alt="The power table groups a distro’s numbered outlets by L1, L2 and L3"></div><figcaption>A 12-outlet plan shows four positions per phase. Match the outlet and phase labels to the actual distro.</figcaption></figure>
+</section>
+
+<section id="show-day">
   <h2>Show-day desk</h2>
   <ol>
     <li>Open <strong>Show paperwork → Show-day desk</strong>. Track a check, crew note or snapshot and assign an owner. Use <strong>Sign-off</strong> after issuing the design and resolving blockers.</li>
@@ -431,6 +479,10 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
     <li>Review the installed data under <strong>Data sources</strong>. Record the manufacturer's document and revision alongside any project overrides.</li>
     <li>When opening a revised MVR, choose <strong>Preview updates to existing fixtures</strong>. Check the fields to accept, then apply them together. A moved fixture must remain on its mounted chord.</li>
   </ol>
+  <figure><div class="shot"><img loading="lazy" src="../images/show-day-issue.jpg" alt="A video department issue with its status, severity and owner fields"></div><figcaption>Assign follow-up on the Issue board before reviewing department sign-off.</figcaption></figure>
+</section>
+
+<section id="crew-planning">
   <h2>Change review and show-day checks</h2>
   <ol>
     <li>Issue a show pack to save a comparison baseline. Open <strong>Compare with last issue</strong>, then click a change marker to see the affected outputs.</li>
@@ -447,6 +499,8 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
     <li><strong>Load-in route.</strong> Import a scaled venue plan, click the route in loading order and link waypoints to clearance checkpoints. Export the route sheet from Crew planning.</li>
     <li><strong>Crew markups.</strong> Export the offline markup pack from Production details. Review the crew’s returned JSON, add selected notes to the queue and open the linked objects in the project.</li>
   </ol>
+  <figure><div class="shot"><img loading="lazy" src="../images/load-in-checkpoint.jpg" alt="A numbered load-in route with the dock door fit-through checkpoint selected"></div><figcaption>A waypoint links to the measured fit-through check for that part of the route.</figcaption></figure>
+  <figure><div class="shot"><img loading="lazy" src="../images/led-numbered-pattern.png" alt="Numbered LED cabinet test pattern exported from the demo wall"></div><figcaption>The exported numbered pattern helps match the artwork raster to the cabinet positions and orientations.</figcaption></figure>
   <ol>
     <li><strong>Set-out</strong> uses two floor datums. Enter measured stage coordinates against a target to flag deviations, or export baseline offsets, heights and diagonals.</li>
     <li><strong>Changeover</strong> compares saved variants or work states. Add prerequisites to order tasks before exporting the plan.</li>

@@ -1,3 +1,7 @@
+import { evidenceKind } from '../engine/venueEvidence'
+import { identifyNativeDrawing, nativeDrawingSources, type NativeDrawingKind } from '../library/nativeDrawing'
+import { importMVR } from '../export/console'
+import { fixtureForProject } from '../library/specRegistry'
 import { saveRestorePoint } from '../lib/restorePoints'
 import { offerLedSupport } from './VenueRigging'
 import { mergeGdtfFiles } from '../library/gdtf'
@@ -513,56 +517,122 @@ export function UnderlayImportModal() {
   const vivien = useStore((s) => s.importVivien)
   const set = useStore((s) => s.set)
   const commit = useStore((s) => s.commit)
+  const [native, setNative] = useState<{ name: string; path: string; kind: NativeDrawingKind; companions: string[] }>()
+  const [nativeNotice, setNativeNotice] = useState('')
   const [file, setFile] = useState<{ name: string; kind: 'pdf' | 'dxf' } | null>(null)
-  const [pdf, setPdf] = useState<PdfInfo | null>(null)
+  const [pdfs, setPdfs] = useState<{ name: string; data: PdfInfo }[]>([])
   const [dxf, setDxf] = useState<DxfInfo | null>(null)
-  const [pages, setPages] = useState<Set<number>>(new Set([1]))
+  const [pages, setPages] = useState<Set<string>>(new Set())
   const [layers, setLayers] = useState<Set<string>>(new Set())
   const [scale, setScale] = useState(100)
   const [unitScale, setUnitScale] = useState(0.001)
+  const [centreDxf, setCentreDxf] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState('')
   const [err, setErr] = useState('')
-  const pick = async () => {
+  const loadDrawing = async (input: { name: string; path: string; data: Uint8Array }, fromNative?: NativeDrawingKind) => {
+    const ext = input.name.split('.').at(-1)?.toLowerCase()
+    if (ext === 'vwx' || ext === 'vvn') {
+      const kind = identifyNativeDrawing(input.name, input.data)
+      if (!kind) throw new Error('This file does not match the known ' + ext.toUpperCase() + ' drawing header.')
+      const companions = await window.api.findDrawingCompanions(input.path)
+      setNative({ name: input.name, path: input.path, kind, companions })
+      setFile(null)
+      return
+    }
+    if (ext === 'pdf') {
+      setPdfs([{ name: input.name, data: await openPdf(input.data, { firstThumbnailOnly: evidenceKind(input.name) === 'load-report' }) }])
+      setPages(new Set(['0:1']))
+      setFile({ name: input.name, kind: 'pdf' })
+      return
+    }
+    if (ext === 'mvr') {
+      const original = useStore.getState().project
+      const result = await importMVR(input.data, original)
+      if (!result.objects.length) throw new Error('No supported objects or fixtures with GDTF profiles were found in this MVR.')
+      await saveRestorePoint(original, 'Before native drawing companion import')
+      if (useStore.getState().project !== original) throw new Error('The drawing changed during import.')
+      commit((p) => {
+        const ids = new Map(result.types.map((type) => {
+          const stored = fixtureForProject(p.fixtureTypes, type)
+          p.fixtureTypes[stored.id] = stored
+          return [type.id, stored.id]
+        }))
+        for (const object of result.objects) {
+          if (object.kind === 'fixture') object.typeId = ids.get(object.typeId) ?? object.typeId
+          if (!p.layers.some((layer) => layer.name === object.layer)) p.layers.push({ name: object.layer, color: '#8896a7', visible: true })
+          p.objects.push(object)
+        }
+      })
+      set({ showUnderlay: false, importVivien: false, status: 'Imported ' + result.objects.length + ' objects from ' + input.name })
+      return
+    }
+    if (ext !== 'dxf') throw new Error('Choose an ASCII DXF, PDF or MVR export.')
+    const info = parseDxf(new TextDecoder().decode(input.data), vivien === true || fromNative === 'vvn')
+    if (!info.layers.length) throw new Error('No supported linework or rig points were found in this ASCII DXF.')
+    setDxf(info); setCentreDxf(true); setUnitScale(info.unitScale); setLayers(new Set(info.layers.map((l) => l.name)))
+    setFile({ name: input.name, kind: 'dxf' })
+  }
+  const read = async (action: () => Promise<void>) => {
+    setErr(''); setNativeNotice(''); setBusy(true)
+    try { await action() } catch (error) { setErr((error as Error).message) }
+    finally { setBusy(false) }
+  }
+  const pick = () => read(async () => {
+    const [input] = await window.api.openFiles(vivien ? [{ name: 'Vivien project or DXF', extensions: ['vvn', 'dxf'] }]
+      : [{ name: 'Drawings', extensions: ['pdf', 'dxf', 'vwx', 'vvn'] }])
+    if (!input) return
+    setNative(undefined)
+    setFile(null)
+    await loadDrawing(input)
+  })
+  const pickPdfSet = async () => {
     setErr('')
-    const f = await window.api.openFiles(vivien ? [{ name: 'Vivien DXF export', extensions: ['dxf'] }] : [{ name: 'Drawings', extensions: ['pdf', 'dxf'] }, { name: 'Vectorworks / DWG (export DXF first)', extensions: ['vwx', 'dwg'] }])
-    if (!f[0]) return
-    const ext = f[0].name.split('.').pop()!.toLowerCase()
-    if (ext === 'vwx' || ext === 'dwg') return setErr(`${ext.toUpperCase()} is a closed format. In ${ext === 'vwx' ? 'Vectorworks use File › Export › DXF/DWG, PDF or MVR' : 'AutoCAD use Save As › DXF'}, then import that file here (MVR goes through File › Import MVR).`)
+    setNative(undefined)
     setBusy(true)
     try {
-      if (ext === 'pdf') {
-        setPdf(await openPdf(f[0].data))
-        setFile({ name: f[0].name, kind: 'pdf' })
-      } else {
-        const info = parseDxf(new TextDecoder().decode(f[0].data), vivien === true)
-        if (!info.layers.length) throw new Error('No supported geometry or rig points were found. Export an ASCII DXF with linework or 3D faces.')
-        setDxf(info)
-        setUnitScale(info.unitScale)
-        setLayers(new Set(info.layers.map((l) => l.name)))
-        setFile({ name: f[0].name, kind: 'dxf' })
-      }
-    } catch (e) {
-      setErr(String(e))
-    }
-    setBusy(false)
+      const files = await window.api.openFiles([{ name: 'Venue PDFs', extensions: ['pdf'] }], true)
+      if (!files.length) return
+      setFile(null)
+      const setData = []
+      for (const input of files) setData.push({ name: input.name, data: await openPdf(input.data, { firstThumbnailOnly: evidenceKind(input.name) === 'load-report' }) })
+      setPdfs(setData)
+      setPages(new Set(setData.flatMap((entry, i) => evidenceKind(entry.name) === 'load-report' ? [i + ':1'] : entry.data.pages.map((page) => i + ':' + page.index))))
+      setFile({ name: files.length === 1 ? files[0].name : files.length + ' PDF drawings', kind: 'pdf' })
+    } catch (error) { setErr(String(error)) }
+    finally { setBusy(false) }
   }
   const doImport = async () => {
     setBusy(true)
     try {
       const original = useStore.getState().project
       const out: Underlay[] = []
-      if (file?.kind === 'pdf' && pdf) for (const i of [...pages].sort((a, b) => a - b)) out.push(await pdfPageUnderlay(pdf, i, scale, file.name))
-      if (file?.kind === 'dxf' && dxf) out.push(dxfUnderlay(dxf, file.name, [...layers], unitScale, true))
+      if (file?.kind === 'pdf') for (const [i, document] of pdfs.entries()) {
+        for (const page of document.data.pages) if (pages.has(i + ':' + page.index)) {
+          setProgress('Reading sheet ' + (out.length + 1) + ' of ' + pages.size + ' · ' + document.name)
+          out.push(await pdfPageUnderlay(document.data, page.index, scale, document.name))
+        }
+      }
+      if (file?.kind === 'dxf' && dxf) out.push(dxfUnderlay(dxf, file.name, [...layers], unitScale, centreDxf))
       const count = out.reduce((sum, u) => sum + (u.rigPoints?.length ?? 0), 0)
       if (!out.length) return
+      if (file?.kind === 'pdf' && out.length > 1) {
+        const firstPlan = out.find((sheet) => sheet.visible)
+        out.forEach((sheet) => { sheet.visible = sheet === firstPlan })
+      }
+      if (native) for (const underlay of out) underlay.sourceDrawing = { name: native.name, format: native.kind }
       await saveRestorePoint(original, vivien ? 'Before CAST Vivien import' : 'Before drawing import')
       if (useStore.getState().project !== original) throw new Error('The drawing changed during import. Choose Import again.')
       commit((p) => { p.underlays.push(...out) })
-      set({ showUnderlay: false, importVivien: false, showHousePoints: count > 0, status: `Imported ${out.length} drawing sheets · ${count} candidate rigging points` })
+      const pdfSheet = out.find((u) => u.venueDrawing)
+      set({ showUnderlay: false, importVivien: false, showHousePoints: !pdfSheet && count > 0,
+        ...(pdfSheet ? { showTools: 'venue-drawing', venueDrawingId: pdfSheet.id } : {}),
+        status: `Imported ${out.length} drawing sheets · ${pdfSheet ? out.reduce((n, u) => n + (u.venueDrawing?.marks.length ?? 0), 0) + ' drawing candidates' : count + ' candidate rigging points'}` })
     } catch (error) {
       setErr(String(error))
     } finally {
       setBusy(false)
+      setProgress('')
     }
   }
   const close = () => set({ showUnderlay: false, importVivien: false })
@@ -574,19 +644,59 @@ export function UnderlayImportModal() {
       footer={<><span className="hint" style={{ margin: 0 }}>{file?.name ?? 'PDF pages or DXF layers'}</span><div className="row" style={{ flex: 'none' }}><button className="btn" onClick={close}>Cancel</button><button className="btn primary" disabled={!file || busy || (file.kind === 'dxf' ? !layers.size : !pages.size)} onClick={doImport}>{busy ? 'Working…' : 'Import'}</button></div></>}
     >
       {vivien && <p className="hint">Export the desired scene or layers from Vivien as ASCII DXF. Supported linework and face edges appear as a layered reference with their original elevations. Use it to trace and position OpenRig objects.</p>}
-      <div className="btns"><button className="btn primary" onClick={pick}>{vivien ? 'Choose Vivien DXF…' : 'Choose PDF or DXF…'}</button></div>
+      <div className="btns"><button className="btn primary" onClick={pick} disabled={busy}>{vivien ? 'Choose VVN or DXF…' : 'Choose drawing…'}</button>
+        {!vivien && <button className="btn" disabled={busy} onClick={pickPdfSet}>Choose PDF set…</button>}</div>
+      {progress && <p role="status">{progress}</p>}
       {err && <p className="warn">{err}</p>}
-      {file?.kind === 'pdf' && pdf && (
+      {native && <section className="section">
+        <h4>{nativeDrawingSources[native.kind].name} · {native.name}</h4>
+        <p className="hint">OpenRig has recognised the native file. Import a PDF for venue symbols, an ASCII DXF for drawing layers, or a supported MVR for fixtures. Use a companion export from the same design.</p>
+        {native.kind === 'vwx' && <>
+          <p className="hint">Rodeo can convert supported Vectorworks files locally into DXF layers. Check the preview, scale and alignment before importing.</p>
+          <div className="btns">
+            <button className="btn" disabled={busy} onClick={() => void read(async () => {
+              if (await window.api.chooseRodeo()) setNativeNotice('Rodeo linked. You can now convert this drawing.')
+            })}>Choose installed Rodeo…</button>
+            <button className="btn" disabled={busy} onClick={() => void read(async () => {
+              setProgress('Converting locally with Rodeo…')
+              try { await loadDrawing(await window.api.convertRodeoDrawing(native.path), native.kind); setCentreDxf(false) }
+              finally { setProgress('') }
+            })}>Convert with Rodeo</button>
+            <a className="btn" href="https://github.com/rodeobuild/rodeo/blob/main/cli/README.md" target="_blank" rel="noreferrer">Rodeo setup</a>
+          </div>
+        </>}
+        <div className="btns">
+          <button className="btn" disabled={busy} onClick={() => void read(async () => {
+            await window.api.openDrawingSource(native.path)
+            setNativeNotice('Requested the associated app. Export the drawing, then choose the export below.')
+          })}>Open in associated app…</button>
+          <button className="btn" disabled={busy} onClick={() => void read(async () => {
+            const [chosen] = await window.api.openFiles([{ name: 'Drawing export', extensions: ['pdf', 'dxf', 'mvr'] }])
+            if (chosen) await loadDrawing(chosen, native.kind)
+          })}>Choose companion export…</button>
+          <button className="btn" disabled={busy} onClick={() => void read(async () => {
+            const companions = await window.api.findDrawingCompanions(native.path)
+            setNative({ ...native, companions })
+          })}>Find matching exports</button>
+        </div>
+        {native.companions.map((name) => <button key={name} className="btn small" disabled={busy} onClick={() => void read(async () => {
+          await loadDrawing(await window.api.readDrawingCompanion(native.path, name), native.kind)
+        })}>Load {name}</button>)}
+        {nativeNotice && <p role="status">{nativeNotice}</p>}
+        <a href={nativeDrawingSources[native.kind].guide} target="_blank" rel="noreferrer">{nativeDrawingSources[native.kind].app} export guide</a>
+      </section>}
+      {file?.kind === 'pdf' && pdfs.length > 0 && (
         <>
           <Field label="Drawing scale"><div className="row"><span style={{ flex: 'none' }}>1 :</span><Num value={scale} min={1} onChange={setScale} /></div></Field>
-          <p className="hint">Choose the sheets to bring in. Each becomes its own underlay you can move and rotate.</p>
+          <p className="hint">Choose the sheets to bring in. The first plan in the set is shown in the scene. Review all sheets in Interpret venue drawings.</p>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 8 }}>
-            {pdf.pages.map((pg) => (
-              <label key={pg.index} className="card" style={{ cursor: 'default', outline: pages.has(pg.index) ? '1px solid var(--accent)' : 'none' }}>
-                <img src={pg.thumb} style={{ width: '100%', background: '#fff' }} />
-                <div className="chk"><input type="checkbox" checked={pages.has(pg.index)} onChange={() => setPages((s) => { const n = new Set(s); n.has(pg.index) ? n.delete(pg.index) : n.add(pg.index); return n })} /> Page {pg.index} · {mmTxt((pg.widthPt / 72) * 0.0254 * scale)} wide</div>
+            {pdfs.flatMap((document, i) => document.data.pages.map((pg) => {
+              const key = i + ':' + pg.index
+              return <label key={key} className="card" style={{ cursor: 'default', outline: pages.has(key) ? '1px solid var(--accent)' : 'none' }}>
+                <img hidden={!pg.thumb} src={pg.thumb || undefined} style={{ width: '100%', background: '#fff' }} />
+                <div className="chk"><input type="checkbox" checked={pages.has(key)} onChange={() => setPages((s) => { const n = new Set(s); n.has(key) ? n.delete(key) : n.add(key); return n })} /> {pdfs.length > 1 && document.name + ' · '}Page {pg.index} · {mmTxt((pg.widthPt / 72) * 0.0254 * scale)} wide</div>
               </label>
-            ))}
+            }))}
           </div>
         </>
       )}
@@ -597,7 +707,8 @@ export function UnderlayImportModal() {
               <option value={0.001}>Millimetres</option><option value={0.01}>Centimetres</option><option value={1}>Metres</option><option value={0.0254}>Inches</option><option value={0.3048}>Feet</option>
             </select>
           </Field>
-          <p className="hint">File says: {dxf.unitName}. Size: {((dxf.bounds.maxX - dxf.bounds.minX) * unitScale).toFixed(2)} × {((dxf.bounds.maxY - dxf.bounds.minY) * unitScale).toFixed(2)} m. Drawing is centred on X with its lowest Y at the downstage edge.</p>
+          <p className="hint">File says: {dxf.unitName}. Size: {((dxf.bounds.maxX - dxf.bounds.minX) * unitScale).toFixed(2)} × {((dxf.bounds.maxY - dxf.bounds.minY) * unitScale).toFixed(2)} m.</p>
+          <label className="chk"><input type="checkbox" checked={centreDxf} onChange={(e) => setCentreDxf(e.target.checked)} /> Centre drawing and align its lowest Y to the downstage edge</label>
           <div className="btns"><button className="btn small" onClick={() => setLayers(new Set(dxf.layers.map((l) => l.name)))}>All</button><button className="btn small" onClick={() => setLayers(new Set())}>None</button></div>
           <div className="list" style={{ maxHeight: 320 }}>
             {dxf.layers.map((l) => (

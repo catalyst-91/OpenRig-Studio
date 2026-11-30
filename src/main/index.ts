@@ -1,7 +1,9 @@
+import { recogniseDrawingText } from './venueOcr'
+import { convertRodeoDrawing } from './rodeo'
 import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, safeStorage, session, shell, systemPreferences } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { DmxEngine } from './dmx'
-import { join, basename, extname } from 'node:path'
+import { join, basename, extname, dirname } from 'node:path'
 import { promises as fs, constants, existsSync } from 'node:fs'
 import os from 'node:os'
 import { createHash } from 'node:crypto'
@@ -91,15 +93,76 @@ ipcMain.handle('sys:info', async () => {
 })
 
 // ---------- generic file IO ----------
+const recentNativeDrawings = new Set<string>()
+const nativeExtensions = new Set(['.vwx', '.vvn'])
+const companionExtensions = new Set(['.pdf', '.dxf', '.mvr'])
 ipcMain.handle('file:open', async (_e, opts: { filters: Electron.FileFilter[]; multi?: boolean }) => {
   const r = await dialog.showOpenDialog(win!, {
     filters: opts.filters,
     properties: opts.multi ? ['openFile', 'multiSelections'] : ['openFile']
   })
   if (r.canceled) return []
+  for (const path of r.filePaths) {
+    if (!nativeExtensions.has(extname(path).toLowerCase())) continue
+    recentNativeDrawings.add(path)
+    if (recentNativeDrawings.size > 32) recentNativeDrawings.delete(recentNativeDrawings.values().next().value!)
+  }
   return Promise.all(
     r.filePaths.map(async (p) => ({ path: p, name: basename(p), data: new Uint8Array(await fs.readFile(p)) }))
   )
+})
+
+const rodeoPreference = () => userDir('rodeo-path.txt')
+ipcMain.handle('drawing:choose-rodeo', async () => {
+  const result = await dialog.showOpenDialog(win!, {
+    title: 'Choose Rodeo’s installed dist/rodeo.mjs file',
+    filters: [{ name: 'Rodeo CLI module', extensions: ['mjs'] }],
+    properties: ['openFile']
+  })
+  if (result.canceled) return false
+  const path = result.filePaths[0]
+  if (basename(path) !== 'rodeo.mjs') throw new Error('Select the installed Rodeo CLI file named rodeo.mjs.')
+  await fs.writeFile(rodeoPreference(), path, 'utf8')
+  return true
+})
+let rodeoBusy = false
+ipcMain.handle('drawing:convert-rodeo', async (_e, path: unknown) => {
+  if (typeof path !== 'string' || !recentNativeDrawings.has(path) || extname(path).toLowerCase() !== '.vwx')
+    throw new Error('Choose the Vectorworks drawing again.')
+  const cli = await fs.readFile(rodeoPreference(), 'utf8').catch(() => '')
+  if (!cli || basename(cli) !== 'rodeo.mjs' || !(await fs.stat(cli).catch(() => null))?.isFile())
+    throw new Error('Choose the installed Rodeo CLI before converting.')
+  if (rodeoBusy) throw new Error('Another Rodeo conversion is running.')
+  rodeoBusy = true
+  try { return await convertRodeoDrawing(cli, path) }
+  finally { rodeoBusy = false }
+})
+
+ipcMain.handle('drawing:recognise', (_e, image: unknown) => recogniseDrawingText(image))
+
+ipcMain.handle('drawing:open-source', async (_e, path: unknown) => {
+  if (typeof path !== 'string' || !recentNativeDrawings.has(path)) throw new Error('Choose the source drawing again.')
+  const error = await shell.openPath(path)
+  if (error) throw new Error('No associated editor could open this drawing. Open it in the source application and export a copy.')
+})
+
+ipcMain.handle('drawing:find-companions', async (_e, path: unknown) => {
+  if (typeof path !== 'string' || !recentNativeDrawings.has(path)) throw new Error('Choose the source drawing again.')
+  const stem = basename(path, extname(path)).toLowerCase()
+  const folder = dirname(path)
+  return (await fs.readdir(folder, { withFileTypes: true })).filter((entry) =>
+    entry.isFile() && companionExtensions.has(extname(entry.name).toLowerCase()) &&
+    basename(entry.name, extname(entry.name)).toLowerCase() === stem).map((entry) => entry.name).sort()
+})
+
+ipcMain.handle('drawing:read-companion', async (_e, source: unknown, name: unknown) => {
+  if (typeof source !== 'string' || !recentNativeDrawings.has(source) || typeof name !== 'string' ||
+    name !== basename(name) || !companionExtensions.has(extname(name).toLowerCase()) ||
+    basename(name, extname(name)).toLowerCase() !== basename(source, extname(source)).toLowerCase())
+    throw new Error('Choose a companion export for this drawing.')
+  const path = join(dirname(source), name)
+  if (!(await fs.lstat(path)).isFile()) throw new Error('Choose a regular local companion file.')
+  return { path, name, data: new Uint8Array(await fs.readFile(path)) }
 })
 
 ipcMain.handle('file:save', async (_e, opts: { defaultName: string; filters: Electron.FileFilter[]; data: Uint8Array | string }) => {

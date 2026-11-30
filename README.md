@@ -47,16 +47,24 @@ The step bar runs in the order a show is built:
 | 2 | **Rig Points & Hoists** | Chain motors, chain blocks, dead hangs, ground support; millimetre bridles; full rig stack per motor |
 | 3 | **Truss** | Straight and round truss, five-chord F45, automatic corner cubes and individual chord mounting |
 | 4 | **Lighting** | GDTF files from Downloads or manual import, plus GDTF Share search and download |
-| 5 | **Audio / PA** | ~150 speakers and flying frames with frame limits, auto-splay, CoG-balanced picks, delays and octave-band audience SPL maps |
+| 5 | **Audio / PA** | ~150 speakers and flying frames with frame limits, auto-splay, CoG-balanced picks, delays, octave-band audience SPL maps and stagebox output patching |
 | 6 | **LED Walls** | Flown wall support planning, wall rigging, processor and cabling setup |
 | 7 | **Projection** | Projector and lens library, throw and edge blends, mapping previews for walls, tables and set pieces |
 | 8 | **Structural Check** | Beam analysis of every truss, hoist loads × dynamic factor, 3D heat map, connection check |
-| 9 | **Patch & Power** | DMX auto-patch and checker; power plan across house circuits and 3-phase distros |
+| 9 | **Patch & Power** | DMX auto-patch, automatic cable runs and a phase-ordered power plan across house circuits and 3-phase distros |
 | 10 | **Visualise & DMX** | Art-Net / sACN input and output, built-in faders, media on LED walls |
 | 11 | **Plot & Paperwork** | Plots, elevations, schedules, reports, attachment pages, preflight, revisions, crew labels and handover packages |
 | 12 | **Console Export** | grandMA3, grandMA2 / MA 3D, ETC Eos, ChamSys, any MVR app, Vectorworks/Lightwright, CSV, DXF, array sheets |
 
 Not sure where to start? **Layout Assistant** asks about the stage, truss, hoists, lights and PA, then builds a working rig.
+
+## Help and how-to videos
+
+- [Graphical help](docs/help/index.html) for step-by-step screen instructions and diagrams.
+- [User guide](docs/USER-GUIDE.md) for reference and printable instructions.
+- [Recent tutorial topics](docs/USER-GUIDE.md#recent-how-to-videos) for episodes 40–57, from automatic cable planning and stagebox patch outs to show-day review. In the separate video collection, choose **Male Australian narration → New tutorial index.html**.
+
+![Stagebox auto-cabling preview with three amp input runs](docs/images/stagebox-auto-cable.jpg)
 
 ## Production workflows
 
@@ -273,3 +281,13 @@ Equipment names and trademarks belong to their owners. The data is gathered from
 - **Show paperwork → Cable routes → Auto cable existing connections** drafts cable runs from a mounted truss, a patched DMX universe, a distro's assignment, the amp inputs on one side of the stage plan, or existing signal links. Choose a placed source where needed, preview lengths and warnings, then apply. Re-running a group updates generated runs and keeps manual and edited runs.
 - **Audio / PA → Stageboxes and amp patch** places analogue snakes, digital stageboxes, console output devices and amp racks. Set the rack input count and optional channel labels. Patch individual outputs or fill available outputs automatically from a chosen starting port.
 - **Stagebox Patch Outs** lists physical outputs, signal names, amp inputs, cable IDs, stock lengths and spares. Export from the audio tool as PDF or CSV, or include the sheets in the PDF paperwork pack. Digital transport links are drawn separately from line-level XLR runs.
+
+### Interpreting venue drawings
+
+Under **Venue & Stage → Import PDF / DXF**, use **Choose PDF set** to load related venue sheets together. **Interpret venue drawings** reads searchable labels and supported CAD vector symbols for rig points, lighting bars, PA, projectors and screens. Confirm the scale using a printed scale bar or a known drawing dimension, align the sheets, then review and add locations. Manually mark symbols on scans or drawings with unfamiliar graphics. House rig points require an individually confirmed height and load rating.
+
+The drawing picker recognises supported Vectorworks `.vwx` and CAST Vivien `.vvn` headers. It can open the source in the associated app and find a matching PDF, ASCII DXF or MVR companion export. For supported Vectorworks files, **Convert with Rodeo** can generate the DXF locally and open the layer and units preview. For Vivien, use a companion export.
+
+Install the [standalone Rodeo CLI](https://github.com/rodeobuild/rodeo/blob/main/cli/README.md) separately with `npm install -g @rodeo.build/cli` (Node 22+). In OpenRig, select your VWX, click **Choose installed Rodeo** and select `@rodeo.build/cli/dist/rodeo.mjs` under the folder reported by `npm root -g`. Then click **Convert with Rodeo**. Review the size and layer list before importing. The DXF origin is kept by default for Rodeo imports. Use a companion export if the converter cannot read a file. Use MVR when you need compatible fixture and GDTF data.
+
+Related venue sheets are classified separately. Elevations supply screen dimensions, fixture schedules supply reviewable patch candidates, and distro patches can supply the physical outlet-to-phase map while keeping the power plan sorted by phase. Outline-only schedules, universe tables and DMX cable counts can be read with local text recognition on macOS. Historical load verification is retained as supporting paperwork.
