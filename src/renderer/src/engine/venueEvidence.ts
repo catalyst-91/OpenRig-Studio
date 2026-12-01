@@ -4,12 +4,13 @@ export interface EvidenceText { text: string; x: number; y: number; w: number; h
 export interface RackOutlet { outlet: number; phase: Phase; reportedA?: number; loads: string[] }
 export interface ScheduleRow { unit: number; universe?: number; address?: number; equipment?: string; position?: string; circuit?: string }
 export interface VenueEvidence {
-  kind: 'plan' | 'elevation' | 'fixture-schedule' | 'universe' | 'dmx' | 'distro' | 'load-report'
+  kind: 'plan' | 'elevation' | 'fixture-schedule' | 'universe' | 'dmx' | 'distro' | 'load-report' | 'electrical'
   rack?: RackOutlet[]
   breakerA?: number
   schedule?: ScheduleRow[]
   universes?: { number?: number; purpose: string }[]
   cableCounts?: { sizeM: number; allocated?: number; spare?: number; total?: number }[]
+  dimensionsM?: number[]
   ocr?: boolean
 }
 const middleY = (item: EvidenceText) => item.y + item.h / 2
@@ -23,6 +24,7 @@ export function evidenceKind(filename: string, words: EvidenceText[] = []): Venu
   if (/fixture\s+schedule|instrument\s+schedule/i.test(title)) return 'fixture-schedule'
   if (/universe\s+layout|DMX Universes/i.test(title)) return 'universe'
   if (/DMX\s+layout/i.test(title)) return 'dmx'
+  if (/\b(?:power\s*layout|electrical\s+services)\b/i.test(title)) return 'electrical'
   if (/\belevation\b/i.test(title)) return 'elevation'
   return 'plan'
 }
@@ -117,7 +119,13 @@ export function readCableCounts(text: EvidenceText[]) {
 export function parseVenueEvidence(name: string, text: EvidenceText[], ocr = false): VenueEvidence {
   const kind = evidenceKind(name, text)
   const rating = text.map((item) => item.text.match(/\b(\d+(?:\.\d+)?)\s*(?:amp|a)\s*\/\s*\d+\s*way\b/i)?.[1]).find(Boolean)
-  return { kind, ...(ocr ? { ocr } : {}),
+  const dimensionsM = kind === 'plan' ? [...new Set(text.flatMap(({ text }) => {
+    const label = text.trim().match(/^(\d+(?:\.\d+)?)\s*(mm|m)$/i)
+    if (!label) return []
+    const metres = Number(label[1]) / (label[2].toLowerCase() === 'mm' ? 1000 : 1)
+    return metres > 0 && metres <= 500 ? [metres] : []
+  }))].slice(0, 24) : []
+  return { kind, ...(dimensionsM.length ? { dimensionsM } : {}), ...(ocr ? { ocr } : {}),
     ...(kind === 'distro' ? { rack: readRackOutlets(text), breakerA: rating ? Number(rating) : undefined } : {}),
     ...(kind === 'fixture-schedule' ? { schedule: readFixtureSchedule(text) } : {}),
     ...(kind === 'universe' ? { universes: readUniverseTable(text) } : {}),

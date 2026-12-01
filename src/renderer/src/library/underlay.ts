@@ -1,6 +1,9 @@
 import { parseVenueEvidence } from '../engine/venueEvidence'
 // Import PDF pages and DXF layers as scaled underlays.
 import * as pdfjs from 'pdfjs-dist'
+import jbig2Url from 'pdfjs-dist/wasm/jbig2.wasm?url&inline'
+import jpeg2000Url from 'pdfjs-dist/wasm/openjpeg.wasm?url&inline'
+import colourProfileUrl from 'pdfjs-dist/wasm/qcms_bg.wasm?url&inline'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import DxfParser from 'dxf-parser'
 import type { HouseRigPoint, Underlay } from '../lib/types'
@@ -10,13 +13,25 @@ import { rigPointLabel, rigPointLayer } from '../engine/houseRigging'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
+const pdfDecoders: Record<string, string> = {
+  'jbig2.wasm': jbig2Url, 'openjpeg.wasm': jpeg2000Url, 'qcms_bg.wasm': colourProfileUrl
+}
+
+class PdfDecoderData {
+  async fetch({ filename }: { filename: string }) {
+    const url = pdfDecoders[filename]
+    if (!url) throw new Error('Unsupported PDF decoder: ' + filename)
+    return new Uint8Array(await (await fetch(url)).arrayBuffer())
+  }
+}
+
 export interface PdfInfo {
   pages: { index: number; widthPt: number; heightPt: number; thumb: string }[]
   doc: pdfjs.PDFDocumentProxy
 }
 
 export async function openPdf(data: Uint8Array, options: { firstThumbnailOnly?: boolean } = {}): Promise<PdfInfo> {
-  const doc = await pdfjs.getDocument({ data: data.slice() }).promise
+  const doc = await pdfjs.getDocument({ data: data.slice(), useWorkerFetch: false, BinaryDataFactory: PdfDecoderData }).promise
   const pages: PdfInfo['pages'] = []
   for (let i = 1; i <= doc.numPages; i++) {
     const page = await doc.getPage(i)
@@ -136,7 +151,9 @@ function pdfPlanShapes(ops: Awaited<ReturnType<pdfjs.PDFPageProxy['getOperatorLi
       const dy = path?.length === 6 ? path[5] - path[2] : 0
       const direction = (a * dx + c * dy) * (b * dx + d * dy)
       const diagonal = direction === 0 ? undefined : direction > 0 ? 1 : -1
-      result.push({ x, y, diagonal, w: Math.max(...xs) - x, h: Math.max(...ys) - y,
+      const point = (x: number, y: number) => ({ x: a*x+c*y+e, y: b*x+d*y+f })
+      const endpoints: PdfPlanShape['endpoints'] = path?.length === 6 ? [point(path[1], path[2]), point(path[4], path[5])] : undefined
+      result.push({ x, y, diagonal, endpoints, w: Math.max(...xs) - x, h: Math.max(...ys) - y,
         stroke: stroked.has(operation) ? state.stroke : undefined, fill: filled.has(operation) ? state.fill : undefined,
         dashed: state.dashed, complexity: paths?.[0]?.length ?? 0 })
     }

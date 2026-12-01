@@ -1,3 +1,4 @@
+import { inferFurniture, wallOutline } from '../src/renderer/src/engine/venueFurniture'
 import { describe, expect, it } from 'vitest'
 import { calibrateVenueSheet, inferVenueMarks, nearbyReviewedPoint, type PdfPlanShape } from '../src/renderer/src/engine/venueDrawing'
 import { identifyNativeDrawing } from '../src/renderer/src/library/nativeDrawing'
@@ -64,5 +65,24 @@ describe('venue drawing review', () => {
     expect(identifyNativeDrawing('hall.VVN', bytes('\0CAST Common Header\0WygR35_Vivien2025\0'))).toBe('vvn')
     expect(identifyNativeDrawing('hall.VVN', bytes('CAST Common Header Wysiwyg file'))).toBeUndefined()
     expect(identifyNativeDrawing('hall.vwx', bytes('%PDF-1.7'))).toBeUndefined()
+  })
+})
+
+describe('venue furniture and walls', () => {
+  it('keeps curved and traced wall outlines within their picked bounds', () => {
+    const a = { x: -15, y: -10 }, b = { x: 15, y: 10 }
+    const oval = wallOutline([a, b], 'oval')
+    expect(oval).toHaveLength(48)
+    expect(Math.min(...oval.map((p) => p.x))).toBe(-15)
+    expect(Math.max(...oval.map((p) => p.y))).toBe(10)
+    expect(wallOutline([a, b], 'trace')).toEqual([])
+    expect(wallOutline([a, b], 'rectangle')).toHaveLength(4)
+  })
+
+  it('ignores a lone round decoration but keeps repeated banquet outlines', () => {
+    const shape = { x: 240, y: 220, w: 11.5, h: 13.2, complexity: 132, stroke: '#000000' }
+    expect(inferFurniture([shape], 842, 595)).toEqual([])
+    const furniture = inferFurniture(Array.from({ length: 5 }, (_, i) => ({ ...shape, x: shape.x + i * 24 })), 842, 595)
+    expect(furniture.map((f) => f.kind)).toEqual(Array(5).fill('table'))
   })
 })

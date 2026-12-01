@@ -11,6 +11,7 @@ describe('related venue documents', () => {
     expect(evidenceKind('Venue Sht-6-Elevation.pdf')).toBe('elevation')
     expect(evidenceKind('Room 4-DMX Layout.pdf')).toBe('dmx')
     expect(evidenceKind('Venue Load Verification 2019.pdf')).toBe('load-report')
+    expect(evidenceKind('E30 G05-Main Auditorium power layout.pdf')).toBe('electrical')
   })
 
   it('positions screens in the elevation view without treating them as plan locations', () => {
@@ -44,6 +45,13 @@ describe('related venue documents', () => {
       expect.objectContaining({ unit: 1, universe: 7, address: 21 }),
       expect.objectContaining({ unit: 2, universe: 8, address: undefined })
     ])
+  })
+
+  it('retains printed dimensions for review without treating them as room extents', () => {
+    const result = parseVenueEvidence('Auditorium stage.pdf', [
+      text('24.5m', .4, .2), text('850 mm', .3, .6), text('24.5m', .4, .8)
+    ])
+    expect(result.dimensionsM).toEqual([24.5, .85])
   })
 
   it('extracts counting data without making a cable route', () => {

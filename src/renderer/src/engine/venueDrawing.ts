@@ -1,8 +1,9 @@
+import { inferFurniture } from './venueFurniture'
 import type { Project, Underlay } from '../lib/types'
 import { housePointWorld, housePoints, rigPointLabel } from './houseRigging'
 
 export const venueMarkKinds = {
-  'rig-point': 'Rigging point', 'lighting-bar': 'Lighting bar', pa: 'PA position', projector: 'Projector', screen: 'Screen'
+  'rig-point': 'Rigging point', 'lighting-bar': 'Lighting bar', pa: 'PA position', projector: 'Projector', screen: 'Screen', chair: 'Chair', table: 'Round table'
 } as const
 export type VenueMarkKind = keyof typeof venueMarkKinds
 export interface DrawingPoint { x: number; y: number }
@@ -15,9 +16,11 @@ export interface VenueDrawingReview {
   marks: VenueDrawingMark[]
   bar?: DrawingScaleBar
   scaleConfirmed?: boolean
+  wallsAdded?: boolean
 }
 export interface PdfPlanShape {
   x: number; y: number; w: number; h: number
+  endpoints?: [DrawingPoint, DrawingPoint]
   diagonal?: -1 | 1; stroke?: string; fill?: string; dashed?: boolean; complexity: number
 }
 export interface PlanLabel { text: string; x: number; y: number }
@@ -104,6 +107,19 @@ export function inferVenueMarks(shapes: PdfPlanShape[], labels: PlanLabel[], pag
     const kind = rig ? 'rig-point' : labelKinds.find(([, pattern]) => pattern.test(item.text.trim()))?.[0]
     if (kind) put(kind, { x: item.x, y: item.y }, 'label', rig ?? item.text.trim())
   }
+  for (const f of inferFurniture(shapes, pageWidth, pageHeight)) {
+    marks.push({ id: uid(), kind: f.kind, x: f.x, y: f.y, label: venueMarkKinds[f.kind] + ' ' + (marks.length + 1),
+      source: 'symbol', width: 'width' in f ? f.width : undefined })
+  }
+  // Older rigging plans often use a black outlined circle with a centred cross.
+  const dark = shapes.filter((s) => hex(s.stroke) === '#000000' && !s.fill && !s.dashed)
+  const shortCrosses = dark.filter((s) => s.complexity === 6 && Math.min(s.w, s.h) < .25 && Math.max(s.w, s.h) >= 3.5 && Math.max(s.w, s.h) <= 5.2)
+  for (const circle of dark) {
+    if (circle.complexity !== 32 || circle.w < 2.3 || circle.w > 3.4 || Math.abs(circle.w - circle.h) > .3) continue
+    const at = centre(circle)
+    if (shortCrosses.some((s) => s.w > s.h && close(centre(s), at, .4)) &&
+      shortCrosses.some((s) => s.h > s.w && close(centre(s), at, .4))) put('rig-point', at, 'symbol')
+  }
   const blocks = shapes.filter((s) => s.complexity === 13 && hex(s.fill) === '#000000' &&
     s.w >= 5 && s.w <= 35 && Math.abs(s.w - s.h * 2) < s.w * .06)
   let bar: DrawingScaleBar | undefined
@@ -128,7 +144,7 @@ export function calibrateVenueSheet(u: Underlay, from: DrawingPoint, to: Drawing
   const previous = Math.hypot(to.x - from.x, to.y - from.y)
   if (!Number.isFinite(lengthM) || lengthM <= 0 || !Number.isFinite(previous) || previous < .001 || !u.widthM || !u.heightM || !u.venueDrawing)
     throw new Error('Choose two distinct marks and enter their known distance.')
-  if (u.venueDrawing.marks.some((m) => m.imported) || u.rigPoints?.some((p) => p.selected))
+  if (u.venueDrawing.wallsAdded || u.venueDrawing.marks.some((m) => m.imported) || u.rigPoints?.some((p) => p.selected))
     throw new Error('Calibrate this sheet before accepting markers or rig points.')
   const factor = lengthM / previous
   const scale = <T extends DrawingPoint>(point: T): T => ({ ...point, x: point.x * factor, y: point.y * factor })

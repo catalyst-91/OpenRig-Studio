@@ -6,7 +6,7 @@ import { defaultPower } from '../engine/power'
 
 const categories = {
   plan: 'Plan', elevation: 'Elevation', 'fixture-schedule': 'Fixture schedule', universe: 'Universe layout',
-  dmx: 'DMX cable layout', distro: 'Distro patch', 'load-report': 'Load verification reference'
+  dmx: 'DMX cable layout', distro: 'Distro patch', 'load-report': 'Load verification reference', electrical: 'Electrical drawing reference'
 }
 
 export function VenueEvidence({ sheet }: { sheet: Underlay }) {
@@ -35,6 +35,7 @@ export function VenueEvidence({ sheet }: { sheet: Underlay }) {
   const duplicate = new Set(schedule.filter((row, i) => schedule.findIndex((other) => other.unit === row.unit) !== i).map((row) => row.unit))
   const valid = schedule.filter((row) => !duplicate.has(row.unit) && row.universe && row.address != null && row.address > 0)
   return <div className="section"><h4>{categories[evidence.kind]}</h4>
+    {evidence.kind === 'electrical' && <p className="hint">Keep this sheet as a power reference. Verify circuit locations, supply ratings and distribution with the venue before using them.</p>}
     {evidence.kind === 'load-report' && <p className="hint">Retained as a source document. A historical report cannot set current allowable loads, point approvals or equipment ratings.</p>}
     {evidence.kind === 'dmx' && <p className="hint">Cable paths, lengths and splitter annotations stay visible on the reference sheet. Use the reviewed project patch and connections to create editable runs.</p>}
     {['fixture-schedule', 'universe', 'dmx'].includes(evidence.kind) && <>

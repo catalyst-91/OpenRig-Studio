@@ -37,7 +37,13 @@ export function bounds(p: Project, kind: PlotKind) {
       const radius = ((o.ringDiameter ?? 4) + findTruss(o.typeId).depth) / 2
       pts.push({ x: o.pos.x - radius, y: o.pos.y - radius, z: o.pos.z }, { x: o.pos.x + radius, y: o.pos.y + radius, z: o.pos.z })
     } else if (o.kind === 'truss') pts.push(...trussEnds(o))
-    if (o.kind === 'box') pts.push({ x: o.pos.x - o.size.x / 2, y: o.pos.y - o.size.y / 2, z: o.pos.z - o.size.z / 2 }, { x: o.pos.x + o.size.x / 2, y: o.pos.y + o.size.y / 2, z: o.pos.z + o.size.z / 2 })
+    if (o.kind === 'box') {
+      const angle = o.rot.z * Math.PI / 180
+      const c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle))
+      const x = (o.size.x * c + o.size.y * s) / 2, y = (o.size.x * s + o.size.y * c) / 2
+      pts.push({ x: o.pos.x - x, y: o.pos.y - y, z: o.pos.z - o.size.z / 2 },
+        { x: o.pos.x + x, y: o.pos.y + y, z: o.pos.z + o.size.z / 2 })
+    }
     if (o.kind === 'hoist' && o.hookHeight) pts.push({ ...o.pos, z: o.hookHeight })
     for (const q of pts) {
       if (kind === 'front') add(q.x, q.z)
@@ -195,7 +201,13 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
       `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${o.dark ? '#262a30' : '#f2f2f2'}" stroke="${ink}" stroke-width="0.8" transform="${transform}"/>`
     const plan = o.kind === 'lighting' || o.kind === 'rigging' || o.kind === 'audio'
     const bend = s.led?.bendDeg ? ledBend(s) : 0
-    if (plan && bend) {
+    const furniture = s.venueMarker?.kind
+    if (plan && furniture === 'table') {
+      out.push(`<ellipse cx="${x}" cy="${y}" rx="${px(w) / 2}" ry="${px(h) / 2}" fill="none" stroke="${ink}"/>`)
+    } else if (plan && furniture === 'chair') {
+      const halfW = px(w) / 2, halfH = px(h) / 2
+      out.push(`<g transform="translate(${x} ${y}) rotate(${-s.rot.z})"><rect x="${-halfW}" y="${-halfH}" width="${halfW * 2}" height="${halfH * 2}" rx="1" fill="none" stroke="${ink}"/><path d="M${-halfW} ${-halfH * .6}H${halfW}" stroke="${ink}"/></g>`)
+    } else if (plan && bend) {
       const { cols } = ledGrid(s)
       const segments = Math.max(8, cols * 4)
       const edge = (depth: number) => Array.from({ length: segments + 1 }, (_, i) => {
@@ -214,7 +226,7 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
     } else {
       out.push(rect(x - px(w) / 2, y - px(h) / 2, px(w), px(h), plan ? `rotate(${-s.rot.z} ${x} ${y})` : ''))
     }
-    if (o.labels) {
+    if (o.labels && furniture !== 'chair') {
       // name in the box's lower-left corner so it doesn't sit under trusses and fixtures crossing the middle
       if (plan && !bend && !s.rot.z && px(w) > 60 && px(h) > 24) out.push(`<text x="${x - px(w) / 2 + 5}" y="${y + px(h) / 2 - 5}" font-size="9" fill="${ink}" opacity="0.75">${esc(s.name)}</text>`)
       else out.push(`<text x="${x}" y="${y + 3}" font-size="9" text-anchor="middle" fill="${ink}">${esc(s.name)}</text>`)
