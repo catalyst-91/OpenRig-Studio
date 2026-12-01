@@ -228,6 +228,8 @@ export interface BoxObj extends BaseObj {
   weightKg: number
   role: 'deck' | 'set' | 'screen' | 'load'
   media?: ScreenMedia
+  artworkSourceId?: string
+  imageFit?: import('../engine/artworkMapping').ImageFit
   led?: LedConfig // LED wall build
   // set design
   shape?: SetShape

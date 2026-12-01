@@ -3,7 +3,8 @@ import { ImagePlus } from 'lucide-react'
 import { useStore } from '../lib/store'
 import type { BoxObj } from '../lib/types'
 import { loadSetImage } from '../views/setMeshes'
-import { Modal } from './ui'
+import { mediaSurface, type ImageFit } from '../engine/artworkMapping'
+import { Field, Modal } from './ui'
 
 interface Artwork {
   url: string
@@ -91,19 +92,36 @@ function ImagePicker({ close, apply, current }: { close: () => void; apply: (art
 
 export function ObjectArtwork({ object, kind }: { object: BoxObj; kind: 'media' | 'surface' }) {
   const update = useStore((s) => s.updateObj)
+  const objects = useStore((s) => s.project.objects)
   const media = kind === 'media'
+  const followers = media && objects.some((item) => mediaSurface(item) && item.artworkSourceId === object.id)
+  const sources = media ? objects.filter((item): item is BoxObj => mediaSurface(item) && item.id !== object.id &&
+    item.media?.kind === 'image' && !item.artworkSourceId) : []
+  const linked = object.artworkSourceId && sources.some((item) => item.id === object.artworkSourceId)
   const url = media ? object.media?.imageData : object.image
   const name = (media ? object.media?.label : undefined) ?? object.name
   const hasImage = media ? object.media?.kind === 'image' : !!url
   return <div className="artwork-control">
-    {url && <img src={url} alt="" />}
-    <div className="btns">
+    {media && (sources.length > 0 || object.artworkSourceId) && <Field label="Image layout">
+      <select value={object.artworkSourceId ?? ''} disabled={followers} onChange={(e) => update(object.id, { artworkSourceId: e.target.value || undefined })}>
+        <option value="">Use this surface's image</option>
+        {object.artworkSourceId && !linked && <option value={object.artworkSourceId} disabled>Shared image source missing</option>}
+        {sources.map((item) => <option key={item.id} value={item.id}>Span image from {item.name}</option>)}
+      </select>
+    </Field>}
+    {followers && <p className="hint">This image spans linked surfaces using their positions. Change fitting here to update the whole image.</p>}
+    {!linked && <Field label="Image fit"><select value={object.imageFit ?? 'contain'} onChange={(e) => update(object.id, { imageFit: e.target.value as ImageFit })}>
+      <option value="contain">Fit entire image</option>{media && <option value="cover">Fill and crop</option>}<option value="stretch">Stretch to fit</option>
+    </select></Field>}
+    {linked && <p className="hint">Uses the shared image and fit from the source surface.</p>}
+    {url && !linked && <img src={url} alt="" />}
+    {!linked && <div className="btns">
       <ImagePickerButton label={hasImage ? 'Replace image…' : 'Choose image…'} current={url ? { url, name } : undefined} onApply={(art) =>
         update(object.id, media
           ? { media: { kind: 'image', imageData: art.url, label: art.name, brightness: object.media?.brightness ?? 1 } }
           : { image: art.url })
       } />
       {hasImage && <button className="btn small" onClick={() => update(object.id, media ? { media: undefined } : { image: undefined })}>Remove image</button>}
-    </div>
+    </div>}
   </div>
 }

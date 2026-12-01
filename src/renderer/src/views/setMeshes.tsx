@@ -1,3 +1,4 @@
+import { artworkAspect, imageFitSize } from '../engine/artworkMapping'
 // Set and stage pieces: shapes (riser, round riser, ramp, stairs, arch, flat, drape), surface
 // materials with procedural textures, and imported pictures for scenic art and cut-outs.
 // Geometry is built in the scene's Z-up frame, centred on the object position, front facing −Y.
@@ -200,6 +201,10 @@ export function SetPieceMesh({ o, selected, realistic, selColor }: { o: BoxObj; 
   const m = selected ? sel : mat
   const { x: w, y: d, z: h } = o.size
   const faces = o.imageFaces ?? 'front'
+  const aspect = artworkAspect(img?.image)
+  const fit = o.imageFit === 'stretch' ? 'stretch' : 'contain'
+  const frontSize = imageFitSize(w, h, aspect, fit)
+  const sideSize = imageFitSize(d, h, aspect, fit)
   const cutout = !!img && o.shape === 'flat'
   return (
     <group>
@@ -209,17 +214,17 @@ export function SetPieceMesh({ o, selected, realistic, selColor }: { o: BoxObj; 
         <>
           {/* front (audience side, −Y) */}
           <mesh position={[0, -d / 2 - 0.002, 0]} rotation={[Math.PI / 2, 0, 0]} material={selected ? sel : imgMat} castShadow>
-            <planeGeometry args={[w, h]} />
+            <planeGeometry args={[...frontSize]} />
           </mesh>
           {(faces === 'front-back' || faces === 'all') && (
             <mesh position={[0, d / 2 + 0.002, 0]} rotation={[Math.PI / 2, Math.PI, 0]} material={imgMat}>
-              <planeGeometry args={[w, h]} />
+              <planeGeometry args={[...frontSize]} />
             </mesh>
           )}
           {faces === 'all' && (
             <>
-              <mesh position={[w / 2 + 0.002, 0, 0]} rotation={[Math.PI / 2, Math.PI / 2, 0]} material={imgMat}><planeGeometry args={[d, h]} /></mesh>
-              <mesh position={[-w / 2 - 0.002, 0, 0]} rotation={[Math.PI / 2, -Math.PI / 2, 0]} material={imgMat}><planeGeometry args={[d, h]} /></mesh>
+              <mesh position={[w / 2 + 0.002, 0, 0]} rotation={[Math.PI / 2, Math.PI / 2, 0]} material={imgMat}><planeGeometry args={[...sideSize]} /></mesh>
+              <mesh position={[-w / 2 - 0.002, 0, 0]} rotation={[Math.PI / 2, -Math.PI / 2, 0]} material={imgMat}><planeGeometry args={[...sideSize]} /></mesh>
             </>
           )}
         </>

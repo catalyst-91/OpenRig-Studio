@@ -1,3 +1,4 @@
+import { artworkAspect, artworkMapping, imageFitSize } from '../engine/artworkMapping'
 import { useEffect, useMemo, useState } from 'react'
 import { CanvasTexture, DataTexture, DoubleSide, FloatType, RGBAFormat, SRGBColorSpace, Vector2, type BufferGeometry, type Texture } from 'three'
 import { projectionPlan, projectionSurface, projectorAlignment, type ProjectionPlan } from '../engine/projection'
@@ -63,6 +64,10 @@ uniform float faceDepth;
 uniform bool overhead;
 uniform sampler2D artwork;
 uniform bool hasArtwork;
+uniform vec2 fitSize;
+uniform vec2 basisU;
+uniform vec2 basisV;
+uniform vec2 artCentre;
 uniform bool video;
 uniform float brightness;
 uniform sampler2D layoutData;
@@ -93,7 +98,13 @@ void main() {
   if (calibration) {
     color = texture2D(pattern, (tile + inTile) / counts);
   } else if (hasArtwork) {
-    color = texture2D(artwork, uv);
+    vec2 sampleAt = uv;
+    if (!video) {
+      vec2 facePoint = reference + offset;
+      sampleAt = (vec2(dot(basisU, facePoint), dot(basisV, facePoint)) + artCentre) / fitSize + 0.5;
+      if (any(lessThan(sampleAt, vec2(0.0))) || any(greaterThan(sampleAt, vec2(1.0)))) discard;
+    }
+    color = texture2D(artwork, sampleAt);
     if (video) color = sRGBTransferEOTF(color);
   }
   gl_FragColor = vec4(color.rgb * brightness, color.a * 0.92);
@@ -105,7 +116,9 @@ function ProjectedSurface({ object, geometry, surface, plan }: {
   object: BoxObj; geometry?: BufferGeometry[]; surface: Surface; plan: ProjectionPlan
 }) {
   const [texture, setTexture] = useState<Texture | null>(null)
-  const media = object.media
+  const objects = useStore((state) => state.project.objects)
+  const mapping = useMemo(() => artworkMapping(object, objects), [object, objects])
+  const media = mapping.media
   const kind = media?.kind
   const path = media?.path
   const imageData = media?.imageData
@@ -145,6 +158,9 @@ function ProjectedSurface({ object, geometry, surface, plan }: {
     offset: { value: new Vector2(surface.offsetX, surface.offsetV) },
     lensDepth: { value: surface.lens }, faceDepth: { value: surface.face },
     overhead: { value: surface.overhead }, artwork: { value: texture },
+    fitSize: { value: new Vector2(...imageFitSize(...mapping.size, artworkAspect(texture?.image), mapping.fit)) },
+    basisU: { value: new Vector2(...mapping.basisU) }, basisV: { value: new Vector2(...mapping.basisV) },
+    artCentre: { value: new Vector2(...mapping.centre) },
     hasArtwork: { value: !!texture }, video: { value: kind === 'video' },
     brightness: { value: media?.brightness ?? 1 },
     calibration: { value: !!pattern }, pattern: { value: pattern },

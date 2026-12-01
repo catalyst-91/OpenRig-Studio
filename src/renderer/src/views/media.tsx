@@ -1,3 +1,5 @@
+import { artworkAspect, artworkMapping, imageFitSize } from '../engine/artworkMapping'
+import { useStore } from '../lib/store'
 import { ledCutoutGeometry } from './ledGeometry'
 import { useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
@@ -72,7 +74,9 @@ export async function listCameras() {
 /** Front face (−Y) of a screen box shows the media. */
 export function ScreenFace({ o }: { o: BoxObj }) {
   const [tex, setTex] = useState<THREE.Texture | null>(null)
-  const m = o.media
+  const objects = useStore((state) => state.project.objects)
+  const mapping = useMemo(() => artworkMapping(o, objects), [o, objects])
+  const m = mapping.media
   const cabinetGeometry = useMemo(() => tex ? ledCutoutGeometry(o, true) : undefined, [o, tex])
   useEffect(() => {
     let live = true
@@ -83,15 +87,50 @@ export function ScreenFace({ o }: { o: BoxObj }) {
       live = false
     }
   }, [m?.kind, m?.path, m?.imageData, m?.deviceId, m?.sourceId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => cabinetGeometry?.dispose(), [cabinetGeometry])
   if (!tex) return null
   const b = m?.brightness ?? 1
   return (
     <mesh position={[0, -o.size.y / 2 - 0.002, 0]} rotation={[Math.PI / 2, 0, 0]} geometry={cabinetGeometry}>
       {!cabinetGeometry && <planeGeometry args={[o.size.x, o.size.z]} />}
-      <meshBasicMaterial map={tex} color={new THREE.Color(b, b, b)} toneMapped={false} side={THREE.DoubleSide} />
+      {m?.kind === 'image' ? <shaderMaterial side={THREE.DoubleSide} toneMapped={false}
+        vertexShader={artworkVertex} fragmentShader={artworkFragment} uniforms={{
+          artwork: { value: tex }, brightness: { value: b },
+          surfaceSize: { value: new THREE.Vector2(o.size.x, o.size.z) },
+          fitSize: { value: new THREE.Vector2(...imageFitSize(...mapping.size, artworkAspect(tex.image), mapping.fit)) },
+          basisU: { value: new THREE.Vector2(...mapping.basisU) }, basisV: { value: new THREE.Vector2(...mapping.basisV) },
+          centre: { value: new THREE.Vector2(...mapping.centre) }
+        }} /> : <meshBasicMaterial map={tex} color={new THREE.Color(b, b, b)} toneMapped={false} side={THREE.DoubleSide} />}
     </mesh>
   )
 }
+
+const artworkVertex = `
+varying vec2 faceUv;
+void main() {
+  faceUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`
+const artworkFragment = `
+uniform sampler2D artwork;
+uniform float brightness;
+uniform vec2 surfaceSize;
+uniform vec2 fitSize;
+uniform vec2 basisU;
+uniform vec2 basisV;
+uniform vec2 centre;
+varying vec2 faceUv;
+void main() {
+  vec2 point = (faceUv - 0.5) * surfaceSize;
+  vec2 sampleAt = (vec2(dot(basisU, point), dot(basisV, point)) + centre) / fitSize + 0.5;
+  if (any(lessThan(sampleAt, vec2(0.0))) || any(greaterThan(sampleAt, vec2(1.0)))) discard;
+  vec4 pixel = texture2D(artwork, sampleAt);
+  if (pixel.a < 0.01) discard;
+  gl_FragColor = vec4(pixel.rgb * brightness, 1.0);
+  #include <colorspace_fragment>
+}
+`
 
 // ---------- underlays ----------
 export function UnderlayMesh({ u, onMeasure }: { u: Underlay; onMeasure?: (point: Vec3) => void }) {
