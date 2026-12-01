@@ -1,4 +1,5 @@
 import { ledArcPoint, ledBend, ledGrid } from '../engine/led'
+import { classVisible } from '../engine/classes'
 import { splColor, splGrid } from '../engine/acoustics'
 // SVG drawings in stage coordinates, used both on screen and in the PDF set.
 import type { FixtureObj, Project, SceneObj, SpeakerType, TrussObj } from '../lib/types'
@@ -179,7 +180,7 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
   } else if (!o.transparent) out.push(`<text x="4" y="${Y(0) - 3}" font-size="9" fill="${ink}">Stage floor (Z=0)</text>`)
 
   const lyr = Object.fromEntries(p.layers.map((l) => [l.name, l.visible]))
-  const vis = (s: SceneObj) => lyr[s.layer] !== false
+  const vis = (s: SceneObj) => lyr[s.layer] !== false && classVisible(p, s)
   const elevPt = (q: { x: number; y: number; z: number }) => (o.kind === 'front' ? [X(q.x), Y(q.z)] : o.kind === 'side' ? [X(q.y), Y(q.z)] : [X(q.x), Y(q.y)])
 
   const zones = p.fieldWork?.zones ?? []

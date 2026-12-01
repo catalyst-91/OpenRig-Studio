@@ -9,6 +9,8 @@ import { GENERIC_FIXTURES, findSpeaker } from '../library/builtin'
 import type { ShareEntry } from '../library/gdtf'
 import { applyJoint, findJoints, type JointCandidate } from '../engine/joints'
 import { analyse } from '../engine/analysis'
+import { isLocked } from '../engine/classes'
+import { applyResizes, followResizes, gapResizes, type TrussResize } from '../engine/trussResize'
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
 
@@ -31,6 +33,39 @@ export type StepId = (typeof WORKFLOW)[number]['id']
 export type Tier = 'low' | 'medium' | 'high' | 'ultra'
 export type RenderMode = 'wire' | 'white-wireframe' | 'shaded' | 'render' | 'real'
 
+export type CamView = 'persp' | 'top' | 'front' | 'side' | 'iso'
+export type ViewLayout = 'single' | 'h2' | 'v2' | 'quad'
+export interface SnapSettings { grid: boolean; end: boolean; centre: boolean; chord: boolean; mount: boolean }
+export interface UiPrefs {
+  trussResize: 'ask' | 'auto' | 'off'
+  askJoins: boolean
+  hoverInfo: boolean
+  symbols2D: boolean
+  snaps: SnapSettings
+  swapPanels: boolean
+  leftCollapsed: boolean
+  rightCollapsed: boolean
+  viewbarHidden: string[]
+  keymap: Record<string, string>
+}
+const UI_KEY = 'openrig-ui'
+const DEFAULT_UI: UiPrefs = {
+  trussResize: 'ask', askJoins: true, hoverInfo: true, symbols2D: true,
+  snaps: { grid: true, end: true, centre: true, chord: true, mount: true },
+  swapPanels: false, leftCollapsed: false, rightCollapsed: false, viewbarHidden: ['previews', 'walk', 'drafting', 'find', 'drag', 'cables', 'symbols'], keymap: {}
+}
+function loadUi(): UiPrefs {
+  if (typeof window === 'undefined') return DEFAULT_UI
+  try {
+    const raw = JSON.parse(localStorage.getItem(UI_KEY) ?? 'null')
+    return raw ? { ...DEFAULT_UI, ...raw, snaps: { ...DEFAULT_UI.snaps, ...raw.snaps } } : DEFAULT_UI
+  } catch { return DEFAULT_UI }
+}
+function saveUi(u: UiPrefs) { if (typeof window === 'undefined') return; try { localStorage.setItem(UI_KEY, JSON.stringify(u)) } catch { /* optional */ } }
+
+/** Live camera of the main viewport, read when saving a view. */
+export const liveCamera: { pos: [number, number, number]; target: [number, number, number]; fov?: number; zoom?: number } = { pos: [14, 10, 16], target: [0, 2, 0] }
+
 export function newProject(): Project {
   return {
     format: 'openrig-project',
@@ -44,7 +79,9 @@ export function newProject(): Project {
       { name: 'Rigging', visible: true, color: '#d9a441' },
       { name: 'Truss', visible: true, color: '#c8ccd2' },
       { name: 'Lighting', visible: true, color: '#5aa0e6' },
-      { name: 'Audio', visible: true, color: '#7bbf6a' }
+      { name: 'Audio', visible: true, color: '#7bbf6a' },
+      { name: 'Video', visible: true, color: '#c77de0' },
+      { name: 'Venue', visible: true, color: '#a3876a' }
     ],
     titleBlock: defaultTitleBlock(),
     underlays: [],
@@ -77,6 +114,19 @@ interface State {
   placing?: { kind: SceneObj['kind']; typeId: string; vertical?: boolean; speakerRole?: SpeakerArrayObj['role'] }
   joinPrompt?: JointCandidate | null
   askJoins: boolean
+  resizePrompt: TrussResize[] | null
+  ui: UiPrefs
+  setUi: (patch: Partial<UiPrefs>) => void
+  checkResize: (trussId: string) => void
+  applyTrussResize: (rs: TrussResize[]) => void
+  viewLayout: ViewLayout
+  paneViews: CamView[]
+  activePane: number
+  camReq?: { camera: NonNullable<import('./types').SavedView['camera']>; t: number }
+  showTransform: boolean
+  showLibrary: boolean
+  hoverId?: string
+  snapHint?: { pos: Vec3; label: string } | null
   measure: boolean
   showPalette: boolean
   showShortcuts: boolean
@@ -84,7 +134,7 @@ interface State {
   patchView: 'dmx' | 'power'
   status: string
   snap: number
-  camView: 'persp' | 'top' | 'front' | 'side'
+  camView: CamView
   gizmo: 'translate' | 'rotate'
   rotationSnapDeg: number
   setGizmo: (mode: 'translate' | 'rotate') => void
@@ -136,6 +186,20 @@ interface State {
 }
 
 
+/** Copy of an object with a fresh id and no links to other objects. */
+export function cloneObject(o: SceneObj, fid?: number, offset: Vec3 = { x: 0, y: 0, z: 0 }, name = o.name + ' copy'): SceneObj {
+  const c = JSON.parse(JSON.stringify(o)) as SceneObj
+  c.id = uid()
+  c.name = name
+  c.pos = { x: c.pos.x + offset.x, y: c.pos.y + offset.y, z: c.pos.z + offset.z }
+  delete c.trussMount
+  if (c.kind === 'fixture') { if (fid !== undefined) c.fid = fid; delete c.consoleUuid }
+  if (c.kind === 'focus') delete c.consoleUuid
+  if (c.kind === 'truss') delete c.ledWallId
+  if (c.kind === 'hoist') { delete c.housePointId; delete c.supportTrussId; delete c.directLoadId }
+  return c
+}
+
 export const useStore = create<State>((set, get) => ({
   project: newProject(),
   dirty: false,
@@ -177,14 +241,49 @@ export const useStore = create<State>((set, get) => ({
   houseLights: 0.55,
   autosave: { enabled: true, minutes: 2, toFile: false },
   joinPrompt: null,
-  askJoins: true,
+  askJoins: loadUi().askJoins,
+  resizePrompt: null,
+  ui: loadUi(),
+  setUi: (patch) => {
+    const ui = { ...get().ui, ...patch }
+    saveUi(ui)
+    set({ ui, ...(patch.askJoins !== undefined ? { askJoins: patch.askJoins } : {}) })
+  },
+  checkResize: (trussId) => {
+    const st = get()
+    const mode = st.ui.trussResize
+    if (mode === 'off') return
+    const prev = st.past[st.past.length - 1]
+    const rs = [...(prev ? followResizes(prev, st.project, trussId) : []), ...gapResizes(st.project, trussId)]
+    const seen = new Set<string>()
+    const uniq = rs.filter((r) => { const k = r.id + (Math.abs(r.shift.x) + Math.abs(r.shift.y) + Math.abs(r.shift.z) > 0 ? 0 : 1); if (seen.has(k)) return false; seen.add(k); return true })
+    if (!uniq.length) { if (st.resizePrompt) set({ resizePrompt: null }); return }
+    if (mode === 'auto') get().applyTrussResize(uniq)
+    else set({ resizePrompt: uniq })
+  },
+  applyTrussResize: (rs) => {
+    get().commit((p) => applyResizes(p, rs))
+    set({ resizePrompt: null, status: rs.map((r) => `${r.name} ${r.from.toFixed(2)} → ${r.to.toFixed(2)} m`).join(', ') })
+  },
+  viewLayout: 'single',
+  paneViews: ['persp', 'top', 'front', 'iso'],
+  activePane: 0,
+  showTransform: false,
+  showLibrary: false,
+  snapHint: null,
   measure: false,
   showPalette: false,
   showShortcuts: false,
   frameReq: 0,
   patchView: 'dmx',
 
-  set: (p) => set(p),
+  set: (p) => {
+    const st = get()
+    if (p.camView && p.activePane === undefined && st.viewLayout !== 'single') {
+      const paneViews = [...st.paneViews]; paneViews[st.activePane] = p.camView
+      set({ ...p, paneViews })
+    } else set(p)
+  },
   showWhiteWireframe: () => set(({ step }) => ({
     renderMode: 'white-wireframe', camView: 'persp', step: step === 'plot' || step === 'patch' ? 'venue' : step
   })),
@@ -230,7 +329,7 @@ export const useStore = create<State>((set, get) => ({
     const sel = get().selection
     if (!sel.length) return
     get().commit((p) => {
-      p.objects = p.objects.filter((o) => !sel.includes(o.id) || o.locked)
+      p.objects = p.objects.filter((o) => !sel.includes(o.id) || isLocked(p, o))
     })
     set({ selection: [] })
   },
@@ -238,22 +337,7 @@ export const useStore = create<State>((set, get) => ({
     const { selection, project } = get()
     const copies = project.objects
       .filter((o) => selection.includes(o.id))
-      .map((o) => {
-        const c = JSON.parse(JSON.stringify(o)) as SceneObj
-        c.id = uid()
-        c.name = o.name + ' copy'
-        c.pos = { ...c.pos, x: c.pos.x + 0.5 }
-        delete c.trussMount
-        if (c.kind === 'fixture') { c.fid = nextFid(project); delete c.consoleUuid }
-        if (c.kind === 'focus') delete c.consoleUuid
-        if (c.kind === 'truss') delete c.ledWallId
-        if (c.kind === 'hoist') {
-          delete c.housePointId
-          delete c.supportTrussId
-          delete c.directLoadId
-        }
-        return c
-      })
+      .map((o, i) => cloneObject(o, nextFid(project) + i, { x: 0.5, y: 0, z: 0 }))
     get().addObjects(copies)
     const flownWall = copies.find((o) => o.kind === 'box' && o.role === 'screen' && o.led?.mount === 'flown')
     if (flownWall) set({ ledSupportWall: flownWall.id })
@@ -302,7 +386,7 @@ export const useStore = create<State>((set, get) => ({
   frameSelection: () => set({ frameReq: Date.now() }),
   nudge: (dx, dy, dz) => {
     const st = get()
-    const ids = st.selection.filter((id) => !st.project.objects.find((o) => o.id === id)?.locked)
+    const ids = st.selection.filter((id) => { const o = st.project.objects.find((x) => x.id === id); return o && !isLocked(st.project, o) })
     if (!ids.length) return
     const r = (v: number) => Math.round(v * 1000) / 1000
     st.updateMany(ids, (o) => {

@@ -1,9 +1,11 @@
 // Quality-of-life UI: corner-cube prompt, command palette, shortcuts sheet, welcome screen, recent files.
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { SHORTCUTS as KEY_ACTIONS, keyFor } from '../lib/shortcuts'
 import { useStore, WORKFLOW } from '../lib/store'
 import type { Project, SceneObj } from '../lib/types'
 import { findTruss } from '../library/builtin'
 import { cubeKg, uprightLengthAfter } from '../engine/joints'
+import { breakdownText } from '../engine/trussSections'
 import { Modal } from './ui'
 import { Calculator, FileInput, FolderOpen, LayoutTemplate, Plus, Import } from 'lucide-react'
 import { CAT } from './icons'
@@ -99,8 +101,39 @@ export function JoinPrompt() {
       </div>
       <div className="btns" style={{ justifyContent: 'flex-end' }}>
         <button className="btn small" onClick={() => set({ joinPrompt: null })}>Not now</button>
-        <button className="btn small" onClick={() => set({ joinPrompt: null, askJoins: false, status: 'Corner cube prompts turned off (turn back on in Truss).' })}>Don't ask again</button>
+        <button className="btn small" onClick={() => { set({ joinPrompt: null, status: 'Corner cube prompts turned off (turn back on in Truss).' }); useStore.getState().setUi({ askJoins: false }) }}>Don't ask again</button>
         <button className="btn small primary" autoFocus onClick={() => join(j)}>Add cube & join</button>
+      </div>
+    </div>
+  )
+}
+
+// ---------- truss resize prompt ----------
+export function ResizePrompt() {
+  const rs = useStore((s) => s.resizePrompt)
+  const apply = useStore((s) => s.applyTrussResize)
+  const set = useStore((s) => s.set)
+  const setUi = useStore((s) => s.setUi)
+  const joinOpen = useStore((s) => !!s.joinPrompt)
+  if (!rs?.length) return null
+  const verb = (r: { from: number; to: number }) => (r.to > r.from ? 'Stretch' : 'Shorten')
+  return (
+    <div className="join-prompt resize-prompt" style={joinOpen ? { top: 170 } : undefined}>
+      <div className="jp-t">{rs[0].reason === 'follow' ? 'Keep joined truss joined?' : 'Close the gap between trusses?'}</div>
+      <div className="jp-b">
+        {rs.map((r) => (
+          <div key={r.id + r.to} style={{ marginBottom: 4 }}>
+            {verb(r)} <b>{r.name}</b> from {r.from.toFixed(2)} m to <b>{r.to.toFixed(2)} m</b>{' '}
+            ({r.reason === 'follow' ? `follows ${r.partner}` : r.reason === 'gap' ? `${Math.round(Math.abs(r.to - r.from) * 1000)} mm gap to ${r.partner}` : `overlaps ${r.partner}`})
+            <div className="hint">Build: {breakdownText(r.to)}</div>
+          </div>
+        ))}
+      </div>
+      <div className="btns" style={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+        <button className="btn small" onClick={() => { set({ resizePrompt: null }); setUi({ trussResize: 'off' }) }} title="Stop offering to resize truss (change in Truss step)">Never</button>
+        <button className="btn small" onClick={() => { setUi({ trussResize: 'auto' }); apply(rs) }} title="Resize automatically from now on">Always</button>
+        <button className="btn small" onClick={() => set({ resizePrompt: null })}>Ignore</button>
+        <button className="btn small primary" autoFocus onClick={() => apply(rs)}>Resize</button>
       </div>
     </div>
   )
@@ -144,6 +177,25 @@ export function CommandPalette({ actions }: { actions: { save: (as?: boolean) =>
       { id: 'vtop', group: 'View', label: 'Top view', hint: '2', run: () => set({ camView: 'top' }) },
       { id: 'vfront', group: 'View', label: 'Front view', hint: '3', run: () => set({ camView: 'front' }) },
       { id: 'vside', group: 'View', label: 'Side view', hint: '4', run: () => set({ camView: 'side' }) },
+      { id: 'viso', group: 'View', label: 'Isometric view', hint: '5', run: () => set({ camView: 'iso' }) },
+      { id: 'lay1', group: 'View', label: 'Layout: single view', run: () => set({ viewLayout: 'single', activePane: 0 }) },
+      { id: 'lay2', group: 'View', label: 'Layout: two views side by side', run: () => set({ viewLayout: 'h2', activePane: 0 }) },
+      { id: 'lay2v', group: 'View', label: 'Layout: two views stacked', run: () => set({ viewLayout: 'v2', activePane: 0 }) },
+      { id: 'lay4', group: 'View', label: 'Layout: four views (3D, Top, Front, Iso)', run: () => set({ viewLayout: 'quad', activePane: 0, paneViews: [st().camView, 'top', 'front', 'iso'] }) },
+      { id: 'hover', group: 'View', label: 'Toggle fixture hover info', hint: 'I', run: () => st().setUi({ hoverInfo: !st().ui.hoverInfo }) },
+      { id: 'sym2d', group: 'View', label: 'Toggle 2D plan symbols in Top view', run: () => st().setUi({ symbols2D: !st().ui.symbols2D }) },
+      ...(st().project.savedViews ?? []).map((v) => ({ id: 'sv-' + v.id, group: 'Saved views', label: v.name, hint: v.camView, run: () => void import('./LayersPanel').then((m) => m.restoreView(v)) })),
+      { id: 'saveview', group: 'View', label: 'Save current view…', run: () => void import('./LayersPanel').then((m) => { const v = m.captureView(`View ${(st().project.savedViews?.length ?? 0) + 1}`); st().commit((x) => { x.savedViews = [...(x.savedViews ?? []), v] }); set({ status: 'Saved ' + v.name }) }) },
+      { id: 'xform', group: 'Edit', label: 'Transform tools (move, rotate, mirror, align, distribute, array)', hint: 'T', run: () => set({ showTransform: true }) },
+      { id: 'mirrorx', group: 'Edit', label: 'Mirror selection left ↔ right', run: () => void import('../engine/transforms').then((m) => st().commit((x) => m.mirror(x, st().selection, 'x'))) },
+      { id: 'alignz', group: 'Edit', label: 'Align selection bottoms', run: () => void import('../engine/transforms').then((m) => st().commit((x) => m.align(x, st().selection, 'z', 'min'))) },
+      { id: 'distx', group: 'Edit', label: 'Distribute selection across X', run: () => void import('../engine/transforms').then((m) => st().commit((x) => m.distribute(x, st().selection, 'x'))) },
+      { id: 'library', group: 'Tools', label: 'Stage objects library (furniture, backline, foldback)', run: () => set({ step: 'venue', showLibrary: true }) },
+      { id: 'previews', group: 'Tools', label: 'Stage previews', run: () => set({ showTools: 'preview' }) },
+      { id: 'drafting', group: 'Tools', label: 'Drafting tools', run: () => set({ showTools: 'drafting' }) },
+      { id: 'finder', group: 'Tools', label: 'Find objects', run: () => set({ showTools: 'finder' }) },
+      { id: 'cables', group: 'View', label: 'Toggle cable routes', run: () => set({ showCables: !st().showCables }) },
+      { id: 'drag', group: 'Edit', label: 'Toggle drag objects directly', run: () => set({ directDrag: !st().directDrag }) },
       { id: 'plan', group: 'View', label: 'Render mode: Plan (wireframe)', run: () => set({ renderMode: 'wire' }) },
       { id: 'white-wireframe', group: 'View', label: 'Render mode: Wireframe on white', run: () => useStore.getState().showWhiteWireframe() },
       { id: 'shaded', group: 'View', label: 'Render mode: Shaded', run: () => set({ renderMode: 'shaded' }) },
@@ -221,23 +273,21 @@ export const SHORTCUTS: [string, string][] = [
   [`${mod}A`, 'Select all'],
   ['Delete / ⌫', 'Delete selection'],
   ['Esc', 'Stop placing, measuring, or clear selection'],
-  ['W / E', 'Move / Rotate gizmo'],
-  ['1 2 3 4', '3D / Top / Front / Side view'],
-  ['F', 'Frame the selection in the view'],
-  ['M', 'Measure distance between two points'],
-  ['L / H', 'Toggle labels / structural heat map'],
   ['Arrow keys', 'Nudge selection by the snap step (Shift ×10)'],
   ['Page Up / Down', 'Raise / lower selection (trim)'],
   ['Shift-click', 'Add to selection; keep placing'],
   ['F1', 'Help for the current step'],
   ['?', 'This list']
 ]
+const showKey = (k: string) => (k.length === 1 ? k.toUpperCase() : k)
 export function ShortcutsModal() {
   const set = useStore((s) => s.set)
+  const keymap = useStore((s) => s.ui.keymap)
+  const single = KEY_ACTIONS.filter((a) => keyFor(a, keymap)).map((a) => [showKey(keyFor(a, keymap)), a.label] as [string, string])
   return (
-    <Modal title="Keyboard shortcuts" onClose={() => set({ showShortcuts: false })} footer={<button className="btn primary" onClick={() => set({ showShortcuts: false })}>Close</button>}>
+    <Modal title="Keyboard shortcuts" onClose={() => set({ showShortcuts: false })} footer={<><button className="btn" onClick={() => set({ showShortcuts: false, showSettings: true })}>Customise…</button><button className="btn primary" onClick={() => set({ showShortcuts: false })}>Close</button></>}>
       <table className="keys">
-        <tbody>{SHORTCUTS.map(([k, d]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{d}</td></tr>)}</tbody>
+        <tbody>{[...SHORTCUTS, ...single].map(([k, d]) => <tr key={k + d}><td><kbd>{k}</kbd></td><td>{d}</td></tr>)}</tbody>
       </table>
       <p className="hint">Number fields accept arithmetic (e.g. <code>12.2/2</code> or <code>3+0.29</code>) and arrow keys step the value.</p>
     </Modal>

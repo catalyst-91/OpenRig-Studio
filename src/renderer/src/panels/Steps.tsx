@@ -1,5 +1,6 @@
 import { VendorCatalogue } from './VendorCatalogue'
 import { StageDetails } from './StageDetails'
+import { LayersPanel } from './LayersPanel'
 import { SpecialEffects } from './SpecialEffects'
 import { placementDrag, sceneryDrag } from '../lib/placementDrag'
 import { ImagePickerButton, ObjectArtwork } from './ImagePicker'
@@ -107,15 +108,7 @@ function VenueStep() {
         </div>
         <UnderlayList />
       </div>
-      <div className="section">
-        <h4>Layers</h4>
-        {p.layers.map((l, i) => (
-          <label key={l.name} className="chk">
-            <input type="checkbox" checked={l.visible} onChange={(e) => commit((x) => { x.layers[i].visible = e.target.checked })} />
-            <span style={{ width: 10, height: 10, background: l.color, display: 'inline-block' }} /> {l.name}
-          </label>
-        ))}
-      </div>
+      <LayersPanel />
     </>
   )
 }
@@ -474,14 +467,20 @@ function TrussStep() {
 function TrussJoints() {
   const p = useStore((s) => s.project)
   const askJoins = useStore((s) => s.askJoins)
-  const set = useStore((s) => s.set)
+  const ui = useStore((s) => s.ui)
+  const setUi = useStore((s) => s.setUi)
   const join = useStore((s) => s.joinTrusses)
   const select = useStore((s) => s.select)
   const list = useMemo(() => findJoints(p), [p])
   return (
     <div className="section warnlist">
       <h4>Corners & joints</h4>
-      <label className="chk"><input type="checkbox" checked={askJoins} onChange={(e) => set({ askJoins: e.target.checked })} /> Offer a corner cube when trusses meet</label>
+      <label className="chk"><input type="checkbox" checked={askJoins} onChange={(e) => setUi({ askJoins: e.target.checked })} /> Offer a corner cube when trusses meet</label>
+      <label className="row" style={{ gap: 6, margin: '4px 0' }}>Resize joined truss
+        <select value={ui.trussResize} onChange={(e) => setUi({ trussResize: e.target.value as typeof ui.trussResize })}>
+          <option value="ask">Ask each time</option><option value="auto">Automatically</option><option value="off">Never</option>
+        </select>
+      </label>
       {list.length === 0 ? <p className="hint">No open corners.</p> : list.map((j) => (
         <div key={j.a + j.ka + j.b + j.kb} className="w info" style={{ display: 'flex', alignItems: 'center', gap: 6 }} onClick={() => select([j.a, j.b])}>
           <span style={{ flex: 1 }}>{j.label} – {Math.round(j.gap * 1000)} mm apart{j.kind === 'tower' ? ' (upright)' : ''}</span>

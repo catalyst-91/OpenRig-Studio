@@ -1,4 +1,5 @@
 import { LidarImport } from './LidarImport'
+import { InterfaceSettings } from './InterfaceSettings'
 import { evidenceKind } from '../engine/venueEvidence'
 import { identifyNativeDrawing, nativeDrawingSources, type NativeDrawingKind } from '../library/nativeDrawing'
 import { importMVR } from '../export/console'
@@ -9,7 +10,7 @@ import { mergeGdtfFiles } from '../library/gdtf'
 import { useEffect, useMemo, useState } from 'react'
 import { useStore, makeTruss, makeHoist, makeFixture, makeArray, makeBox, uid } from '../lib/store'
 import type { HitchStyle, SceneObj, SlingMaterial, Underlay, Vec3 } from '../lib/types'
-import { HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES, findSpeaker, findTruss } from '../library/builtin'
+import { GENERIC_FIXTURES, HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES, findSpeaker, findTruss } from '../library/builtin'
 import { HITCHES, SLING_MATERIALS, apexFromLegs, legTensionFactor, modeFactor, solveBridle, steelMakeUp } from '../engine/rigmath'
 import { SPAN_CASES, SPAN_SUPPORTS, aluminiumEI, allowableForSpan, solveBeam, type SpanLoadCase, type SpanSupport } from '../engine/beam'
 import { TIERS, type MachineProfile } from '../engine/perf'
@@ -261,13 +262,15 @@ export function AssistantModal() {
   const set = useStore((s) => s.set)
   const project = useStore((s) => s.project)
   const localGdtf = useStore((s) => s.library.gdtfFiles)
-  const fixtures = mergeGdtfFiles(Object.values(project.fixtureTypes), localGdtf)
+  // GDTF fixtures first (full modes and geometry for console export), then the built-in generic types so a new user always gets lights
+  const gdtfFixtures = mergeGdtfFiles(Object.values(project.fixtureTypes), localGdtf)
+  const fixtures = [...gdtfFixtures, ...GENERIC_FIXTURES.filter((g) => !gdtfFixtures.some((f) => f.id === g.id))]
   const [step, setStep] = useState(0)
   const [c, setC] = useState({
     stageW: 12, stageD: 8, stageH: 1.2, trim: 7,
     trussType: 'prolyte-h30v', lines: 3, lineLen: 12, sideTrusses: false,
     hoistType: 'h500-d8p', maxSpacing: 0, ground: false,
-    fixtureType: fixtures[0]?.id ?? '', perBar: 6, washType: '', washPerBar: 4, frontLight: true,
+    fixtureType: gdtfFixtures[0]?.id ?? 'generic:spot', perBar: 6, washType: gdtfFixtures[0] ? '' : 'generic:washmh', washPerBar: 4, frontLight: true,
     pa: true, paType: 'la-k2', paCount: 10, paTrim: 9, subs: true, subType: 'la-ks28', subCount: 4,
     screen: false
   })
@@ -401,12 +404,12 @@ export function AssistantModal() {
       )}
       {step === 3 && (
         <>
-          <Field label="Main fixture"><select value={c.fixtureType} onChange={(e) => setC({ ...c, fixtureType: e.target.value })}><option value="">None</option>{fixtures.map((f) => <option key={f.id} value={f.id}>{f.manufacturer} {f.shortName || f.name}</option>)}</select></Field>
+          <Field label="Main fixture"><select value={c.fixtureType} onChange={(e) => setC({ ...c, fixtureType: e.target.value })}><option value="">None</option>{gdtfFixtures.length > 0 && <optgroup label="GDTF files">{gdtfFixtures.map((f) => <option key={f.id} value={f.id}>{f.manufacturer} {f.shortName || f.name}</option>)}</optgroup>}<optgroup label="Generic">{fixtures.filter((f) => f.source === 'generic').map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</optgroup></select></Field>
           <Field label="Per line"><Num value={c.perBar} min={0} max={40} onChange={(perBar) => setC({ ...c, perBar })} /></Field>
-          <Field label="Second fixture"><select value={c.washType} onChange={(e) => setC({ ...c, washType: e.target.value })}><option value="">None</option>{fixtures.map((f) => <option key={f.id} value={f.id}>{f.manufacturer} {f.shortName || f.name}</option>)}</select></Field>
+          <Field label="Second fixture"><select value={c.washType} onChange={(e) => setC({ ...c, washType: e.target.value })}><option value="">None</option>{gdtfFixtures.length > 0 && <optgroup label="GDTF files">{gdtfFixtures.map((f) => <option key={f.id} value={f.id}>{f.manufacturer} {f.shortName || f.name}</option>)}</optgroup>}<optgroup label="Generic">{fixtures.filter((f) => f.source === 'generic').map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</optgroup></select></Field>
           <Field label="Per line"><Num value={c.washPerBar} min={0} max={40} onChange={(washPerBar) => setC({ ...c, washPerBar })} /></Field>
           <label className="chk"><input type="checkbox" checked={c.frontLight} onChange={(e) => setC({ ...c, frontLight: e.target.checked })} /> Aim fixtures on the front truss down for front light</label>
-          <p className="hint">To add fixtures to this list, import or download GDTF files in Lighting. You can skip lighting and build the rest of the layout.</p>
+          <p className="hint">Generic fixtures work straight away. Import or download GDTF files in Lighting to use exact models here; they export to consoles with full modes. Set a fixture to None to skip lighting.</p>
         </>
       )}
       {step === 4 && (
@@ -450,12 +453,17 @@ export function SettingsModal() {
   const m: MachineProfile | undefined = s.machine
   const [ver, setVer] = useState('')
   const [upd, setUpd] = useState('')
+  const [tab, setTab] = useState<'general' | 'interface'>('general')
   useEffect(() => {
     window.api.appVersion().then(setVer)
   }, [])
   return (
-    <Modal title="Settings" onClose={() => s.set({ showSettings: false })}>
-      <div className="cols2">
+    <Modal title="Settings" wide={tab === 'interface'} onClose={() => s.set({ showSettings: false })}>
+      <div className="seg" style={{ marginBottom: 10 }}>
+        <button className={tab === 'general' ? 'on' : ''} onClick={() => setTab('general')}>General</button>
+        <button className={tab === 'interface' ? 'on' : ''} onClick={() => setTab('interface')}>Interface & shortcuts</button>
+      </div>
+      {tab === 'interface' ? <InterfaceSettings /> : <div className="cols2">
         <div>
           <div className="section">
             <h4>Performance (auto-optimise)</h4>
@@ -508,7 +516,7 @@ export function SettingsModal() {
             {upd && <p className="hint">{upd}</p>}
           </div>
         </div>
-      </div>
+      </div>}
     </Modal>
   )
 }

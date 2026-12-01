@@ -1,6 +1,8 @@
 import type { Vec3 } from '../lib/types'
 
-export interface FurniturePart { pos: Vec3; size: Vec3 }
+export type PartShape = 'box' | 'cyl' | 'cylx' | 'cyly' | 'sph' | 'wedge'
+/** pos/size are fractions of the object's size, centred on the object (−0.5..0.5). cyl = upright cylinder, cylx/cyly = lying along X/Y, wedge = slopes down towards +Y. */
+export interface FurniturePart { pos: Vec3; size: Vec3; shape?: PartShape; color?: string }
 export interface FurniturePreset { name: string; size: Vec3; color?: string; parts: FurniturePart[] }
 const vec = (x: number, y: number, z: number) => ({ x, y, z })
 const part = (x: number, y: number, z: number, w: number, d: number, h: number): FurniturePart =>
@@ -60,6 +62,10 @@ export function readFurniture(data: unknown): FurniturePreset[] {
     v.parts.every((p: FurniturePart) => p && triple(p.pos, false) && triple(p.size, true)))) {
     throw new Error('Use a preset JSON with a name, metre dimensions and normalised part positions and sizes.')
   }
-  return list.map((v) => ({ name: v.name.trim().slice(0, 80), size: v.size, parts: v.parts,
+  const shapes = ['box', 'cyl', 'cylx', 'cyly', 'sph', 'wedge']
+  const clean = (p: FurniturePart): FurniturePart => ({ pos: p.pos, size: p.size,
+    ...(typeof p.shape === 'string' && shapes.includes(p.shape) ? { shape: p.shape } : {}),
+    ...(typeof p.color === 'string' && /^#[0-9a-f]{6}$/i.test(p.color) ? { color: p.color } : {}) })
+  return list.map((v) => ({ name: v.name.trim().slice(0, 80), size: v.size, parts: v.parts.map(clean),
     color: typeof v.color === 'string' && /^#[0-9a-f]{6}$/i.test(v.color) ? v.color : undefined }))
 }

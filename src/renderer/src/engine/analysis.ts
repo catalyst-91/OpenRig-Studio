@@ -1,4 +1,5 @@
 import { floatingProjectors } from './rigSuggestions'
+import { detectConflicts } from './conflicts'
 import { chordPosition, mountStation, trussChords } from './trussChords'
 import { ledCanvasIndex } from './ledCanvas'
 import { fixtureConflicts } from './fixtureClearance'
@@ -544,6 +545,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     const count = floatingProjectors(p, object, attached).length
     if (count) warnings.push({ id: object.id, level: 'warn', text: `${object.name}: ${count} floating projector${count === 1 ? '' : 's'}. Plan a support truss with motors or a rated platform at the lens position.` })
   }
+  for (const c of detectConflicts(p)) warnings.push({ id: c.id, level: c.level, text: c.text })
   const standalonePicks = Object.fromEntries([...missingPicks].filter(([id]) => !attached[id] && !nearTruss.has(id)))
   return { directMounts, standalonePicks, trusses: trussRes, hoists: hoistRes, towers: towerRes, attached, warnings, totals: { flownKg, groundKg, fixtures, powerW, hoists: hoists.length } }
 }

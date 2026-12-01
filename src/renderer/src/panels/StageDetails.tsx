@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { CONTROL_EQUIPMENT, FURNITURE, readFurniture, type FurniturePreset } from '../library/furniture'
+import { readFurniture, type FurniturePreset } from '../library/furniture'
+import { StageLibrary } from './StageLibrary'
 import { makeBox, useStore } from '../lib/store'
 import { sceneryDrag } from '../lib/placementDrag'
 import { Field, MM, Num } from './ui'
@@ -35,7 +36,7 @@ export function StageDetails({ floor }: { floor: number }) {
       return o
     })
   }
-  const presets = [...FURNITURE, ...CONTROL_EQUIPMENT, ...custom]
+  const presets = custom
   const preset = presets[selected] ?? presets[0]
   const furniture = () => {
     const o = makeBox(preset.name, { x: 0, y: 3, z: floor + preset.size.z / 2 }, { ...preset.size }, 'set', preset.color ?? '#665a50', 'Set')
@@ -73,15 +74,17 @@ export function StageDetails({ floor }: { floor: number }) {
       <p className="hint">Cloth width before hems {(width * (type === 'gauze' ? 1 : fullness)).toFixed(2)} m.</p>
       <button className="btn" {...sceneryDrag(drapes)} onClick={() => add(drapes())}>Add draping</button>
     </div>
+    <StageLibrary />
     <div className="section">
-      <h4>Furniture & production equipment</h4>
-      <Field label="Preset"><select value={selected} onChange={(e) => setSelected(Number(e.target.value))}>
+      <h4>Custom object presets</h4>
+      {!presets.length && <p className="hint" style={{ marginTop: 0 }}>Import your own preset JSON files (name, size in metres, normalised parts).</p>}
+      {presets.length > 0 && <Field label="Preset"><select value={selected} onChange={(e) => setSelected(Number(e.target.value))}>
         {presets.map((f, i) => <option key={i} value={i}>{f.name}</option>)}
-      </select></Field>
+      </select></Field>}
       <div className="btns">
-        <button className="btn" {...sceneryDrag(furniture)} onClick={() => add(furniture())}>Place selected item</button>
+        {preset && <button className="btn" {...sceneryDrag(furniture)} onClick={() => add(furniture())}>Place selected item</button>}
         <button className="btn" onClick={() => void importPresets()}>Import presets…</button>
-        <button className="btn" onClick={() => void window.api.saveFile('Furniture-preset.json', [{ name: 'Furniture preset', extensions: ['json'] }], JSON.stringify(preset, null, 2))}>Save preset JSON…</button>
+        {preset && <button className="btn" onClick={() => void window.api.saveFile('Furniture-preset.json', [{ name: 'Furniture preset', extensions: ['json'] }], JSON.stringify(preset, null, 2))}>Save preset JSON…</button>}
       </div>
       {message && <p role="status">{message}</p>}
     </div>

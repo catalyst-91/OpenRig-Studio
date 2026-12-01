@@ -114,6 +114,9 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
   <a href="#show-day">Show-day desk</a>
   <a href="#calc">Rigging Calculator</a>
   <a href="#views">Render modes</a>
+  <a href="#drawing">Views, layers &amp; drawing tools</a>
+  <a href="#beams">Beams &amp; lighting looks</a>
+  <a href="#library">Stage objects library</a>
   <a href="#keys">Keyboard shortcuts</a>
   <a href="#trouble">Troubleshooting</a>
 </nav>
@@ -613,6 +616,40 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
 <p><b>Plan</b> is a flat 2D top view for drawing, and <b>Shaded</b> is the fast everyday view. If the view stutters, lower <b>Quality</b> in Settings or leave <i>Optimise automatically</i> on.</p>
 </section>
 
+<section id="drawing">
+<h2>Views, layers &amp; drawing tools</h2>
+<div class="two">
+  <figure><div class="shot"><img src="../images/split-views.jpg" alt="Four split viewports: perspective, top, front and isometric"></div><figcaption><b>Split viewports</b>: one, two or four panes. Click a pane to make it active; the view buttons then set that pane.</figcaption></figure>
+  <figure><div class="shot"><img src="../images/layers-classes.jpg" alt="Layers and classes popover"></div><figcaption><b>Classes and layers</b>: show, hide or lock rigging, lighting, audio, video, staging and venue separately.</figcaption></figure>
+</div>
+<ul>
+  <li><b>Views:</b> Perspective, Top, Front, Side and <b>Iso</b> (<kbd>1</kbd>–<kbd>5</kbd>). <kbd>V</kbd> cycles single, side-by-side, stacked and quad layouts.</li>
+  <li><b>Classes</b> group objects by trade. <b>Layers</b> are your own groupings and can be locked or recoloured. Both live in the layers button on the view bar and in <b>Venue &amp; Stage</b>.</li>
+  <li><b>Saved views</b> store the camera, render mode, haze and which layers and classes are visible. Restore one from the view bar or the command palette.</li>
+  <li><b>Snapping</b> to grid, truss ends, centres, truss chords and fixture mounting positions (every 250 mm along the lower chords, clear of couplers). A tag shows what you snapped to. <kbd>S</kbd> turns object snaps on or off.</li>
+  <li><b>Transform tools</b> (<kbd>T</kbd>): Move by an exact offset, Rotate about the selection centre, Mirror, Duplicate, Align, Distribute and Array (linear, grid or polar).</li>
+  <li><b>2D symbols</b> (<kbd>Y</kbd>): in the Top view, truss shows chords, lacing and section joints, and fixtures show a plan symbol with an aim line.</li>
+  <li><b>Truss sizing:</b> when you move a truss that is joined to another, OpenRig offers to resize the joined spans to follow, or to close a small gap. Choose <b>Resize</b>, <b>Ignore</b>, <b>Always</b> or <b>Never</b>. The Inspector shows the stock-section make-up, e.g. 1 × 3 m + 1 × 2 m.</li>
+  <li><b>Geometry checks</b> in the Checks pane flag fixtures mounted past a truss end, objects inside a deck or below the floor, truss passing through solid set, crossing or clashing truss, unjoined gaps, missing connections and low headroom.</li>
+  <li><b>Interface</b> (Settings → Interface &amp; shortcuts): swap or collapse the side panels (<kbd>[</kbd> and <kbd>]</kbd>), choose which buttons appear on the view bar, and rebind any single-key shortcut.</li>
+</ul>
+</section>
+
+<section id="beams">
+<h2>Beams &amp; lighting looks</h2>
+<div class="two">
+  <figure><div class="shot"><img src="../images/beams-gobos.jpg" alt="Gobo beams projected through haze"></div><figcaption>Gobos, iris and shutters show in the beam and on the floor.</figcaption></figure>
+  <figure><div class="shot"><img src="../images/hover-card.jpg" alt="Fixture hover card"></div><figcaption><b>Hover info</b>: universe, address, fixture number, weight and circuit. Press <kbd>I</kbd> to turn it off.</figcaption></figure>
+</div>
+<p>Select one or more fixtures. The Inspector has <b>Colour mixing</b> (CMY or RGB, plus gel swatches), <b>Beam shaping</b> (gobo, gobo spin, iris, focus and four shutter blades with rotation) and <b>Movement</b> (circle, sweep, tilt, fan or ballyhoo with size, speed and phase spread). Set a focus target to aim fixtures. Use <b>Render</b> or <b>Realistic</b> mode with haze to see the beams. In split view, movement plays in the active pane.</p>
+</section>
+
+<section id="library">
+<h2>Stage objects library</h2>
+<figure><div class="shot"><img src="../images/stage-library.jpg" alt="Stage objects library with isometric thumbnails"></div><figcaption>Over a hundred items: tables, seating, walls, backline, foldback wedges and side-fills, FOH and control, barriers, effects, cameras, decor and people for scale.</figcaption></figure>
+<p>Open it from <b>Venue &amp; Stage → Stage details</b> or the command palette. Search or pick a category, then click an item to place it on the stage, or drag it into the view. Items sit on the deck below them and go on the matching layer and class.</p>
+</section>
+
 <section id="keys">
 <h2>Keyboard shortcuts</h2>
 <figure><div class="shot"><img src="../images/palette.jpg" alt="Command palette open over the window"></div><figcaption>Press <kbd>⌘/Ctrl K</kbd> to find any command. Press <kbd>?</kbd> for the full shortcut list.</figcaption></figure>
@@ -621,13 +658,18 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
   <tr><td><kbd>⌘/Ctrl K</kbd></td><td>Command palette</td><td><kbd>F1</kbd></td><td>This help</td></tr>
   <tr><td><kbd>⌘/Ctrl S</kbd></td><td>Save</td><td><kbd>⌘/Ctrl Z</kbd></td><td>Undo (<kbd>Shift</kbd> to redo)</td></tr>
   <tr><td><kbd>⌘/Ctrl D</kbd></td><td>Duplicate</td><td><kbd>Delete</kbd></td><td>Delete selection</td></tr>
-  <tr><td><kbd>W</kbd> / <kbd>E</kbd></td><td>Move / rotate</td><td><kbd>1</kbd>–<kbd>4</kbd></td><td>3D / Top / Front / Side</td></tr>
+  <tr><td><kbd>W</kbd> / <kbd>E</kbd></td><td>Move / rotate</td><td><kbd>1</kbd>–<kbd>5</kbd></td><td>3D / Top / Front / Side / Iso</td></tr>
   <tr><td><kbd>F</kbd></td><td>Frame selection</td><td><kbd>M</kbd></td><td>Measure</td></tr>
   <tr><td>Arrows</td><td>Nudge (<kbd>Shift</kbd> ×10)</td><td><kbd>Page Up/Down</kbd></td><td>Trim up / down</td></tr>
   <tr><td><kbd>Esc</kbd></td><td>Stop placing or measuring</td><td><kbd>?</kbd></td><td>Shortcut list</td></tr>
   <tr><td><kbd>L</kbd></td><td>Labels on / off</td><td><kbd>H</kbd></td><td>Heat map on / off</td></tr>
   <tr><td><kbd>⌘/Ctrl O</kbd></td><td>Open</td><td><kbd>⌘/Ctrl A</kbd></td><td>Select all</td></tr>
+  <tr><td><kbd>V</kbd></td><td>Cycle split layout</td><td><kbd>T</kbd></td><td>Transform tools</td></tr>
+  <tr><td><kbd>I</kbd></td><td>Fixture hover info</td><td><kbd>B</kbd></td><td>Beams on / off</td></tr>
+  <tr><td><kbd>Y</kbd></td><td>2D symbols</td><td><kbd>S</kbd></td><td>Object snaps on / off</td></tr>
+  <tr><td><kbd>[</kbd> / <kbd>]</kbd></td><td>Hide step panel / inspector</td><td><kbd>/</kbd></td><td>Command search</td></tr>
 </table>
+<p>Single-key shortcuts can be rebound in <b>Settings → Interface &amp; shortcuts</b>.</p>
 <p>Number fields accept arithmetic: <code>12.2/2</code>, <code>6000+290/2</code>.</p>
 </section>
 

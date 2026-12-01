@@ -22,10 +22,10 @@ export function usePaneWidths() {
   return { widths, resize }
 }
 
-export function PaneResize({ side, value, resize }: { side: 'left' | 'right'; value: number; resize: (value: number) => void }) {
+export function PaneResize({ side, value, resize, flip = false }: { side: 'left' | 'right'; value: number; resize: (value: number) => void; flip?: boolean }) {
   const start = useRef<{ x: number; value: number } | undefined>(undefined)
   const [active, setActive] = useState(false)
-  const sign = side === 'left' ? 1 : -1
+  const sign = (side === 'left' ? 1 : -1) * (flip ? -1 : 1)
   return <div className={'pane-resize' + (active ? ' active' : '')} role="separator" tabIndex={0}
     aria-label={'Resize ' + side + ' pane'} aria-orientation="vertical" aria-valuenow={value} aria-valuemin={200} aria-valuemax={580}
     title="Drag to resize. Double-click to reset."

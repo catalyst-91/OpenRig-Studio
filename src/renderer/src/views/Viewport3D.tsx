@@ -11,7 +11,11 @@ import { create } from 'zustand'
 import type { Vec3 } from '../lib/types'
 import { Environment, Lightformer, Line, Grid, Html, OrbitControls, OrthographicCamera, PerspectiveCamera, PerformanceMonitor, TransformControls } from '@react-three/drei'
 import * as THREE from 'three'
-import { useStore, makeTruss, makeHoist, makeFixture, makeArray, makeBox, makeFocus } from '../lib/store'
+import { useStore, makeTruss, makeHoist, makeFixture, makeArray, makeBox, makeFocus, liveCamera, type CamView } from '../lib/store'
+import { classVisible, isLocked } from '../engine/classes'
+import { SNAP_LABEL, snapObject } from '../engine/snapping'
+import { PlanSymbol } from './symbols'
+import { circuitNames, objectWatts, planPower } from '../engine/power'
 import type { SceneObj, TrussObj, FocusObj } from '../lib/types'
 import { TIERS, stepTier } from '../engine/perf'
 import { BoxMesh, BridleLines, FixtureMesh, FocusMesh, HoistMesh, SpeakerMesh, TrussMesh, eulerOf } from './meshes'
@@ -78,30 +82,59 @@ function Capture() {
 
 const utilColor = (u: number) => (u > 1 ? '#d64545' : u > 0.85 ? '#e0a030' : u > 0.6 ? '#c9c34a' : '#4fae6a')
 
+const NO_MARKS: Record<string, 'error' | 'warn'> = {}
+const VIEW_LABEL: Record<CamView, string> = { persp: 'Perspective', top: 'Top', front: 'Front', side: 'Side', iso: 'Isometric' }
+
 export function Viewport3D({ analysis, checkMarks, paused = false }: {
   analysis: Analysis; checkMarks: Record<string, 'error' | 'warn'>; paused?: boolean
+}) {
+  const layout = useStore((s) => s.viewLayout)
+  const paneViews = useStore((s) => s.paneViews)
+  const active = useStore((s) => s.activePane)
+  const camView = useStore((s) => s.camView)
+  const set = useStore((s) => s.set)
+  // one stable structure for every layout so pane 0 never remounts (Html portals break if a canvas is re-parented)
+  const n = layout === 'quad' ? 4 : layout === 'single' ? 1 : 2
+  return (
+    <div className={'viewport split split-' + layout}>
+      {Array.from({ length: n }, (_, i) => {
+        const view = i === active ? camView : paneViews[i]
+        return (
+          <div key={i} className={'vp-pane' + (i === active && n > 1 ? ' on' : '')}
+            onPointerDownCapture={() => { if (i !== active) set({ activePane: i, camView: paneViews[i] }) }}>
+            <Pane primary={i === active} view={view} analysis={analysis} checkMarks={i === active ? checkMarks : NO_MARKS} paused={paused} />
+            {n > 1 && <div className="vp-pane-label">{VIEW_LABEL[view]}</div>}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function Pane({ analysis, checkMarks, paused, primary, view }: {
+  analysis: Analysis; checkMarks: Record<string, 'error' | 'warn'>; paused?: boolean; primary: boolean; view: CamView
 }) {
   const tierName = useStore((s) => s.tier)
   const tierAuto = useStore((s) => s.tierAuto)
   const set = useStore((s) => s.set)
   const tier = TIERS[tierName]
-  const camView = useStore((s) => s.camView)
   const renderMode = useStore((s) => s.renderMode)
   const [fps, setFps] = useState(0)
   const recording = usePreview((s) => s.recording)
 
   return (
-    <div className="viewport">
+    <div className="viewport-pane">
       <Canvas
         key={`${tier.antialias}`}
-        frameloop={paused ? 'never' : 'always'}
+        frameloop={paused ? 'never' : primary ? 'always' : 'demand'}
         shadows={tier.shadows && (renderMode === 'render' || renderMode === 'real') ? 'percentage' : false}
         dpr={tier.dpr}
         gl={{ antialias: tier.antialias, preserveDrawingBuffer: true, toneMapping: renderMode === 'render' || renderMode === 'real' ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping }}
         onPointerMissed={(e) => e.button === 0 && !useStore.getState().placing && !useStore.getState().measure && set({ selection: [] })}
       >
-        <Capture />
-        <PerformanceMonitor
+        {primary && <Capture />}
+        {primary && <CameraSync />}
+        {primary && <PerformanceMonitor
           flipflops={3}
           onChange={({ fps: f }) => setFps(Math.round(f))}
           onDecline={() => !recording && tierAuto && set({ tier: stepTier(useStore.getState().tier, -1), status: 'Auto-optimise: lowered render quality to keep the view smooth' })}
@@ -110,11 +143,11 @@ export function Viewport3D({ analysis, checkMarks, paused = false }: {
             const cur = useStore.getState().tier
             if (!recording && tierAuto && m && ['low', 'medium', 'high', 'ultra'].indexOf(cur) < ['low', 'medium', 'high', 'ultra'].indexOf(m.tier)) set({ tier: stepTier(cur, 1) })
           }}
-        />
+        />}
         <Atmosphere mode={renderMode} />
-        <Cameras view={camView} />
-        <Framer />
-        <PreviewPlayback />
+        <Cameras view={view} />
+        {primary && <Framer />}
+        {primary && <PreviewPlayback />}
         <Lights />
         {renderMode !== 'real' && renderMode !== 'white-wireframe' && (
           <Grid
@@ -131,17 +164,67 @@ export function Viewport3D({ analysis, checkMarks, paused = false }: {
         {renderMode === 'real' && <VenueFloor />}
         <Suspense fallback={null}>
           <group rotation={[-Math.PI / 2, 0, 0]}>
-            <Scene analysis={analysis} checkMarks={checkMarks} />
+            <Scene analysis={analysis} checkMarks={checkMarks} primary={primary} view={view} />
             <MeasureLayer />
           </group>
         </Suspense>
       </Canvas>
-      {renderMode !== 'white-wireframe' && <SplLegend />}
-      <div className="viewport-hud">
+      {primary && renderMode !== 'white-wireframe' && <SplLegend />}
+      {primary && <div className="viewport-hud">
         <span>{tierName.toUpperCase()}{tierAuto ? ' · auto' : ''}</span>
         <span>{fps ? `${fps} fps` : ''}</span>
-      </div>
+      </div>}
     </div>
+  )
+}
+
+/** Mouse-over card for a lighting fixture: number, patch, weight and power circuit. */
+function HoverCard() {
+  const id = useStore((s) => s.hoverId)
+  const on = useStore((s) => s.ui.hoverInfo)
+  const project = useStore((s) => s.project)
+  const dragging = useStore((s) => !!s.placing || s.measure)
+  const circuits = useMemo(() => (on && id ? circuitNames(planPower(project)) : {}), [on, id, project])
+  if (!on || !id || dragging) return null
+  const o = project.objects.find((x) => x.id === id)
+  if (!o || o.kind !== 'fixture') return null
+  const ft = project.fixtureTypes[o.typeId]
+  const kg = (ft?.weightKg ?? 0) + o.clampKg
+  const watts = objectWatts(project, o)
+  const circuit = o.circuit || circuits[o.id]
+  return (
+    <group position={[o.pos.x, o.pos.y, o.pos.z]}>
+      <Html position={[0, 0, 0.25]} style={{ pointerEvents: 'none' }} zIndexRange={[40, 30]}>
+        <div className="hover-card">
+          <div className="hc-t"><b>#{o.fid}</b> {ft?.shortName || ft?.name || o.name}</div>
+          <dl>
+            <dt>Universe</dt><dd>{o.universe}</dd>
+            <dt>Address</dt><dd>{o.address}{o.mode ? <span className="dim"> · {o.mode}</span> : null}</dd>
+            <dt>Fixture no.</dt><dd>{o.fid}{o.unit ? <span className="dim"> · unit {o.unit}</span> : null}</dd>
+            <dt>Weight</dt><dd>{kg.toFixed(1)} kg<span className="dim"> incl. clamp</span></dd>
+            <dt>Power</dt><dd>{circuit ?? <span className="warn">no circuit</span>}{watts ? <span className="dim"> · {Math.round(watts)} W</span> : null}</dd>
+            {o.position && <><dt>Position</dt><dd>{o.position}</dd></>}
+          </dl>
+        </div>
+      </Html>
+    </group>
+  )
+}
+
+/** Brief marker where the last object snap landed. */
+function SnapMarker() {
+  const hint = useStore((s) => s.snapHint)
+  useEffect(() => {
+    if (!hint) return
+    const t = setTimeout(() => useStore.getState().set({ snapHint: null }), 1600)
+    return () => clearTimeout(t)
+  }, [hint])
+  if (!hint) return null
+  return (
+    <group position={[hint.pos.x, hint.pos.y, hint.pos.z]}>
+      <mesh raycast={() => {}}><sphereGeometry args={[0.07, 12, 8]} /><meshBasicMaterial color="#ffd24a" depthTest={false} transparent /></mesh>
+      <Html center style={{ pointerEvents: 'none' }} position={[0, 0, 0.25]}><span className="snap-tag">{hint.label}</span></Html>
+    </group>
   )
 }
 
@@ -222,7 +305,7 @@ function MeasureLayer() {
   )
 }
 
-function Cameras({ view }: { view: 'persp' | 'top' | 'front' | 'side' }) {
+function Cameras({ view }: { view: CamView }) {
   if (view === 'persp')
     return (
       <>
@@ -230,13 +313,37 @@ function Cameras({ view }: { view: 'persp' | 'top' | 'front' | 'side' }) {
         <OrbitControls makeDefault target={[0, 3, 0]} enableDamping={false} />
       </>
     )
-  const pos: [number, number, number] = view === 'top' ? [0, 80, 0.0001] : view === 'front' ? [0, 4, 80] : [80, 4, 0]
+  // isometric: 45° azimuth, 35.264° elevation (equal foreshortening on all three axes)
+  const pos: [number, number, number] = view === 'top' ? [0, 80, 0.0001] : view === 'front' ? [0, 4, 80] : view === 'iso' ? [40, 43, 40] : [80, 4, 0]
   return (
     <>
-      <OrthographicCamera makeDefault position={pos} zoom={28} near={0.1} far={500} />
-      <OrbitControls makeDefault enableRotate={false} target={view === 'top' ? [0, 0, 0] : [0, 4, 0]} />
+      <OrthographicCamera makeDefault position={pos} zoom={view === 'iso' ? 22 : 28} near={0.1} far={500} />
+      <OrbitControls makeDefault enableRotate={false} target={view === 'top' ? [0, 0, 0] : view === 'iso' ? [0, 3, 0] : [0, 4, 0]} />
     </>
   )
+}
+
+/** Keeps `liveCamera` current for saved views, and applies camera requests from a restored view. */
+function CameraSync() {
+  const req = useStore((s) => s.camReq)
+  const { camera, controls } = useThree() as unknown as { camera: THREE.PerspectiveCamera & THREE.OrthographicCamera; controls: { target: THREE.Vector3; update: () => void } | null }
+  useFrame(() => {
+    liveCamera.pos = [camera.position.x, camera.position.y, camera.position.z]
+    if (controls) liveCamera.target = [controls.target.x, controls.target.y, controls.target.z]
+    liveCamera.fov = camera.isPerspectiveCamera ? camera.fov : undefined
+    liveCamera.zoom = camera.isOrthographicCamera ? camera.zoom : undefined
+  })
+  useEffect(() => {
+    if (!req || !controls) return
+    const c = req.camera
+    camera.position.set(...c.pos)
+    controls.target.set(...c.target)
+    if (camera.isPerspectiveCamera && c.fov) camera.fov = c.fov
+    if (camera.isOrthographicCamera && c.zoom) camera.zoom = c.zoom
+    camera.updateProjectionMatrix()
+    controls.update()
+  }, [req, controls]) // eslint-disable-line react-hooks/exhaustive-deps
+  return null
 }
 
 function Atmosphere({ mode }: { mode: string }) {
@@ -341,7 +448,7 @@ function WhiteWireframe({ groups, selection }: {
   return null
 }
 
-function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Record<string, 'error' | 'warn'> }) {
+function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analysis; checkMarks: Record<string, 'error' | 'warn'>; primary?: boolean; view: CamView }) {
   const project = useStore((s) => s.project)
   const directDrag = useStore((s) => s.directDrag)
   const measureScan = useStore((s) => s.measure)
@@ -359,12 +466,13 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
   const rotationSnap = useStore((s) => s.rotationSnapDeg)
   const snap = useStore((s) => s.snap)
   const tier = TIERS[useStore((s) => s.tier)]
-  const showLabels = useStore((s) => s.showLabels)
+  const showLabels = useStore((s) => s.showLabels) && primary
   const showBeams = useStore((s) => s.showBeams)
   const heatmap = useStore((s) => s.heatmap)
   const mode = useStore((s) => s.renderMode)
   const userSpeakers = useStore((s) => s.library.userSpeakers)
   const whiteWireframe = mode === 'white-wireframe'
+  const symbols2D = useStore((s) => s.ui.symbols2D) && view === 'top' && !whiteWireframe
   const live = useDmx((s) => s.live)
   useDmx((s) => (s.live ? s.frame : 0)) // re-render on new DMX frames while live
   const refs = useRef<Record<string, THREE.Group | null>>({})
@@ -383,7 +491,7 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
 
   const single = selection.length === 1 ? selection[0] : null
   const selectedObject = project.objects.find((o) => o.id === single)
-  const showTransform = !!selectedObject && !selectedObject.locked && !drawingCable && !placing && !measureScan
+  const showTransform = primary && !!selectedObject && !isLocked(project, selectedObject) && !drawingCable && !placing && !measureScan
   const centrePivot = gizmo === 'rotate' && selectedObject?.kind === 'truss' &&
     selectedObject.piece !== 'cube' && selectedObject.piece !== 'ring' ? selectedObject.length / 2 : 0
   const pivot = useMemo(() => new THREE.Group(), [])
@@ -413,7 +521,7 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
     if (directDrag && e.button === 0) {
       const object = refs.current[id]
       const obj = project.objects.find((o) => o.id === id)
-      if (object && obj && !obj.locked) {
+      if (object && obj && !isLocked(project, obj)) {
         const view = useStore.getState().camView
         const normal = view === 'front' || view === 'side' ? camera.getWorldDirection(new THREE.Vector3()) : new THREE.Vector3(0, 1, 0)
         const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, e.point)
@@ -431,7 +539,7 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
   const commitTransform = (object = target, id = single, moving = gizmo === 'translate') => {
     if (!object || !id) return
     const o = project.objects.find((x) => x.id === id)
-    if (!o || o.locked) return
+    if (!o || isLocked(project, o)) return
     const r = (v: number) => Math.round(v * 1000) / 1000
     let pos = moving || centrePivot ? { x: r(object.position.x), y: r(object.position.y), z: r(object.position.z) } : o.pos
     const rot = { x: r(THREE.MathUtils.radToDeg(object.rotation.x)), y: r(THREE.MathUtils.radToDeg(object.rotation.y)), z: r(THREE.MathUtils.radToDeg(object.rotation.z)) }
@@ -448,6 +556,18 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
         useStore.getState().setStatus(`Hooked ${o.name} onto ${n.t.name} at ${Math.round(n.station * 1000)} mm`)
       }
     }
+    if (moving && changedPosition && !trussMount) {
+      const ui = useStore.getState().ui
+      const any = ui.snaps.end || ui.snaps.centre || ui.snaps.chord || ui.snaps.mount
+      if (any) {
+        const r = snapObject(project, o, pos, ui.snaps, ui.snaps.grid ? snap : 0)
+        if (r.kind !== 'grid') {
+          pos = r.pos
+          object.position.set(pos.x, pos.y, pos.z)
+          useStore.getState().set({ snapHint: { pos: r.at, label: SNAP_LABEL[r.kind] + ' · ' + r.label }, status: `Snapped to ${r.label}` })
+        }
+      }
+    }
     if (moving && o.kind === 'fixture') {
       const conflict = blockedFixture(project, { ...o, pos })
       if (conflict) {
@@ -457,7 +577,7 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
       }
     }
     useStore.getState().updateObj(id, changedPosition ? { pos, trussMount, rot } : { rot })
-    if (o.kind === 'truss' && o.piece !== 'cube') useStore.getState().checkJoins(id)
+    if (o.kind === 'truss') { if (o.piece !== 'cube') useStore.getState().checkJoins(id); useStore.getState().checkResize(id) }
   }
 
   const place = (e: ThreeEvent<PointerEvent>) => {
@@ -578,10 +698,14 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
         break
       }
     }
+    if (objs[0]?.kind === 'truss' && objs.length === 1) {
+      const r = snapObject(st.project, objs[0], objs[0].pos, st.ui.snaps, st.ui.snaps.grid ? snap : 0)
+      if (r.kind !== 'grid') { objs[0].pos = r.pos; st.set({ snapHint: { pos: r.at, label: SNAP_LABEL[r.kind] + ' · ' + r.label } }) }
+    }
     st.addObjects(objs)
     if (objs[0]?.kind === 'box' && (objs[0].stageIo || objs[0].ampRack)) st.select([objs[0].id])
     if (!keep) st.set({ placing: undefined, status: `Placed ${objs[0]?.name}` })
-    if (objs[0]?.kind === 'truss') st.checkJoins(objs[0].id)
+    if (objs[0]?.kind === 'truss') { st.checkJoins(objs[0].id); st.checkResize(objs[0].id) }
   }
 
   const placeRef = useRef(placeAt)
@@ -675,7 +799,7 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
         {showLabels && <Html distanceFactor={22} style={{ pointerEvents: 'none' }}><span className="label3d">{reading.name} · {reading.spl ?? '—'} dB · {reading.delayMs ?? '—'} ms</span></Html>}
       </group>)}
       {project.objects.map((o) => {
-        if (isolated ? !isolated.has(o.id) : layerVis[o.layer] === false) return null
+        if (isolated ? !isolated.has(o.id) : layerVis[o.layer] === false || !classVisible(project, o)) return null
         const sel = selection.includes(o.id)
         let node: React.ReactNode = null
         let label: string | null = null
@@ -719,6 +843,8 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
             position={[o.pos.x, o.pos.y, o.pos.z]}
             rotation={eulerOf(o)}
             onPointerDown={(e) => onPick(e, o.id)}
+            onPointerOver={o.kind === 'fixture' && primary ? (e) => { e.stopPropagation(); if (useStore.getState().hoverId !== o.id) useStore.getState().set({ hoverId: o.id }) } : undefined}
+            onPointerOut={o.kind === 'fixture' && primary ? () => { if (useStore.getState().hoverId === o.id) useStore.getState().set({ hoverId: undefined }) } : undefined}
             onPointerMove={(e) => {
               const active = drag.current
               if (!active || active.id !== o.id) return
@@ -747,6 +873,7 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
             }}
           >
             {node}
+            {symbols2D && (o.kind === 'truss' || o.kind === 'fixture') && <PlanSymbol o={o} ft={o.kind === 'fixture' ? project.fixtureTypes[o.typeId] : undefined} color={sel ? '#ffffff' : o.kind === 'truss' ? '#e6b450' : '#6fb4f2'} />}
             {showTransform && single === o.id && <Html
               position={[o.kind === 'truss' && o.piece !== 'ring' && o.piece !== 'cube' ? o.length / 2 : 0, 0, 0]}
               zIndexRange={[25, 21]}>
@@ -772,6 +899,8 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
           </group>
         )
       })}
+      {primary && <SnapMarker />}
+      {primary && <HoverCard />}
       {project.objects.map((o) => (o.kind === 'hoist' ? <BridleLines key={'b' + o.id} o={o} /> : null))}
       {showTransform && !directDrag && target && (centrePivot > 0 ? <primitive object={pivot} /> : null)}
       {showTransform && !directDrag && target && createPortal(
@@ -780,7 +909,7 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
           object={centrePivot ? pivot : target}
           mode={gizmo}
           space="local"
-          translationSnap={snap || null}
+          translationSnap={useStore.getState().ui.snaps.grid ? snap || null : null}
           rotationSnap={rotationSnap ? THREE.MathUtils.degToRad(rotationSnap) : null}
           size={0.8}
           onObjectChange={() => {

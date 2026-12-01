@@ -1,4 +1,6 @@
 import { ChordMount } from './ChordMount'
+import { breakdown, breakdownText } from '../engine/trussSections'
+import { BeamFields } from './BeamFields'
 import { planPower } from '../engine/power'
 import { footprintOf } from '../engine/patchcheck'
 import { ProjectionFields } from './Projection'
@@ -101,6 +103,23 @@ function Single({ o, analysis }: { o: SceneObj; analysis: Analysis }) {
 
 const kindLabel = (k: SceneObj['kind']) => ({ truss: 'Truss', hoist: 'Hoist / rig point', fixture: 'Fixture', speaker: 'Speaker / array', focus: 'Focus point', box: 'Object' })[k]
 
+/** Parametric truss: the run drawn as stock sections with couplers. */
+function SectionBar({ length, onRound }: { length: number; onRound: (l: number) => void }) {
+  const b = breakdown(length)
+  const parts = [...b.sections.map((s) => ({ s, spacer: false })), ...(b.spacer ? [{ s: b.spacer, spacer: true }] : [])]
+  const rounded = Math.max(0.25, Math.round(length * 4) / 4)
+  return (
+    <div className="section-bar-wrap">
+      <div className="section-bar" title={breakdownText(length)}>
+        {parts.map((p, i) => <span key={i} className={p.spacer ? 'sp' : ''} style={{ flex: p.s }}>{p.s >= 0.75 ? (p.spacer ? Math.round(p.s * 1000) + ' mm' : p.s + ' m') : ''}</span>)}
+      </div>
+      <div className="hint" style={{ margin: '3px 0 0' }}>{breakdownText(length)} · {b.joints} coupler{b.joints === 1 ? '' : 's'}
+        {b.spacer > 0 && <button className="btn small ghost" style={{ marginLeft: 6 }} onClick={() => onRound(rounded)}>Round to {rounded} m</button>}
+      </div>
+    </div>
+  )
+}
+
 function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
   const update = useStore((s) => s.updateObj)
   const r = analysis.trusses[o.id]
@@ -133,6 +152,7 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
           {[1, 2, 2.5, 3, 4, 6, 8, 10, 12].map((l) => <button key={l} className="btn small" onClick={() => update(o.id, { length: l })}>{l} m</button>)}
         </div>
         <Field label="Allowance"><Num value={o.extraKg ?? 0} unit="kg/m" step={0.5} min={0} onChange={(extraKg) => update(o.id, { extraKg })} /></Field>
+        <SectionBar length={o.length} onRound={(length) => update(o.id, { length })} />
         <div className="kv">
           <span>Self weight</span><span>{(tt.weightPerM * o.length).toFixed(1)} kg</span>
           {tt.layoutOnly ? <><span>Structural rating</span><span>Layout only</span></> : <><span>Allow. moment / shear</span><span>{tt.allowMoment} kNm / {tt.allowShear} kN</span></>}
@@ -476,6 +496,7 @@ function FixtureFields({ o, analysis }: { o: FixtureObj; analysis: Analysis }) {
           </>
         )}
       </div>
+      <BeamFields o={o} ids={[o.id]} />
     </>
   )
 }
@@ -805,6 +826,7 @@ function MultiInspector({ objs }: { objs: SceneObj[] }) {
           </div>
         </div>
       )}
+      {fixtures.length > 1 && <BeamFields o={fixtures[0]} ids={fixtures.map((f) => f.id)} />}
     </div>
   )
 }

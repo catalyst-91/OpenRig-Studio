@@ -110,7 +110,24 @@ const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new TH
 export function setGeometry(o: BoxObj): THREE.BufferGeometry[] {
   const { x: w, y: d, z: h } = o.size
   if (o.furnitureParts?.length) return o.furnitureParts.map((part) => {
-    const g = new THREE.BoxGeometry(w * part.size.x, d * part.size.y, h * part.size.z)
+    const pw = w * part.size.x, pd = d * part.size.y, ph = h * part.size.z
+    let g: THREE.BufferGeometry
+    switch (part.shape) {
+      case 'cyl': g = new THREE.CylinderGeometry(0.5, 0.5, 1, 24).rotateX(Math.PI / 2).scale(pw, pd, ph); break
+      case 'cylx': g = new THREE.CylinderGeometry(0.5, 0.5, 1, 24).rotateZ(Math.PI / 2).scale(pw, pd, ph); break
+      case 'cyly': g = new THREE.CylinderGeometry(0.5, 0.5, 1, 24).scale(pw, pd, ph); break
+      case 'sph': g = new THREE.SphereGeometry(0.5, 20, 14).scale(pw, pd, ph); break
+      case 'wedge': {
+        // high at the front (−Y), sloping down towards the performer (+Y): a floor monitor profile
+        const sh = new THREE.Shape([new THREE.Vector2(-0.5, -0.5), new THREE.Vector2(0.5, -0.5), new THREE.Vector2(0.5, -0.15), new THREE.Vector2(-0.5, 0.5)])
+        g = new THREE.ExtrudeGeometry(sh, { depth: 1, bevelEnabled: false })
+        g.applyMatrix4(basis([Y, Z, X]))
+        g.translate(-0.5, 0, 0)
+        g.scale(pw, pd, ph)
+        break
+      }
+      default: g = new THREE.BoxGeometry(pw, pd, ph)
+    }
     return g.translate(w * part.pos.x, d * part.pos.y, h * part.pos.z)
   })
   switch (o.shape) {
@@ -199,6 +216,7 @@ export function SetPieceMesh({ o, selected, realistic, selColor }: { o: BoxObj; 
   const imgMat = useMemo(() => (img ? new THREE.MeshStandardMaterial({ map: img, roughness: 0.85, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }) : null), [img])
   useEffect(() => () => { geos.forEach((g) => g.dispose()) }, [geos])
   const m = selected ? sel : mat
+  const partMats = useMemo(() => o.furnitureParts?.map((p) => (p.color ? setMaterial(o.material, p.color, realistic, 1) : null)), [o.furnitureParts, o.material, realistic])
   const { x: w, y: d, z: h } = o.size
   const faces = o.imageFaces ?? 'front'
   const aspect = artworkAspect(img?.image)
@@ -209,7 +227,7 @@ export function SetPieceMesh({ o, selected, realistic, selColor }: { o: BoxObj; 
   return (
     <group>
       {o.projection && <ProjectionMesh screen={o} geometry={geos} />}
-      {!cutout && geos.map((g, i) => <mesh key={i} geometry={g} material={m} castShadow receiveShadow />)}
+      {!cutout && geos.map((g, i) => <mesh key={i} geometry={g} material={selected ? sel : partMats?.[i] ?? m} castShadow receiveShadow />)}
       {imgMat && (
         <>
           {/* front (audience side, −Y) */}

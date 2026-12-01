@@ -16,9 +16,12 @@ This guide is for people using the app. For the illustrated, clickable version, 
 6. [Power planning](#power-planning)
 7. [Rigging maths](#rigging-maths)
 8. [Render modes](#render-modes)
-9. [Keyboard](#keyboard)
-10. [Files, autosave and other apps](#files-autosave-and-other-apps)
-11. [Troubleshooting](#troubleshooting)
+9. [Views, layers and drawing tools](#views-layers-and-drawing-tools)
+10. [Beams and lighting looks](#beams-and-lighting-looks)
+11. [Stage objects library](#stage-objects-library)
+12. [Keyboard](#keyboard)
+13. [Files, autosave and other apps](#files-autosave-and-other-apps)
+14. [Troubleshooting](#troubleshooting)
 
 ## Install
 
@@ -206,6 +209,36 @@ In **Venue & Stage**, **Choose set picture** uses the same picker to make a cut-
 
 On first launch the app profiles the CPU, memory and GPU and picks a quality tier. While you work it watches the frame rate, stepping quality down or back up to stay smooth.
 
+## Views, layers and drawing tools
+
+![Split viewports](images/split-views.jpg)
+
+- **Views:** Perspective, Top, Front, Side and Iso (`1`–`5`). `V` cycles single, side-by-side, stacked and quad layouts. Click a pane to make it active.
+- **Classes** separate rigging, lighting, audio, video, staging and venue architecture. **Layers** are your own groups. Each can be hidden or locked from the layers button on the view bar or in **Venue & Stage**.
+- **Saved views** keep the camera, render mode, haze and visible layers and classes.
+- **Snapping:** grid, truss ends, centres, truss chords and fixture mounting positions (every 250 mm on the lower chords, clear of couplers). `S` toggles object snaps.
+- **Transform tools** (`T`): Move, Rotate, Mirror, Duplicate, Align, Distribute and Array (linear, grid, polar).
+- **2D symbols** (`Y`): in the Top view, truss shows chords, lacing and section joints; fixtures show a plan symbol and aim line.
+- **Truss sizing:** move a joined truss and OpenRig offers to resize the spans joined to it, or close a small gap. Choose Resize, Ignore, Always or Never. The Inspector shows the stock-section make-up.
+- **Geometry checks** flag mounts past a truss end, objects inside decks or below the floor, truss through solid set, crossing or clashing truss, gaps, missing connections and low headroom.
+- **Interface:** Settings → Interface & shortcuts swaps or collapses the side panels (`[` and `]`), picks the view-bar buttons and rebinds keys.
+
+![Layers and classes](images/layers-classes.jpg)
+
+## Beams and lighting looks
+
+![Gobo beams](images/beams-gobos.jpg)
+
+Select one or more fixtures. The Inspector has **Colour mixing** (CMY/RGB and gels), **Beam shaping** (gobo, spin, iris, focus and shutters) and **Movement** (circle, sweep, tilt, fan, ballyhoo). Use Render or Realistic mode with haze to see beams. Hover over a fixture to see its universe, address, fixture number, weight and circuit. `I` turns this off. In split view, movement plays in the active pane.
+
+![Hover info](images/hover-card.jpg)
+
+## Stage objects library
+
+![Stage objects library](images/stage-library.jpg)
+
+Over a hundred items, including tables, seating, walls, backline, foldback wedges and side-fills, FOH and control, barriers, effects, cameras, decor and people for scale. Open it in **Venue & Stage → Stage details** or from the command palette. Click to place, or drag into the view.
+
 ## Keyboard
 
 ![Command palette](images/palette.jpg)
@@ -215,11 +248,17 @@ On first launch the app profiles the CPU, memory and GPU and picks a quality tie
 | `⌘/Ctrl K` | Command palette | `F1` | Help |
 | `⌘/Ctrl S` | Save | `⌘/Ctrl O` | Open |
 | `⌘/Ctrl Z` | Undo (`Shift` to redo) | `⌘/Ctrl D` | Duplicate |
-| `W` / `E` | Move / rotate | `1`–`4` | 3D / Top / Front / Side |
+| `W` / `E` | Move / rotate | `1`–`5` | 3D / Top / Front / Side / Iso |
 | `F` | Frame selection | `M` | Measure |
 | `L` | Labels on/off | `H` | Heat map on/off |
 | Arrows | Nudge by the snap step (`Shift` ×10) | `Page Up/Down` | Trim up/down |
 | `Delete` | Delete selection | `?` | All shortcuts |
+| `V` | Cycle split layout | `T` | Transform tools |
+| `I` | Fixture hover info | `B` | Beams on/off |
+| `Y` | 2D symbols | `S` | Object snaps on/off |
+| `[` / `]` | Hide step panel / inspector | `/` | Command search |
+
+Single-key shortcuts can be rebound in **Settings → Interface & shortcuts**.
 
 Number fields accept arithmetic, e.g. `12.2/2` or `6000+290/2`.
 

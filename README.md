@@ -56,6 +56,16 @@ The step bar runs in the order a show is built:
 | 11 | **Plot & Paperwork** | Plots, elevations, schedules, reports, attachment pages, preflight, revisions, crew labels and handover packages |
 | 12 | **Console Export** | grandMA3, grandMA2 / MA 3D, ETC Eos, ChamSys, any MVR app, Vectorworks/Lightwright, CSV, DXF, array sheets |
 
+Across every step:
+
+- **Drawing:** Perspective, Top, Front, Side and Iso views with split viewports; classes, layers and saved views; snapping to grid, truss ends, chords and mounting positions; Move, Rotate, Mirror, Duplicate, Align, Distribute and Array tools; 2D plan symbols with truss section joints.
+- **Checks:** impossible mounts, clearance, missing connections and clashing geometry, plus an offer to resize joined truss when you move it.
+- **Lighting looks:** gobos, iris, shutters, focus, CMY/RGB mixing and gels, pan/tilt movement effects, and a hover card with universe, address, fixture number, weight and circuit.
+- **Stage objects:** a library of over 100 tables, chairs, walls, backline, foldback, FOH, barriers, effects and more.
+- **Interface:** collapsible, swappable panels, a configurable view bar, rebindable shortcuts and command search.
+
+![Split viewports](docs/images/split-views.jpg)
+
 Not sure where to start? **Layout Assistant** asks about the stage, truss, hoists, lights and PA, then builds a working rig.
 
 ## Help and how-to videos

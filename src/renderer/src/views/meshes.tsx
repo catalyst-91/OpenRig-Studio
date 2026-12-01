@@ -4,7 +4,10 @@ import { sectionChords } from '../engine/trussChords'
 import { SCREEN_ATTACHMENTS } from '../engine/projectionMount'
 import { SetPieceMesh } from './setMeshes'
 import { useStore } from '../lib/store'
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { BeamCone, fxOffset, maskTexture } from './Beam'
+import { surfaceBelow } from '../engine/conflicts'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { BoxObj, FixtureObj, FixtureType, FocusObj, HoistObj, SpeakerArrayObj, SpeakerType, TrussObj, Vec3 } from '../lib/types'
@@ -228,9 +231,26 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, realLight, foc
   const headR = moving ? Math.min(w, d) * 0.38 : Math.min(w, d) * 0.45
   const headZ = moving ? -h + headR * 1.05 : -h * 0.55
   // beam geometry
-  const throwLen = Math.min(25, Math.max(2, o.pos.z * 1.6 + 1))
+  // throw ends where the beam meets the deck or floor below (tilt 0 = straight down)
+  const floorZ = useStore((s) => surfaceBelow(s.project, { x: base.pos.x, y: base.pos.y, z: base.pos.z - 0.3 }))
+  const down = Math.cos(Math.min(85, Math.abs(tilt)) * D2R)
+  const throwLen = Math.min(25, Math.max(1, (o.pos.z - floorZ - h * 0.6) / Math.max(0.15, down)))
   const radius = Math.tan((Math.max(1, o.zoom) / 2) * D2R) * throwLen
   const color = new THREE.Color(o.beamColor)
+  const mode = useStore((s) => s.renderMode)
+  const haze = useStore((s) => s.haze)
+  const mask = maskTexture(o)
+  const panRef = useRef<THREE.Group>(null)
+  const tiltRef = useRef<THREE.Group>(null)
+  useFrame(({ clock }) => {
+    if (!panRef.current || !tiltRef.current) return
+    const [dp, dt] = look ? [0, 0] : fxOffset(o.fx, clock.elapsedTime, o.unit ?? o.fid)
+    panRef.current.rotation.z = (pan + dp) * D2R
+    tiltRef.current.rotation.x = (tilt + dt) * D2R
+  })
+  const lit = mode === 'render' || mode === 'real'
+  // haze makes the beam visible; without atmosphere a lit render shows little more than the source
+  const beamOpacity = (lit ? 0.05 + haze * 0.45 : 0.16) * o.intensity * (mask ? 1.4 : 1)
   return (
     <group>
       {/* clamp / base */}
@@ -243,7 +263,7 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, realLight, foc
           <boxGeometry args={[0.06, 0.06, 0.08]} />
         </mesh>
       )}
-      <group rotation={[0, 0, pan * D2R]} position={[0, 0, -baseH]}>
+      <group ref={panRef} rotation={[0, 0, pan * D2R]} position={[0, 0, -baseH]}>
         {/* yoke */}
         {cls !== 'bar' && cls !== 'blinder' && cls !== 'strobe' && (
           <>
@@ -258,7 +278,7 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, realLight, foc
             </mesh>
           </>
         )}
-        <group position={[0, 0, headZ + baseH]} rotation={[tilt * D2R, 0, 0]}>
+        <group ref={tiltRef} position={[0, 0, headZ + baseH]} rotation={[tilt * D2R, 0, 0]}>
           {cls === 'bar' || cls === 'blinder' || cls === 'strobe' ? (
             <mesh material={body} castShadow>
               <boxGeometry args={[w, cls === 'bar' ? d : 0.15, cls === 'bar' ? 0.12 : h * 0.8]} />
@@ -282,19 +302,18 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, realLight, foc
             <meshBasicMaterial color={color.clone().multiplyScalar(0.3 + o.intensity * 0.7)} side={THREE.DoubleSide} />
           </mesh>
           {beams && o.intensity > 0.01 && tier.beamCones && (
-            <mesh position={[0, 0, -throwLen / 2 - headR]} rotation={[Math.PI / 2, 0, 0]}>
-              <coneGeometry args={[radius, throwLen, tier.segments * 3, 1, true]} />
-              <meshBasicMaterial color={color} transparent opacity={0.07 * o.intensity} depthWrite={false} blending={THREE.AdditiveBlending} side={THREE.DoubleSide} />
-            </mesh>
+            <group position={[0, 0, -throwLen / 2 - headR]}>
+              <BeamCone radius={radius} length={throwLen} color={o.beamColor} opacity={beamOpacity} mask={mask} spin={o.goboSpin} segments={tier.segments * 3} />
+            </group>
           )}
-          {realLight && o.intensity > 0.01 && <BeamLight color={o.beamColor} intensity={o.intensity} angle={o.zoom} shadows={tier.shadows} />}
+          {realLight && o.intensity > 0.01 && <BeamLight color={o.beamColor} intensity={o.intensity} angle={o.zoom} shadows={tier.shadows} map={mask} sharp={o.sharpness ?? 1} />}
         </group>
       </group>
     </group>
   )
 }
 
-function BeamLight({ color, intensity, angle, shadows }: { color: string; intensity: number; angle: number; shadows: boolean }) {
+function BeamLight({ color, intensity, angle, shadows, map, sharp = 1 }: { color: string; intensity: number; angle: number; shadows: boolean; map?: THREE.Texture | null; sharp?: number }) {
   const target = useMemo(() => {
     const t = new THREE.Object3D()
     t.position.set(0, 0, -10)
@@ -303,7 +322,7 @@ function BeamLight({ color, intensity, angle, shadows }: { color: string; intens
   return (
     <>
       <primitive object={target} />
-      <spotLight color={color} intensity={intensity * 400} distance={40} decay={1.6} angle={Math.min(1.2, (angle / 2) * D2R)} penumbra={0.4} target={target} castShadow={shadows} />
+      <spotLight color={color} intensity={intensity * 400} distance={40} decay={1.6} angle={Math.min(1.2, (angle / 2) * D2R)} penumbra={map ? 0.05 + (1 - sharp) * 0.4 : 0.4} target={target} castShadow={shadows || !!map} map={map ?? null} />
     </>
   )
 }

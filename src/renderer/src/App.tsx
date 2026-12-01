@@ -1,5 +1,7 @@
 import { saveRestorePoint } from './lib/restorePoints'
-import { WalkthroughControls } from './panels/PreviewTools'
+import { Viewbar } from './panels/Viewbar'
+import { actionForKey } from './lib/shortcuts'
+import { TransformTools } from './panels/TransformTools'
 import { motorUpgrade } from './engine/rigSuggestions'
 import { rigStack } from './library/hardware'
 import { checkAdvice } from './engine/checkAdvice'
@@ -26,7 +28,7 @@ import { Boundary } from './panels/Boundary'
 import { HousePointsModal, LedSupportModal } from './panels/VenueRigging'
 import { StandaloneHoist } from './panels/StandaloneHoist'
 import { LedSetupModal } from './panels/LedSetup'
-import { CommandPalette, JoinPrompt, ShortcutsModal, Welcome, pushRecent } from './panels/Extras'
+import { CommandPalette, JoinPrompt, ResizePrompt, ShortcutsModal, Welcome, pushRecent } from './panels/Extras'
 import { useMeasure } from './views/Viewport3D'
 import { CAT, Glyph, type Cat } from './panels/icons'
 import { Box, Cable, Calculator, ChevronRight, Copy, FilePlus2, FileText, FolderOpen, Grid3x3, HelpCircle, Import, Keyboard, LayoutTemplate, Lightbulb, Move3d, Projector, Redo2, RotateCw, Ruler, Save, Scan, Search, Send, Settings, ShieldCheck, SlidersHorizontal, Sun, Trash2, Undo2, BoxSelect } from 'lucide-react'
@@ -217,20 +219,14 @@ export function App() {
         if (st.drawingCable) st.set({ drawingCable: false, showTools: 'cables' })
         else if (st.measure) { st.set({ measure: false }); useMeasure.setState({ pts: [] }) }
         else if (st.joinPrompt) st.set({ joinPrompt: null })
+        else if (st.resizePrompt) st.set({ resizePrompt: null })
         else st.set({ placing: undefined, selection: [] })
       }
       else if (mod) return
-      else if (e.key === '?') st.set({ showShortcuts: true })
-      else if (e.key === 'f' || e.key === 'F') st.frameSelection()
-      else if (e.key === 'm' || e.key === 'M') { const on = !st.measure; st.set({ measure: on, placing: undefined, status: on ? 'Measure: click two points (objects or floor). Esc to finish.' : 'Ready' }); if (!on) useMeasure.setState({ pts: [] }) }
-      else if (e.key === 'l' || e.key === 'L') st.set({ showLabels: !st.showLabels })
-      else if (e.key === 'h' || e.key === 'H') st.set({ heatmap: !st.heatmap })
-      else if (e.key === 'w') st.setGizmo('translate')
-      else if (e.key === 'e') st.setGizmo('rotate')
-      else if (e.key === '1') st.set({ camView: 'persp' })
-      else if (e.key === '2') st.set({ camView: 'top' })
-      else if (e.key === '3') st.set({ camView: 'front' })
-      else if (e.key === '4') st.set({ camView: 'side' })
+      else {
+        const action = actionForKey(e.key, st.ui.keymap)
+        if (action) { e.preventDefault(); action.run(st) }
+      }
     }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
@@ -311,45 +307,11 @@ export function App() {
         {stepIdx < WORKFLOW.length - 1 && <span className="next-btn"><button className="btn small primary" title={`Next step: ${WORKFLOW[stepIdx + 1].label}`} onClick={() => s.set({ step: WORKFLOW[stepIdx + 1].id, drawingCable: false })}><span className="tl">Next</span><ChevronRight size={13} /></button></span>}
       </div>
 
-      <div className="main" style={{ gridTemplateColumns: `minmax(0, ${widths.left}px) 6px minmax(160px, 1fr) 6px minmax(0, ${widths.right}px)` }}>
+      <div className={"main" + (s.ui.swapPanels ? " swapped" : "")} style={{ gridTemplateColumns: `minmax(0, ${s.ui.leftCollapsed ? 0 : widths.left}px) ${s.ui.leftCollapsed ? 0 : 6}px minmax(160px, 1fr) ${s.ui.rightCollapsed ? 0 : 6}px minmax(0, ${s.ui.rightCollapsed ? 0 : widths.right}px)` }}>
         <div className="left" data-step style={{ ['--step-c' as string]: CAT[s.step as Cat] }}><Boundary name="Step panel"><StepPanel analysis={analysis} /></Boundary></div>
-        <PaneResize side="left" value={widths.left} resize={(value) => resize('left', value)} />
+        {!s.ui.leftCollapsed && <PaneResize side="left" flip={s.ui.swapPanels} value={widths.left} resize={(value) => resize('left', value)} />}{s.ui.leftCollapsed && <span />}
         <div className="center">
-          {center === '3d' && (
-            <div className="viewbar">
-              <div className="seg">
-                {(['persp', 'top', 'front', 'side'] as const).map((v, i) => <button key={v} className={s.camView === v ? 'on' : ''} title={`Key ${i + 1}`} onClick={() => s.set({ camView: v })}>{{ persp: '3D', top: 'Top', front: 'Front', side: 'Side' }[v]}</button>)}
-              </div>
-              <div className="seg">
-                <button className={s.gizmo === 'translate' ? 'on' : ''} title="Move along object axes (W)" onClick={() => s.setGizmo('translate')}><Move3d {...I} /><span className="tl">Move</span></button>
-                <button className={s.gizmo === 'rotate' ? 'on' : ''} title="Rotate around object axes (E)" onClick={() => s.setGizmo('rotate')}><RotateCw {...I} /><span className="tl">Rotate</span></button>
-              </div>
-              {s.gizmo === 'rotate' && !s.directDrag && <label title="Rotation increment">Angle snap <select value={s.rotationSnapDeg}
-                onChange={(e) => s.set({ rotationSnapDeg: Number(e.target.value) })}>
-                <option value={0}>Off</option>{[1, 5, 15, 45, 90].map((angle) => <option key={angle} value={angle}>{angle}°</option>)}
-              </select></label>}
-              <label><input type="checkbox" checked={s.showLabels} onChange={(e) => s.set({ showLabels: e.target.checked })} /> Labels</label>
-              <label><input type="checkbox" checked={s.showBeams} onChange={(e) => s.set({ showBeams: e.target.checked })} /> Beams</label>
-              <label><input type="checkbox" checked={s.heatmap} onChange={(e) => s.set({ heatmap: e.target.checked })} /> Heat map</label>
-              {(s.renderMode === 'render' || s.renderMode === 'real') && <label title="Atmosphere">Haze <input type="range" min={0} max={1} step={0.05} value={s.haze} onChange={(e) => s.set({ haze: Number(e.target.value) })} style={{ width: 70 }} /></label>}
-              {s.renderMode === 'real' && <label title="House / work light level">House <input type="range" min={0} max={1} step={0.05} value={s.houseLights} onChange={(e) => s.set({ houseLights: Number(e.target.value) })} style={{ width: 70 }} /></label>}
-              <label><input type="checkbox" checked={s.directDrag} onChange={(e) => s.set({ directDrag: e.target.checked })} /> Drag objects</label>
-              <label><input type="checkbox" checked={s.showCables} onChange={(e) => s.set({ showCables: e.target.checked })} /> Cables</label>
-              <button className="btn small" onClick={() => s.set({ showTools: 'preview' })}>Stage previews</button>
-              <WalkthroughControls />
-              <button className="btn small" onClick={() => s.set({ showTools: 'drafting' })}>Drafting</button>
-              <button className="btn small" onClick={() => s.set({ showTools: 'finder' })}>Find</button>
-              {s.isolatedIds && <button className="btn small primary" onClick={() => s.set({ isolatedIds: undefined })}>Clear isolation</button>}
-              {s.drawingCable && <button className="btn small primary" onClick={() => s.set({ drawingCable: false, showTools: 'cables' })}>Finish route</button>}
-              <label><input type="checkbox" checked={s.autoHang} onChange={(e) => s.set({ autoHang: e.target.checked })} /> Auto-hang</label>
-              <button className={`btn small${s.measure ? ' primary' : ''}`} title="Measure distance (M)" onClick={() => { const on = !s.measure; s.set({ measure: on, placing: undefined }); if (!on) useMeasure.setState({ pts: [] }) }}><Ruler {...I} /><span className="tl">Measure</span></button>
-              <button className="btn small" title="Frame selection, or everything (F)" onClick={s.frameSelection}><Scan {...I} /><span className="tl">Frame</span></button>
-              <div className="spacer" />
-              <label>Snap <select value={s.snap} onChange={(e) => s.set({ snap: Number(e.target.value) })} style={{ width: 80 }}>{[0, 0.001, 0.01, 0.05, 0.1, 0.25, 0.5].map((v) => <option key={v} value={v}>{v ? `${v * 1000} mm` : 'off'}</option>)}</select></label>
-              <button className="btn small" disabled={!s.selection.length} onClick={s.duplicateSelected}><Copy {...I} /><span className="tl">Duplicate</span></button>
-              <button className="btn small danger" disabled={!s.selection.length} onClick={s.removeSelected}><Trash2 {...I} /><span className="tl">Delete</span></button>
-            </div>
-          )}
+          {center === '3d' && <Viewbar />}
           <div className="view-area">
             {/* the 3D view stays mounted (paused and hidden) on other steps: unmounting the canvas tore down its label portals mid-render */}
             <div className={center === '3d' ? 'vp-host' : 'vp-host vp-hidden'}><Boundary name="3D view"><Viewport3D analysis={analysis} checkMarks={checkMarks} paused={center !== '3d'} /></Boundary></div>
@@ -359,12 +321,14 @@ export function App() {
             {s.placing && center === '3d' && <div className="placing-hint">Placing: click in the view · Shift-click to place several · Esc to stop</div>}
             {s.measure && center === '3d' && <div className="placing-hint">Measuring: click two points on objects or the floor · Esc to finish</div>}
             {center === '3d' && <JoinPrompt />}
+            {center === '3d' && <ResizePrompt />}
+            {center === '3d' && <TransformTools />}
             {center === '3d' && !s.joinPrompt && !s.ledSupportWall && !s.placing && s.selection.length === 1 &&
               analysis.standalonePicks[s.selection[0]] && <StandaloneHoist key={s.selection[0]} id={s.selection[0]} picks={analysis.standalonePicks[s.selection[0]]} />}
             {center === '3d' && <Welcome open={open} importMvr={importMvrFile} />}
           </div>
         </div>
-        <PaneResize side="right" value={widths.right} resize={(value) => resize('right', value)} />
+        {!s.ui.rightCollapsed && <PaneResize side="right" flip={s.ui.swapPanels} value={widths.right} resize={(value) => resize('right', value)} />}{s.ui.rightCollapsed && <span />}
         <div className="right">
           <div className="ph">Inspector</div>
           <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}><Boundary name="Inspector"><Inspector analysis={analysis} /></Boundary></div>

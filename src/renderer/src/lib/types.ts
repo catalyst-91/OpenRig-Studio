@@ -117,6 +117,7 @@ export interface BaseObj {
     stations?: [number, number]
   }
   trussMount?: import('../engine/trussChords').TrussMount
+  cls?: import('../engine/classes').ClassId // drawing class override
 }
 
 export interface TrussObj extends BaseObj {
@@ -171,6 +172,14 @@ export interface FixtureObj extends BaseObj {
   zoom: number // degrees
   focusId?: string
   clampKg: number
+  // beam visualisation
+  gobo?: string // gobo id from library/gobos (undefined = open)
+  goboSpin?: number // degrees per second
+  shutters?: { top: number; bottom: number; left: number; right: number; angle?: number } // 0..0.5 cut depth from each edge
+  iris?: number // 0..1 (1 = open)
+  sharpness?: number // 0..1 focus (1 = hard edge)
+  mix?: { mode: 'rgb' | 'cmy'; a: number; b: number; c: number } // 0..1 each, sets beamColor
+  fx?: { kind: 'none' | 'circle' | 'sweep' | 'fan' | 'tilt' | 'ballyhoo'; size: number; speed: number; offset?: number }
 }
 
 export const SPEAKER_ROLES = {
@@ -337,7 +346,9 @@ export interface Project {
   units: 'metric' | 'imperial'
   objects: SceneObj[]
   fixtureTypes: Record<string, FixtureType>
-  layers: { name: string; visible: boolean; color: string }[]
+  layers: { name: string; visible: boolean; color: string; locked?: boolean }[]
+  classes?: Partial<Record<import('../engine/classes').ClassId, import('../engine/classes').ClassState>>
+  savedViews?: SavedView[]
   titleBlock: TitleBlock
   underlays: Underlay[]
   showDay?: import('../engine/showDay').ShowDay
@@ -366,6 +377,18 @@ export interface Project {
     audio?: AudioSettings
   }
   power?: Partial<import('../engine/power').PowerSettings>
+}
+
+export interface SavedView {
+  id: string
+  name: string
+  camView: 'persp' | 'top' | 'front' | 'side' | 'iso'
+  camera?: { pos: [number, number, number]; target: [number, number, number]; fov?: number; zoom?: number }
+  renderMode?: string
+  layers?: Record<string, boolean>
+  classes?: Record<string, boolean>
+  isolatedIds?: string[]
+  haze?: number
 }
 
 export type TitleField =
