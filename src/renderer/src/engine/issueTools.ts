@@ -48,6 +48,7 @@ export function alignedUnderlay(u: Underlay, alignment: ReturnType<typeof fitAli
   const { scale, rotation, offset } = alignment
   const scaleLayers = (layers?: Record<string, number[]>) => layers && Object.fromEntries(Object.entries(layers).map(([name, values]) => [name, values.map((n) => n * scale)]))
   return { ...u, rotation, offset, widthM: u.widthM && u.widthM * scale, heightM: u.heightM && u.heightM * scale,
+    scanPoints: scale === 1 ? u.scanPoints : u.scanPoints?.map((n) => n * scale),
     segments: scaleLayers(u.segments), segments3D: scaleLayers(u.segments3D),
     venueDrawing: u.venueDrawing && { ...u.venueDrawing,
       marks: u.venueDrawing.marks.map((mark) => ({ ...mark, x: mark.x * scale, y: mark.y * scale,

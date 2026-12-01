@@ -1,3 +1,4 @@
+import { LidarImport } from './LidarImport'
 import { evidenceKind } from '../engine/venueEvidence'
 import { identifyNativeDrawing, nativeDrawingSources, type NativeDrawingKind } from '../library/nativeDrawing'
 import { importMVR } from '../export/console'
@@ -517,6 +518,7 @@ export function UnderlayImportModal() {
   const vivien = useStore((s) => s.importVivien)
   const set = useStore((s) => s.set)
   const commit = useStore((s) => s.commit)
+  const [showLidar, setShowLidar] = useState(false)
   const [native, setNative] = useState<{ name: string; path: string; kind: NativeDrawingKind; companions: string[] }>()
   const [nativeNotice, setNativeNotice] = useState('')
   const [file, setFile] = useState<{ name: string; kind: 'pdf' | 'dxf' } | null>(null)
@@ -645,7 +647,9 @@ export function UnderlayImportModal() {
     >
       {vivien && <p className="hint">Export the desired scene or layers from Vivien as ASCII DXF. Supported linework and face edges appear as a layered reference with their original elevations. Use it to trace and position OpenRig objects.</p>}
       <div className="btns"><button className="btn primary" onClick={pick} disabled={busy}>{vivien ? 'Choose VVN or DXF…' : 'Choose drawing…'}</button>
-        {!vivien && <button className="btn" disabled={busy} onClick={pickPdfSet}>Choose PDF set…</button>}</div>
+        {!vivien && <><button className="btn" disabled={busy} onClick={pickPdfSet}>Choose PDF set…</button>
+          <button className="btn" disabled={busy} aria-expanded={showLidar} onClick={() => setShowLidar(!showLidar)}>LiDAR scan…</button></>}</div>
+      {showLidar && <LidarImport close={close} />}
       {progress && <p role="status">{progress}</p>}
       {err && <p className="warn">{err}</p>}
       {native && <section className="section">

@@ -154,7 +154,6 @@ function Framer() {
     const st = useStore.getState()
     const sel = st.project.objects.filter((o) => st.selection.includes(o.id))
     const list = sel.length ? sel : st.project.objects
-    if (!list.length) return
     const box = new THREE.Box3()
     const w = (p: Vec3) => box.expandByPoint(new THREE.Vector3(p.x, p.z, -p.y)) // stage → world
     for (const o of list) {
@@ -162,6 +161,15 @@ function Framer() {
       if (o.kind === 'truss') trussEnds(o).forEach(w)
       if (o.kind === 'box') { w({ x: o.pos.x - o.size.x / 2, y: o.pos.y - o.size.y / 2, z: o.pos.z - o.size.z / 2 }); w({ x: o.pos.x + o.size.x / 2, y: o.pos.y + o.size.y / 2, z: o.pos.z + o.size.z / 2 }) }
     }
+    if (!sel.length) for (const underlay of st.project.underlays) {
+      if (!underlay.visible || !underlay.scanPoints) continue
+      const points = underlay.scanPoints
+      for (let i = 0; i < points.length; i += 3) {
+        const point = rotZ({ x: points[i], y: points[i + 1], z: points[i + 2] }, underlay.rotation)
+        w({ x: point.x + underlay.offset.x, y: point.y + underlay.offset.y, z: point.z + underlay.z })
+      }
+    }
+    if (box.isEmpty()) return
     const c = box.getCenter(new THREE.Vector3())
     const ext = Math.max(box.getSize(new THREE.Vector3()).length(), 1.5)
     if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
@@ -336,6 +344,7 @@ function WhiteWireframe({ groups, selection }: {
 function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Record<string, 'error' | 'warn'> }) {
   const project = useStore((s) => s.project)
   const directDrag = useStore((s) => s.directDrag)
+  const measureScan = useStore((s) => s.measure)
   const { gl, camera } = useThree()
   const controls = useThree((state) => state.controls) as { enabled: boolean } | null
   const drag = useRef<{ id: string; object: THREE.Group; plane: THREE.Plane; start: THREE.Vector3; origin: THREE.Vector3 } | null>(null)
@@ -634,7 +643,7 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
         <planeGeometry args={[400, 400]} />
       </mesh>
       {whiteWireframe && <WhiteWireframe groups={refs} selection={selection} />}
-      {!whiteWireframe && project.underlays.map((u) => <UnderlayMesh key={u.id} u={u} />)}
+      {!whiteWireframe && project.underlays.map((u) => <UnderlayMesh key={u.id} u={u} onMeasure={measureScan ? addMeasurePoint : undefined} />)}
       {(drawingCable || (!whiteWireframe && showCables)) && project.production?.routes?.map((route) => {
         if (route.points.length < 2) return null
         const points = route.points.map((point) => {

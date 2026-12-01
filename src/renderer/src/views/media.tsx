@@ -1,7 +1,7 @@
 import { ledCutoutGeometry } from './ledGeometry'
 import { useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
-import type { BoxObj, Underlay } from '../lib/types'
+import type { BoxObj, Underlay, Vec3 } from '../lib/types'
 
 // ---------- media sources (cached per key so several screens can share one feed) ----------
 const cache = new Map<string, Promise<THREE.Texture | null>>()
@@ -94,7 +94,7 @@ export function ScreenFace({ o }: { o: BoxObj }) {
 }
 
 // ---------- underlays ----------
-export function UnderlayMesh({ u }: { u: Underlay }) {
+export function UnderlayMesh({ u, onMeasure }: { u: Underlay; onMeasure?: (point: Vec3) => void }) {
   const tex = useMemo(() => {
     if (!u.image) return null
     const t = new THREE.TextureLoader().load(u.image)
@@ -117,6 +117,13 @@ export function UnderlayMesh({ u }: { u: Underlay }) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
     return g
   }, [u.kind, u.segments, u.segments3D, u.layersOn])
+  const cloud = useMemo(() => {
+    if (!u.scanPoints?.length) return null
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(u.scanPoints, 3))
+    return geometry
+  }, [u.scanPoints])
+  useEffect(() => () => cloud?.dispose(), [cloud])
   if (!u.visible) return null
   return (
     <group position={[u.offset.x, u.offset.y, u.z]} rotation={[0, 0, (u.rotation * Math.PI) / 180]}>
@@ -132,6 +139,22 @@ export function UnderlayMesh({ u }: { u: Underlay }) {
           <meshBasicMaterial color={point.selected ? '#6ecba3' : '#eda65d'} side={THREE.DoubleSide} depthTest={false} />
         </mesh>
       ))}
+      {cloud && <points geometry={cloud} raycast={function (this: THREE.Points, raycaster, intersections) {
+        if (!onMeasure) return
+        const settings = raycaster.params.Points
+        const threshold = settings.threshold
+        settings.threshold = .05
+        try { THREE.Points.prototype.raycast.call(this, raycaster, intersections) }
+        finally { settings.threshold = threshold }
+      }} onPointerDown={onMeasure ? (e) => {
+        if (e.button !== 0 || e.index == null) return
+        e.stopPropagation()
+        const point = new THREE.Vector3().fromBufferAttribute(cloud.getAttribute('position'), e.index)
+        e.object.localToWorld(point)
+        onMeasure({ x: point.x, y: -point.z, z: point.y })
+      } : undefined}>
+        <pointsMaterial color={u.color} size={2} sizeAttenuation={false} transparent opacity={u.opacity} depthWrite={false} />
+      </points>}
       {lines && (
         <lineSegments geometry={lines}>
           <lineBasicMaterial color={u.color} transparent opacity={u.opacity} />

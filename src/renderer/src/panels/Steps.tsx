@@ -100,7 +100,7 @@ function VenueStep() {
         <button className="btn" onClick={() => set({ showTools: 'survey' })}>Venue survey…</button>
         <p className="hint">Import a PDF page or DXF layers as a scaled underlay. Vectorworks and AutoCAD files: export DXF, PDF or MVR first.</p>
         <div className="btns">
-          <button className="btn" onClick={() => set({ showUnderlay: true })}>Import PDF / DXF…</button>
+          <button className="btn" onClick={() => set({ showUnderlay: true })}>Import drawing or scan…</button>
           <button className="btn" onClick={() => set({ showTools: 'venue-drawing', venueDrawingId: undefined })}>Interpret venue drawings…</button>
           <button className="btn" onClick={() => set({ showUnderlay: true, importVivien: true })}>Import CAST Vivien…</button>
           <button className="btn" onClick={() => set({ showVenueTemplates: true })}>Venue templates…</button>
@@ -332,6 +332,7 @@ function UnderlayList() {
             <button className="btn small danger" style={{ flex: 'none' }} onClick={() => commit((p) => { p.underlays.splice(i, 1) })}>Remove</button>
           </div>
           <Field label="Offset X / Y"><div className="row"><MM value={x.offset.x} onChange={(v) => commit((p) => { p.underlays[i].offset.x = v })} /><MM value={x.offset.y} onChange={(v) => commit((p) => { p.underlays[i].offset.y = v })} /></div></Field>
+          {x.kind === 'point-cloud' && <Field label="Elevation offset"><MM value={x.z} onChange={(v) => commit((p) => { p.underlays[i].z = v })} /></Field>}
           <Field label="Rotation"><Num value={x.rotation} unit="°" onChange={(v) => commit((p) => { p.underlays[i].rotation = v })} /></Field>
           <Field label="Opacity"><input type="range" min={0.05} max={1} step={0.05} value={x.opacity} onChange={(e) => commit((p) => { p.underlays[i].opacity = Number(e.target.value) })} /></Field>
         </div>

@@ -299,7 +299,8 @@ export interface Underlay {
   venueDrawing?: import('../engine/venueDrawing').VenueDrawingReview
   id: string
   name: string
-  kind: 'pdf' | 'dxf' | 'image'
+  kind: 'pdf' | 'dxf' | 'image' | 'point-cloud'
+  scanPoints?: number[] // sampled XYZ coordinates in metres
   image?: string // data URL (pdf page render / image)
   widthM?: number // real-world width of the image
   heightM?: number
