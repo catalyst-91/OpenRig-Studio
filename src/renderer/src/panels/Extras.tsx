@@ -145,6 +145,7 @@ export function CommandPalette({ actions }: { actions: { save: (as?: boolean) =>
       { id: 'vfront', group: 'View', label: 'Front view', hint: '3', run: () => set({ camView: 'front' }) },
       { id: 'vside', group: 'View', label: 'Side view', hint: '4', run: () => set({ camView: 'side' }) },
       { id: 'plan', group: 'View', label: 'Render mode: Plan (wireframe)', run: () => set({ renderMode: 'wire' }) },
+      { id: 'white-wireframe', group: 'View', label: 'Render mode: Wireframe on white', run: () => useStore.getState().showWhiteWireframe() },
       { id: 'shaded', group: 'View', label: 'Render mode: Shaded', run: () => set({ renderMode: 'shaded' }) },
       { id: 'render', group: 'View', label: 'Render mode: Render (beams & light)', run: () => set({ renderMode: 'render' }) },
       { id: 'real', group: 'View', label: 'Render mode: Realistic (materials, shadows, haze)', run: () => set({ renderMode: 'real' }) },

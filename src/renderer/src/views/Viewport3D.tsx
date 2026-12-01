@@ -5,7 +5,7 @@ import { chordPosition, defaultChord, mountStation, type TrussMount } from '../e
 import { blockedFixture } from '../engine/fixtureClearance'
 import { consumePlacement, PLACEMENT_MIME, type Placement } from '../lib/placementDrag'
 import { routePoint, type RoutePoint } from '../engine/production'
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { create } from 'zustand'
 import type { Vec3 } from '../lib/types'
@@ -116,7 +116,7 @@ export function Viewport3D({ analysis, checkMarks, paused = false }: {
         <Framer />
         <PreviewPlayback />
         <Lights />
-        {renderMode !== 'real' && (
+        {renderMode !== 'real' && renderMode !== 'white-wireframe' && (
           <Grid
             args={[200, 200]}
             cellSize={0.5}
@@ -136,7 +136,7 @@ export function Viewport3D({ analysis, checkMarks, paused = false }: {
           </group>
         </Suspense>
       </Canvas>
-      <SplLegend />
+      {renderMode !== 'white-wireframe' && <SplLegend />}
       <div className="viewport-hud">
         <span>{tierName.toUpperCase()}{tierAuto ? ' · auto' : ''}</span>
         <span>{fps ? `${fps} fps` : ''}</span>
@@ -233,6 +233,7 @@ function Cameras({ view }: { view: 'persp' | 'top' | 'front' | 'side' }) {
 
 function Atmosphere({ mode }: { mode: string }) {
   const haze = useStore((s) => s.haze)
+  if (mode === 'white-wireframe') return <color attach="background" args={['#ffffff']} />
   if (mode === 'real') return <><color attach="background" args={['#0a0b0e']} /><fogExp2 attach="fog" args={['#0d0f13', 0.004 + haze * 0.028]} /></>
   if (mode === 'render') return <><color attach="background" args={['#07080a']} /><fog attach="fog" args={['#07080a', 30 - haze * 20, 110 - haze * 70]} /></>
   return <color attach="background" args={['#1b1e23']} />
@@ -295,6 +296,43 @@ function addCableWaypoint(point: RoutePoint, name?: string) {
   })
 }
 
+function WhiteWireframe({ groups, selection }: {
+  groups: React.RefObject<Record<string, THREE.Group | null>>
+  selection: string[]
+}) {
+  const materials = useMemo(() => ({
+    normal: new THREE.MeshBasicMaterial({ color: '#242830', wireframe: true }),
+    selected: new THREE.MeshBasicMaterial({ color: '#1260b0', wireframe: true })
+  }), [])
+  const originals = useMemo(() => new WeakMap<THREE.Mesh, THREE.Material | THREE.Material[]>(), [])
+  const selected = useMemo(() => new Set(selection), [selection])
+  const lastGroups = useRef<(THREE.Group | null)[]>([])
+  useFrame(() => {
+    const entries = Object.entries(groups.current)
+    lastGroups.current = entries.map(([, group]) => group)
+    for (const [id, group] of entries) {
+      const material = selected.has(id) ? materials.selected : materials.normal
+      group?.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return
+        if (object.material !== materials.normal && object.material !== materials.selected) originals.set(object, object.material)
+        object.material = material
+      })
+    }
+  })
+  useLayoutEffect(() => () => {
+    for (const group of lastGroups.current) {
+      group?.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return
+        const original = originals.get(object)
+        if (original && (object.material === materials.normal || object.material === materials.selected)) object.material = original
+      })
+    }
+    materials.normal.dispose()
+    materials.selected.dispose()
+  }, [materials, originals])
+  return null
+}
+
 function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Record<string, 'error' | 'warn'> }) {
   const project = useStore((s) => s.project)
   const directDrag = useStore((s) => s.directDrag)
@@ -315,6 +353,7 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
   const heatmap = useStore((s) => s.heatmap)
   const mode = useStore((s) => s.renderMode)
   const userSpeakers = useStore((s) => s.library.userSpeakers)
+  const whiteWireframe = mode === 'white-wireframe'
   const live = useDmx((s) => s.live)
   useDmx((s) => (s.live ? s.frame : 0)) // re-render on new DMX frames while live
   const refs = useRef<Record<string, THREE.Group | null>>({})
@@ -594,8 +633,9 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
       <mesh visible={false} onPointerDown={place}>
         <planeGeometry args={[400, 400]} />
       </mesh>
-      {project.underlays.map((u) => <UnderlayMesh key={u.id} u={u} />)}
-      {(drawingCable || showCables) && project.production?.routes?.map((route) => {
+      {whiteWireframe && <WhiteWireframe groups={refs} selection={selection} />}
+      {!whiteWireframe && project.underlays.map((u) => <UnderlayMesh key={u.id} u={u} />)}
+      {(drawingCable || (!whiteWireframe && showCables)) && project.production?.routes?.map((route) => {
         if (route.points.length < 2) return null
         const points = route.points.map((point) => {
           const v = routePoint(project, point)
@@ -603,7 +643,7 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
         })
         return <Line key={route.id} points={points} color={route.id === cableRoute ? '#f4b942' : '#45bcff'} lineWidth={2} raycast={() => {}} />
       })}
-      <SplOverlay />
+      {!whiteWireframe && <SplOverlay />}
       {sweepCentre && sweepSize && <mesh position={sweepCentre} raycast={() => {}}>
         <boxGeometry args={[sweepSize.x, sweepSize.y, sweepSize.z]} />
         <meshBasicMaterial color="#4eafe9" wireframe transparent opacity={.6} />
@@ -620,7 +660,7 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
         switch (o.kind) {
           case 'truss': {
             const r = analysis.trusses[o.id]
-            node = heatmap && r ? <HeatTruss o={o} color={utilColor(r.beam.ok ? r.util : 2)} tier={tier} /> : <TrussMesh o={o} selected={sel} tier={tier} />
+            node = !whiteWireframe && heatmap && r ? <HeatTruss o={o} color={utilColor(r.beam.ok ? r.util : 2)} tier={tier} /> : <TrussMesh o={o} selected={sel} tier={tier} />
             if (heatmap && r) label = r.beam.ok ? `${Math.round(r.util * 100)}%` : 'UNSTABLE'
             break
           }
@@ -632,7 +672,7 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
           }
           case 'fixture':
             node = (
-              <FixtureMesh o={o} ft={project.fixtureTypes[o.typeId]} selected={sel} tier={tier} beams={showBeams} realLight={lit.has(o.id)} focus={o.focusId ? focusMap[o.focusId] : undefined} look={live ? lookFromDmx(o, project.fixtureTypes[o.typeId]) : null} />
+              <FixtureMesh o={o} ft={project.fixtureTypes[o.typeId]} selected={sel} tier={tier} beams={!whiteWireframe && showBeams} realLight={lit.has(o.id)} focus={o.focusId ? focusMap[o.focusId] : undefined} look={live ? lookFromDmx(o, project.fixtureTypes[o.typeId]) : null} />
             )
             label = String(o.fid)
             break

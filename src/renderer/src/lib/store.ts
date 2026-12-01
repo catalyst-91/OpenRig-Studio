@@ -29,7 +29,7 @@ export const WORKFLOW = [
 export type StepId = (typeof WORKFLOW)[number]['id']
 
 export type Tier = 'low' | 'medium' | 'high' | 'ultra'
-export type RenderMode = 'wire' | 'shaded' | 'render' | 'real'
+export type RenderMode = 'wire' | 'white-wireframe' | 'shaded' | 'render' | 'real'
 
 export function newProject(): Project {
   return {
@@ -113,6 +113,7 @@ interface State {
   machine?: import('../engine/perf').MachineProfile
 
   set: (p: Partial<State>) => void
+  showWhiteWireframe: () => void
   setStatus: (s: string) => void
   commit: (fn: (p: Project) => void, label?: string) => void
   updateObj: (id: string, patch: Partial<SceneObj>) => void
@@ -180,6 +181,9 @@ export const useStore = create<State>((set, get) => ({
   patchView: 'dmx',
 
   set: (p) => set(p),
+  showWhiteWireframe: () => set(({ step }) => ({
+    renderMode: 'white-wireframe', camView: 'persp', step: step === 'plot' || step === 'patch' ? 'venue' : step
+  })),
   setStatus: (status) => set({ status }),
   commit: (fn) => {
     const { project, past } = get()

@@ -29,7 +29,7 @@ import { LedSetupModal } from './panels/LedSetup'
 import { CommandPalette, JoinPrompt, ShortcutsModal, Welcome, pushRecent } from './panels/Extras'
 import { useMeasure } from './views/Viewport3D'
 import { CAT, Glyph, type Cat } from './panels/icons'
-import { Box, Cable, Calculator, ChevronRight, Copy, FilePlus2, FileText, FolderOpen, Grid3x3, HelpCircle, Import, Keyboard, LayoutTemplate, Lightbulb, Move3d, Projector, Redo2, RotateCw, Ruler, Save, Scan, Search, Send, Settings, ShieldCheck, SlidersHorizontal, Sun, Trash2, Undo2 } from 'lucide-react'
+import { Box, Cable, Calculator, ChevronRight, Copy, FilePlus2, FileText, FolderOpen, Grid3x3, HelpCircle, Import, Keyboard, LayoutTemplate, Lightbulb, Move3d, Projector, Redo2, RotateCw, Ruler, Save, Scan, Search, Send, Settings, ShieldCheck, SlidersHorizontal, Sun, Trash2, Undo2, BoxSelect } from 'lucide-react'
 
 const STEP_ICON: Record<string, () => React.ReactElement> = {
   venue: () => <Glyph.deck size={15} />,
@@ -276,6 +276,7 @@ export function App() {
         <button className="tbtn search" onClick={() => s.set({ showPalette: true })} title="Command palette (Cmd/Ctrl+K)"><Search {...I} /><span className="tl">Search</span> <kbd>{window.api.platform === 'darwin' ? '⌘K' : 'Ctrl K'}</kbd></button>
         <div className="seg" title="Render mode">
           <button className={s.renderMode === 'wire' ? 'on' : ''} title="Plan – wireframe" onClick={() => s.set({ renderMode: 'wire' })}><Grid3x3 {...I} /><span className="tl">Plan</span></button>
+          <button className={s.renderMode === 'white-wireframe' ? 'on' : ''} aria-pressed={s.renderMode === 'white-wireframe'} title="Wireframe on white" onClick={s.showWhiteWireframe}><BoxSelect {...I} /><span className="tl">Wireframe</span></button>
           <button className={s.renderMode === 'shaded' ? 'on' : ''} title="Shaded" onClick={() => s.set({ renderMode: 'shaded' })}><Box {...I} /><span className="tl">Shaded</span></button>
           <button className={s.renderMode === 'render' ? 'on' : ''} title="Render – beams and light" onClick={() => s.set({ renderMode: 'render' })}><Lightbulb {...I} /><span className="tl">Render</span></button>
           <button className={s.renderMode === 'real' ? 'on' : ''} title="Realistic – materials, house light, shadows and haze" onClick={() => s.set({ renderMode: 'real' })}><Sun {...I} /><span className="tl">Realistic</span></button>
