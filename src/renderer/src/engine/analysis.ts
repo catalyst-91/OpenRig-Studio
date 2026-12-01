@@ -143,6 +143,7 @@ export interface HoistResult {
 export interface UnsupportedPick { pos: Vec3; kg: number }
 
 export interface Analysis {
+  directMounts?: Record<string, { surface: 'ceiling' | 'wall'; kg: number; limitKg?: number; reference?: string }>
   standalonePicks: Record<string, UnsupportedPick[]>
   trusses: Record<string, TrussResult>
   hoists: Record<string, HoistResult>
@@ -173,13 +174,30 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
   const houseUse = new Map<string, number>()
   for (const h of hoists) if (h.housePointId) houseUse.set(h.housePointId, (houseUse.get(h.housePointId) ?? 0) + 1)
   const hoistDirect: Record<string, { from: string; kg: number }[]> = Object.fromEntries(hoists.map((h) => [h.id, []]))
-  let groundKg = 0, powerW = 0, fixtures = 0
+  let groundKg = 0, powerW = 0, fixtures = 0, directKg = 0
+  const directMounts: NonNullable<Analysis['directMounts']> = {}
+  const registerDirect = (o: SceneObj, kg: number, demand = kg) => {
+    const mount = o.directMount!
+    directMounts[o.id] = { surface: mount.surface, kg, limitKg: mount.limitKg, reference: mount.reference }
+    if (o.kind !== 'hoist') attached[o.id] = mount.surface === 'ceiling' ? 'Direct to ceiling' : 'Direct to wall'
+    if (!(kg > 0)) warnings.push({ id: o.id, level: 'warn', text: `${o.name}: enter the installed weight for the direct mount.` })
+    if (!(mount.limitKg && mount.limitKg > 0 && Number.isFinite(mount.limitKg)))
+      warnings.push({ id: o.id, level: 'warn', text: `${o.name}: confirm the allowable vertical load for the direct ${mount.surface} mount.` })
+    else if (demand > mount.limitKg)
+      warnings.push({ id: o.id, level: 'error', text: `${o.name}: direct ${mount.surface} mount demand ${demand.toFixed(1)} kg exceeds its ${mount.limitKg} kg vertical limit.` })
+    return kg
+  }
 
   // corner cubes: a hoist above the cube (or a tower below it) supports every truss joined into it
   const towers = allTruss.filter((t) => isVertical(t) && !findTruss(t.typeId).layoutOnly)
   const towerSupports: Record<string, { from: string; kg: number }[]> = Object.fromEntries(towers.map((t) => [t.id, []]))
   const cubeLoads: { id: string; kg: number; label: string; to: { kind: 'hoist' | 'tower' | 'truss' | 'ground'; id?: string; s?: number } }[] = []
   for (const c of allTruss.filter(isCube)) {
+    if (c.directMount) {
+      directKg += registerDirect(c, cubeKg(c.typeId))
+      warnings.push({ id: c.id, level: 'warn', text: `${c.name}: direct-mounted corner cube, confirm the mounting assembly and any connected spans separately.` })
+      continue
+    }
     const d = findTruss(c.typeId).depth
     const ax = trussAxis(c)
     const C = { x: c.pos.x + (ax.x * c.length) / 2, y: c.pos.y + (ax.y * c.length) / 2, z: c.pos.z + (ax.z * c.length) / 2 }
@@ -211,6 +229,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     if (attached[h.id] || h.directLoadId) continue
     let best: { t: TrussObj; s: number; off: number } | null = null
     for (const t of trusses) {
+      if (t.directMount) continue
       if (h.supportTrussId && h.supportTrussId !== t.id) continue
       const tt = findTruss(t.typeId)
       const st = stationOnTruss(t, h.pos)
@@ -303,6 +322,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
       const ft = fixtureTypes[o.typeId]
       const kg = (ft?.weightKg ?? 10) + o.clampKg + p.settings.cableKgPerFixture
       powerW += ft?.powerW ?? 0
+      if (o.directMount) { directKg += registerDirect(o, kg); continue }
       if (!o.trussMount && (o.pos.z < 0.3 || stageDecks.some((deck) => deck.kind === 'box' &&
         Math.abs(o.pos.x - deck.pos.x) <= deck.size.x / 2 && Math.abs(o.pos.y - deck.pos.y) <= deck.size.y / 2 &&
         Math.abs(o.pos.z - deck.pos.z - deck.size.z / 2) < .15))) {
@@ -317,6 +337,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     } else if (o.kind === 'speaker') {
       const g = arrayGeometry(o, userSpeakers)
       arrayRigChecks(o, g).forEach((w) => warnings.push({ id: o.id, ...w }))
+      if (o.directMount) { directKg += registerDirect(o, g.totalKg); continue }
       if (o.stack) {
         groundKg += g.totalKg
         attached[o.id] = 'floor'
@@ -338,6 +359,15 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
         }
       })
       if (where.length) attached[o.id] = where.join(', ')
+    } else if (o.kind === 'box' && o.directMount) {
+      const led = o.led && ledBuild(o, elecOf(p.power))
+      directKg += registerDirect(o, led ? led.totalKg : o.weightKg)
+      if (led) {
+        const canvas = canvases.get(o.id)
+        if (o.led?.canvasLeader && !canvas) warnings.push({ id: o.id, level: 'error', text: o.name + ': the shared LED controller wall could not be found.' })
+        if (canvas?.leader.id === o.id) canvas.warnings.forEach((text) => warnings.push({ id: o.id, level: 'warn', text }))
+        led.warnings.filter((text) => !canvas || !led.portPlan.warnings.includes(text)).forEach((text) => warnings.push({ id: o.id, level: /over|rated for|allows|no hanging/.test(text) ? 'error' : 'warn', text }))
+      }
     } else if (o.kind === 'box' && o.role === 'load') {
       const top = { ...o.pos, z: o.pos.z + o.size.z / 2 }
       const on = o.trussMount ? attachToTruss(o, top, o.weightKg, o.name) : attachToHoist(o, top, o.weightKg) ?? attachToTruss(o, top, o.weightKg, o.name)
@@ -402,6 +432,15 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     const chords = tt.shape === 'box' ? 4 : tt.shape === 'tri' ? 3 : 2
     const EI = aluminiumEI(tt.chordD, tt.chordT, tt.chordSpacing, chords, tt.E)
     const udl = tt.weightPerM + (t.extraKg ?? 0)
+    if (t.directMount) {
+      warnings.push({ id: t.id, level: 'warn', text: `${t.name}: verify the vertical reaction at each direct support against its individual rating.` })
+      const stations = t.directMount.stations
+      const weight = udl * t.length + trussLoads[t.id].reduce((sum, load) => sum + load.kg, 0)
+      directKg += registerDirect(t, weight)
+      if (stations && stations.every((s) => Number.isFinite(s) && s >= 0 && s <= t.length) && Math.abs(stations[0] - stations[1]) > .001) {
+        trussSupports[t.id] = stations.map((s, i) => ({ s, id: 'Direct ' + t.directMount!.surface + ' support ' + (i + 1) }))
+      }
+    }
     const beam = solveBeam({ length: t.length, EI, udlKgPerM: udl, supports: trussSupports[t.id], loads: trussLoads[t.id] })
     const allowM = tt.allowMoment / p.settings.safetyFactorTruss
     const allowV = tt.allowShear / p.settings.safetyFactorTruss
@@ -412,13 +451,13 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     const uD = beam.maxDeflection / dLim
     trussRes[t.id] = { id: t.id, beam, utilMoment: uM, utilShear: uV, utilDefl: uD, util: Math.max(uM, uV, uD), loads: trussLoads[t.id], selfKg: udl * t.length }
     if (!beam.ok) warnings.push({ id: t.id, level: 'error', text: trussSupports[t.id].length
-      ? `${t.name}: ${beam.error}` : `${t.name}: no connected motors or supported towers. Add approved supports before loading this span.` })
+      ? `${t.name}: ${beam.error}` : `${t.name}: ${t.directMount ? 'enter two distinct, verified support positions for this direct mount.' : 'no connected motors or supported towers. Add approved supports before loading this span.'}` })
     else {
       if (uM > 1) warnings.push({ id: t.id, level: 'error', text: `${t.name}: bending ${Math.round(uM * 100)}% of allowable.` })
       if (uV > 1) warnings.push({ id: t.id, level: 'error', text: `${t.name}: shear ${Math.round(uV * 100)}% of allowable.` })
       if (uD > 1) warnings.push({ id: t.id, level: 'warn', text: `${t.name}: deflection ${(beam.maxDeflection * 1000).toFixed(1)} mm exceeds span/${p.settings.deflectionLimit}.` })
       if (beam.reactions.some((r) => r.kg < -0.5))
-        warnings.push({ id: t.id, level: 'error', text: `${t.name}: a hoist is being lifted (negative reaction) – truss will tip/uplift there.` })
+        warnings.push({ id: t.id, level: 'error', text: `${t.name}: negative reaction at a support. Check uplift resistance and support placement.` })
       beam.reactions.forEach((r) => (hoistFromTruss[r.id] = [...(hoistFromTruss[r.id] ?? []), { from: t.id, kg: r.kg }]))
     }
     if (Math.abs(t.rot.x) > 0.5 || Math.abs(t.rot.y) > 0.5)
@@ -427,7 +466,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
 
   // hoist results
   const hoistRes: Record<string, HoistResult> = {}
-  let flownKg = 0
+  let flownKg = directKg
   for (const h of hoists) {
     const ht = findHoist(h.typeId)
     const sources = [...(hoistFromTruss[h.id] ?? []), ...hoistDirect[h.id]]
@@ -455,6 +494,10 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
       warnings.push({ id: h.id, level: 'warn', text: `${h.name}: generated motor has no verified roof point.` })
     }
     stack?.warnings.forEach((w) => warnings.push({ id: h.id, level: w.includes('300 mm') ? 'warn' : 'error', text: `${h.name}: ${w}` }))
+    if (h.directMount) {
+      if (h.suspension !== 'direct') warnings.push({ id: h.id, level: 'error', text: `${h.name}: select direct suspension for a ceiling or wall mounted hoist.` })
+      registerDirect(h, building || load + ht.bodyKg, design + (building ? building - load : ht.bodyKg))
+    }
     if (h.suspension === 'ground') groundKg += load + ht.bodyKg
     else flownKg += building
     let bridle: BridleResult | undefined
@@ -483,16 +526,24 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     const loadKg = sources.reduce((a, x) => a + x.kg, 0)
     towerRes[v.id] = { loadKg, selfKg, sources }
     const base = trussEnds3(v)[0]
+    if (v.directMount) {
+      flownKg += registerDirect(v, loadKg + selfKg)
+      warnings.push({ id: v.id, level: 'warn', text: `${v.name}: verify the direct-mounted upright connections separately.` })
+      continue
+    }
     if (base.z > 0.5) warnings.push({ id: v.id, level: 'warn', text: `${v.name}: upright does not reach the floor (base at ${(base.z * 1000).toFixed(0)} mm).` })
     groundKg += loadKg + selfKg
     attached[v.id] = attached[v.id] ?? 'floor'
   }
 
   for (const object of p.objects) {
+    if (object.kind === 'truss' && object.directMount && (object.piece === 'ring' || findTruss(object.typeId).layoutOnly)) {
+      warnings.push({ id: object.id, level: 'warn', text: `${object.name}: direct mount is marked for layout. Verify this assembly's weight and supports separately.` })
+    }
     if (object.kind !== 'box' || !object.projection) continue
     const count = floatingProjectors(p, object, attached).length
     if (count) warnings.push({ id: object.id, level: 'warn', text: `${object.name}: ${count} floating projector${count === 1 ? '' : 's'}. Plan a support truss with motors or a rated platform at the lens position.` })
   }
   const standalonePicks = Object.fromEntries([...missingPicks].filter(([id]) => !attached[id] && !nearTruss.has(id)))
-  return { standalonePicks, trusses: trussRes, hoists: hoistRes, towers: towerRes, attached, warnings, totals: { flownKg, groundKg, fixtures, powerW, hoists: hoists.length } }
+  return { directMounts, standalonePicks, trusses: trussRes, hoists: hoistRes, towers: towerRes, attached, warnings, totals: { flownKg, groundKg, fixtures, powerW, hoists: hoists.length } }
 }

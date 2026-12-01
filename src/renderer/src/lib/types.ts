@@ -109,6 +109,13 @@ export interface BaseObj {
   notes?: string
   powerW?: number // overrides library power figure
   circuit?: string // assigned power circuit
+  directMount?: {
+    surface: 'ceiling' | 'wall'
+    reference?: string
+    ledHardwareKg?: number
+    limitKg?: number
+    stations?: [number, number]
+  }
   trussMount?: import('../engine/trussChords').TrussMount
 }
 

@@ -191,7 +191,7 @@ export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | nu
   const bottom = o.pos.z - o.size.z / 2
   const mount = led.mount ?? (panel.type === 'floor' ? 'floor' : bottom > 0.3 ? 'flown' : 'ground')
   if (n !== cols * rows && mount !== 'floor') warnings.push(`${o.name}: irregular cabinet layout. Verify the cabinet connections and support frame with the manufacturer.`)
-  if (panel.installationOnly && mount === 'flown') warnings.push(`${o.name}: installation cabinet has no verified flying system in this catalogue.`)
+  if (!o.directMount && panel.installationOnly && mount === 'flown') warnings.push(`${o.name}: installation cabinet has no verified flying system in this catalogue.`)
   const base = { cols, rows, cells, mount } as const
 
   const check = (runs: LedRun[], kind: 'data' | 'power'): RunCheck[] =>
@@ -260,7 +260,7 @@ export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | nu
   const rigOptions = [...(panel.installationOnly && mount === 'flown' ? [] : rigFor(panel)), ...(led.customRig ? [led.customRig] : [])]
   const wantKind = mount === 'flown' ? ['hang-bar', 'flying-frame'] : mount === 'ground' ? ['ground-stack'] : ['floor-frame']
   const chosen = led.rigId === led.customRig?.id ? led.customRig : findLedRig(led.rigId)
-  const rig = chosen && wantKind.includes(chosen.kind) && (!panel.installationOnly || mount !== 'flown' || chosen === led.customRig) ? chosen : rigOptions.find((r) => wantKind.includes(r.kind))
+  const rig = o.directMount ? undefined : chosen && wantKind.includes(chosen.kind) && (!panel.installationOnly || mount !== 'flown' || chosen === led.customRig) ? chosen : rigOptions.find((r) => wantKind.includes(r.kind))
   const bend = ledBend(o, cols)
   if (bend !== (led.bendDeg ?? 0)) warnings.push(`${o.name}: curve exceeds the panel or full-circle limit and was capped for the preview.`)
   if (rig?.referenceOnly) warnings.push(`${o.name}: ${rig.name} needs verified hardware weight and ratings. Enter them in Custom hardware.`)
@@ -269,11 +269,11 @@ export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | nu
   const cableKg = n * 0.35
   const bars: LedBuild['bars'] = []
   const hang: HangPoint[] = []
-  let rigKg = 0
+  let rigKg = Math.max(0, o.directMount?.ledHardwareKg ?? 0)
   const pKg = led.kg ?? panel.kg
   const colKg = (c: number) => cells.filter((i) => i % cols === c).length * (pKg + 0.35)
   if (rig?.notes) warnings.push(`${o.name}: ${rig.notes}`)
-  if (!rig && mount === 'ground') warnings.push(`${o.name}: no ground support hardware selected for ${panel.name}.`)
+  if (!o.directMount && !rig && mount === 'ground') warnings.push(`${o.name}: no ground support hardware selected for ${panel.name}.`)
   if (rig?.id.startsWith('custom:') && mount === 'flown' && !rig.wllKg) warnings.push(`${o.name}: enter a verified WLL for custom flown hardware.`)
   const limits = [panel.maxHigh || Infinity, rig?.maxHigh || Infinity]
   const maxHigh = Math.min(...limits)
@@ -304,7 +304,7 @@ export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | nu
     if (rows > sm) warnings.push(`${o.name}: ${rows} panels ground-stacked – ${rig.name} allows ${sm}; fly it or add a rear structure.`)
   } else if (rig && rig.kind === 'floor-frame') {
     rigKg = n * rig.kg
-  } else if (mount === 'flown') {
+  } else if (!o.directMount && mount === 'flown') {
     warnings.push(`${o.name}: no hanging load path for ${panel.name}. Select compatible hardware with verified ratings.`)
   }
 

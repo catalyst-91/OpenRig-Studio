@@ -9,7 +9,7 @@ import { Field, MM, Modal, Num, Txt, mmTxt } from './ui'
 
 export function offerLedSupport(wall: BoxObj) {
   const state = useStore.getState()
-  if (ledBuild(wall, elecOf(state.project.power))?.mount === 'flown'
+  if (!wall.directMount && ledBuild(wall, elecOf(state.project.power))?.mount === 'flown'
     && !state.project.objects.some((o) => o.kind === 'truss' && o.ledWallId === wall.id)) {
     state.set({ ledSupportWall: wall.id })
   }

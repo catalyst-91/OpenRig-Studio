@@ -89,7 +89,7 @@ export function trussReport(p: Project, a: Analysis) {
   return (
     table(['Truss', 'Type', 'Length mm', 'Trim mm', 'Self kg', 'Applied kg', 'Max span mm', 'Max cantilever mm', 'M kNm / allow', 'Deflection', 'Utilisation'], rows) +
     reactions +
-    `<p class="note">Indicative check using a linear beam model (Euler–Bernoulli) with supports at the hoists. Allowable values are indicative – verify against the manufacturer's certified load tables and have the rig signed off by a competent person.</p>`
+    `<p class="note">Indicative check using a linear beam model (Euler–Bernoulli) with vertical reactions at the modelled supports. Allowable values are indicative – verify against the manufacturer's certified load tables and have the rig signed off by a competent person.</p>`
   )
 }
 
@@ -147,8 +147,13 @@ export function weightSummary(p: Project, a: Analysis, user: SpeakerType[]) {
     if (o.kind === 'hoist') add('Hoists & chain', (a.hoists[o.id]?.buildingKg ?? 0) - (a.hoists[o.id]?.loadKg ?? 0))
     if (o.kind === 'box' && o.role === 'load') add('Other loads', o.weightKg)
   }
+  const mounts = p.objects.flatMap((o) => {
+    const mount = a.directMounts?.[o.id]
+    return mount ? [[`<span>${esc(o.name)}</span>`, mount.surface, `<span>${esc(mount.reference ?? '—')}</span>`, kg(mount.kg), mount.limitKg ? kg(mount.limitKg) : 'Review']] : []
+  })
   return table(['Group', 'Weight kg'], Object.entries(groups).map(([k, v]) => [k, kg(v)]), ['Total to structure', kg(a.totals.flownKg)]) +
-    `<p class="note">Ground-supported weight: ${kg(a.totals.groundKg)} kg.</p>`
+    `<p class="note">Ground-supported weight: ${kg(a.totals.groundKg)} kg.</p>` +
+    (mounts.length ? '<h3>Direct mounts</h3>' + table(['Object', 'Surface', 'Mount reference', 'Installed kg', 'Vertical limit kg'], mounts) : '')
 }
 
 export function powerSummary(p: Project) {

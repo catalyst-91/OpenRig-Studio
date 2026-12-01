@@ -84,9 +84,10 @@ function Single({ o, analysis }: { o: SceneObj; analysis: Analysis }) {
         <Field label="Rotation" unit="°"><XYZ v={o.rot} deg onChange={(rot) => u({ rot })} /></Field>
         <Field label="Locked"><input type="checkbox" checked={!!o.locked} onChange={(e) => u({ locked: e.target.checked })} /></Field>
       </div>
+      <DirectMountFields objects={[o]} />
       {o.kind === 'truss' && <TrussFields o={o} analysis={analysis} />}
       {o.kind === 'hoist' && <HoistFields o={o} analysis={analysis} />}
-      {(o.kind === 'fixture' || (o.kind === 'box' && o.role === 'load')) && <ChordMount object={o} />}
+      {!o.directMount && (o.kind === 'fixture' || (o.kind === 'box' && o.role === 'load')) && <ChordMount object={o} />}
       {o.kind === 'fixture' && <FixtureFields o={o} analysis={analysis} />}
       {o.kind === 'speaker' && <SpeakerFields o={o} analysis={analysis} />}
       {o.kind === 'box' && <BoxFields o={o} />}
@@ -153,7 +154,7 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
               <span>Applied load</span><span>{r.loads.reduce((s, l) => s + l.kg, 0).toFixed(1)} kg</span>
               {r.beam.reactions.map((x) => (
                 <Fragment key={x.id}>
-                  <span className="kv-sub">↳ {useStore.getState().project.objects.find((h) => h.id === x.id)?.name} @ {mmTxt(x.s)}</span>
+                  <span className="kv-sub">↳ {useStore.getState().project.objects.find((h) => h.id === x.id)?.name ?? x.id} @ {mmTxt(x.s)}</span>
                   <span className={x.kg < 0 ? 'bad' : ''}>{x.kg.toFixed(1)} kg</span>
                 </Fragment>
               ))}
@@ -730,6 +731,45 @@ function LedWallFields({ o }: { o: BoxObj }) {
   )
 }
 
+function DirectMountFields({ objects }: { objects: SceneObj[] }) {
+  const updateMany = useStore((s) => s.updateMany)
+  const ids = objects.map((o) => o.id)
+  const first = objects[0]
+  const mode = first.directMount?.surface ?? ''
+  const mixed = objects.some((o) => (o.directMount?.surface ?? '') !== mode)
+  const mount = objects.length === 1 ? first.directMount : undefined
+  const change = (patch: Partial<NonNullable<SceneObj['directMount']>>) => updateMany(ids, (o) => {
+    if (o.directMount) o.directMount = { ...o.directMount, ...patch }
+  })
+  return <div className="section">
+    <h4>Mounting</h4>
+    <Field label="Support"><select value={mixed ? 'mixed' : mode} onChange={(e) => {
+      const surface = e.target.value
+      updateMany(ids, (o) => {
+        if (surface !== 'ceiling' && surface !== 'wall') { delete o.directMount; return }
+        if (o.directMount?.surface !== surface) o.directMount = { surface }
+        delete o.trussMount
+      })
+    }}>
+      {mixed && <option value="mixed" disabled>Mixed supports</option>}
+      <option value="">Standard placement</option>
+      <option value="ceiling">Direct to ceiling</option>
+      <option value="wall">Direct to wall</option>
+    </select></Field>
+    {mount && first.kind !== 'focus' && <>
+      <Field label="Mount reference"><Txt value={mount.reference ?? ''} placeholder="Anchor or bracket ID" onChange={(reference) => change({ reference })} /></Field>
+      <Field label="Confirmed vertical limit"><Num value={mount.limitKg ?? 0} unit="kg" min={0} onChange={(value) => change({ limitKg: value > 0 ? value : undefined })} /></Field>
+      {first.kind === 'box' && first.led && <Field label="Mount hardware weight"><Num value={mount.ledHardwareKg ?? 0} unit="kg" min={0} onChange={(ledHardwareKg) => change({ ledHardwareKg })} /></Field>}
+      {first.kind === 'truss' && !isVertical(first) && first.piece !== 'ring' && first.piece !== 'cube' && <>
+        <Field label="Support 1 from truss start"><MM value={mount.stations?.[0] ?? 0} onChange={(value) => change({ stations: [value, mount.stations?.[1] ?? 0] })} /></Field>
+        <Field label="Support 2 from truss start"><MM value={mount.stations?.[1] ?? 0} onChange={(value) => change({ stations: [mount.stations?.[0] ?? 0, value] })} /></Field>
+        <p className="hint">Enter two verified support positions and the total vertical limit for the mounting assembly.</p>
+      </>}
+      <p className="hint">Set position and rotation above. Confirm the anchor and bracket design separately, including pull-out, shear and any offset from the surface.</p>
+    </>}
+  </div>
+}
+
 function MultiInspector({ objs }: { objs: SceneObj[] }) {
   const updateMany = useStore((s) => s.updateMany)
   const ids = objs.map((o) => o.id)
@@ -751,6 +791,7 @@ function MultiInspector({ objs }: { objs: SceneObj[] }) {
           <button className="btn small" onClick={() => { const z = objs[0].pos.z; updateMany(ids, (o) => (o.pos = { ...o.pos, z })) }}>Same height</button>
         </div>
       </div>
+      <DirectMountFields objects={objs} />
       {fixtures.length > 0 && (
         <div className="section">
           <h4>{fixtures.length} fixtures</h4>

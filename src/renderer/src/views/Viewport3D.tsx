@@ -422,7 +422,7 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
     const r = (v: number) => Math.round(v * 1000) / 1000
     let pos = { x: r(object.position.x), y: r(object.position.y), z: r(object.position.z) }
     let trussMount = moving ? undefined : o.trussMount
-    if (useStore.getState().autoHang && moving && (o.kind === 'fixture' || (o.kind === 'box' && o.role === 'load'))) {
+    if (!o.directMount && useStore.getState().autoHang && moving && (o.kind === 'fixture' || (o.kind === 'box' && o.role === 'load'))) {
       const n = nearestTruss(project, { ...o, pos } as SceneObj, 0.6)
       if (n) {
         const chord = n.t.id === o.trussMount?.trussId ? o.trussMount.chord : defaultChord(n.t)?.id

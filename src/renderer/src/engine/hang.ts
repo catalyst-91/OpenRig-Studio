@@ -46,7 +46,7 @@ export function nearestTruss(p: Project, o: SceneObj, maxDist = 1.5) {
 export function unhungObjects(p: Project, a: Analysis, maxDist = 1.5): HangSuggestion[] {
   const out: HangSuggestion[] = []
   for (const o of p.objects) {
-    if (!HANGABLE.has(o.kind)) continue
+    if (o.directMount || !HANGABLE.has(o.kind)) continue
     if (o.kind === 'box' && o.role !== 'load') continue
     if (o.kind === 'speaker' && o.stack) continue
     if (o.pos.z < 0.3) continue
