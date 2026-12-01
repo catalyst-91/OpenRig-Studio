@@ -514,3 +514,12 @@ table.keys td:first-child { width: 150px; }
 .lib-item:hover { border-color: #5aa0e6; }
 .lib-item .nm { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.4em; }
 .lib-item .cl { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; }
+.lib-item img { display: block; border-radius: 3px; background: radial-gradient(circle at 50% 60%, #2c333d, #1b1f25 70%); }
+.lib-thumb-wait { display: block; border-radius: 3px; background: radial-gradient(circle at 50% 60%, #262c34, #1b1f25 70%); }
+.lib-model { color: var(--text-dim); }
+.lib-model .nm { color: var(--text); }
+.lib-del { position: absolute; top: 2px; right: 2px; background: none; border: 0; color: var(--text-dim); padding: 2px; cursor: pointer; opacity: 0; }
+.lib-model:hover .lib-del, .lib-del:focus-visible { opacity: 1; }
+.lib-del:hover { color: #e66; }
+.lib-mine-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 2px 0 6px; font-size: 12px; }
+.lib-mine-head small { display: block; color: var(--text-dim); font-size: 10.5px; }

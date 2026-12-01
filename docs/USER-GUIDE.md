@@ -237,7 +237,9 @@ Select one or more fixtures. The Inspector has **Colour mixing** (CMY/RGB and ge
 
 ![Stage objects library](images/stage-library.jpg)
 
-Over a hundred items, including tables, seating, walls, backline, foldback wedges and side-fills, FOH and control, barriers, effects, cameras, decor and people for scale. Open it in **Venue & Stage → Stage details** or from the command palette. Click to place, or drag into the view.
+Over 150 detailed 3D models: tables (including a dressed table for ten), seating, walls and architecture, instruments and backline (drum kit, grand piano, amps, double bass, harp, marimba), foldback wedges and side-fills, FOH and control desks, barriers, effects, cameras, decor and people for scale. Open it in **Venue & Stage → Stage details** or from the command palette. Click to place (it finds a clear spot), or drag into the view. Chandeliers and mirror balls start hung at height.
+
+**My models:** import your own GLB (with embedded textures) or OBJ files from SketchUp, Blender, Vectorworks or a manufacturer. They're kept on this computer and placed like any other item.
 
 ## Keyboard
 

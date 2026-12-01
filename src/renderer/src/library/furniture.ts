@@ -1,8 +1,15 @@
 import type { Vec3 } from '../lib/types'
 
-export type PartShape = 'box' | 'cyl' | 'cylx' | 'cyly' | 'sph' | 'wedge'
-/** pos/size are fractions of the object's size, centred on the object (−0.5..0.5). cyl = upright cylinder, cylx/cyly = lying along X/Y, wedge = slopes down towards +Y. */
-export interface FurniturePart { pos: Vec3; size: Vec3; shape?: PartShape; color?: string }
+export type PartShape = 'box' | 'rbox' | 'cyl' | 'cylx' | 'cyly' | 'sph' | 'hemi' | 'cone' | 'torus' | 'capsule' | 'wedge'
+export type PartFinish = 'matte' | 'satin' | 'metal' | 'gloss' | 'screen' | 'glow' | 'glass' | 'fabric'
+/**
+ * pos/size are fractions of the object's size, centred on the object (−0.5..0.5).
+ * cyl = upright cylinder (cylx/cyly lie along X/Y), cone = upright cone, hemi = dome (flat side down),
+ * torus = upright-axis ring (size.z is the tube thickness), capsule = upright pill, rbox = rounded box,
+ * wedge = slopes down towards +Y. rot is degrees about X, Y, Z (applied after sizing, about the part centre).
+ * taper scales the top of a cyl/cylx/cyly (0 = cone point, 1 = straight).
+ */
+export interface FurniturePart { pos: Vec3; size: Vec3; shape?: PartShape; color?: string; rot?: Vec3; taper?: number; finish?: PartFinish }
 export interface FurniturePreset { name: string; size: Vec3; color?: string; parts: FurniturePart[] }
 const vec = (x: number, y: number, z: number) => ({ x, y, z })
 const part = (x: number, y: number, z: number, w: number, d: number, h: number): FurniturePart =>
@@ -58,13 +65,18 @@ export function readFurniture(data: unknown): FurniturePreset[] {
     })
   }
   if (!list.length || list.length > 150 || !list.every((v) => v && typeof v.name === 'string' && v.name.trim() &&
-    triple(v.size, true) && Array.isArray(v.parts) && v.parts.length > 0 && v.parts.length <= 100 &&
+    triple(v.size, true) && Array.isArray(v.parts) && v.parts.length > 0 && v.parts.length <= 400 &&
     v.parts.every((p: FurniturePart) => p && triple(p.pos, false) && triple(p.size, true)))) {
     throw new Error('Use a preset JSON with a name, metre dimensions and normalised part positions and sizes.')
   }
-  const shapes = ['box', 'cyl', 'cylx', 'cyly', 'sph', 'wedge']
+  const shapes = ['box', 'rbox', 'cyl', 'cylx', 'cyly', 'sph', 'hemi', 'cone', 'torus', 'capsule', 'wedge']
+  const finishes = ['matte', 'satin', 'metal', 'gloss', 'screen', 'glow', 'glass', 'fabric']
+  const rot = (r: unknown): r is Vec3 => !!r && typeof r === 'object' && ['x', 'y', 'z'].every((k) => { const n = (r as Record<string, unknown>)[k]; return typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 360 })
   const clean = (p: FurniturePart): FurniturePart => ({ pos: p.pos, size: p.size,
     ...(typeof p.shape === 'string' && shapes.includes(p.shape) ? { shape: p.shape } : {}),
+    ...(rot(p.rot) ? { rot: p.rot } : {}),
+    ...(typeof p.taper === 'number' && p.taper >= 0 && p.taper <= 4 ? { taper: p.taper } : {}),
+    ...(typeof p.finish === 'string' && finishes.includes(p.finish) ? { finish: p.finish } : {}),
     ...(typeof p.color === 'string' && /^#[0-9a-f]{6}$/i.test(p.color) ? { color: p.color } : {}) })
   return list.map((v) => ({ name: v.name.trim().slice(0, 80), size: v.size, parts: v.parts.map(clean),
     color: typeof v.color === 'string' && /^#[0-9a-f]{6}$/i.test(v.color) ? v.color : undefined }))

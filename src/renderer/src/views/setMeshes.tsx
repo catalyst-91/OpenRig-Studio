@@ -6,6 +6,7 @@ import { ProjectionMesh } from './ProjectionMesh'
 import { useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
 import type { BoxObj, SetMaterial } from '../lib/types'
+import { partGeometry, mergedParts, finishMaterial } from './partGeometry'
 
 // ---------- procedural textures (generated once, offline) ----------
 const texCache = new Map<string, THREE.Texture>()
@@ -109,27 +110,7 @@ const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new TH
 
 export function setGeometry(o: BoxObj): THREE.BufferGeometry[] {
   const { x: w, y: d, z: h } = o.size
-  if (o.furnitureParts?.length) return o.furnitureParts.map((part) => {
-    const pw = w * part.size.x, pd = d * part.size.y, ph = h * part.size.z
-    let g: THREE.BufferGeometry
-    switch (part.shape) {
-      case 'cyl': g = new THREE.CylinderGeometry(0.5, 0.5, 1, 24).rotateX(Math.PI / 2).scale(pw, pd, ph); break
-      case 'cylx': g = new THREE.CylinderGeometry(0.5, 0.5, 1, 24).rotateZ(Math.PI / 2).scale(pw, pd, ph); break
-      case 'cyly': g = new THREE.CylinderGeometry(0.5, 0.5, 1, 24).scale(pw, pd, ph); break
-      case 'sph': g = new THREE.SphereGeometry(0.5, 20, 14).scale(pw, pd, ph); break
-      case 'wedge': {
-        // high at the front (−Y), sloping down towards the performer (+Y): a floor monitor profile
-        const sh = new THREE.Shape([new THREE.Vector2(-0.5, -0.5), new THREE.Vector2(0.5, -0.5), new THREE.Vector2(0.5, -0.15), new THREE.Vector2(-0.5, 0.5)])
-        g = new THREE.ExtrudeGeometry(sh, { depth: 1, bevelEnabled: false })
-        g.applyMatrix4(basis([Y, Z, X]))
-        g.translate(-0.5, 0, 0)
-        g.scale(pw, pd, ph)
-        break
-      }
-      default: g = new THREE.BoxGeometry(pw, pd, ph)
-    }
-    return g.translate(w * part.pos.x, d * part.pos.y, h * part.pos.z)
-  })
+  if (o.furnitureParts?.length) return o.furnitureParts.map((part) => partGeometry(part, o.size))
   switch (o.shape) {
     case 'cylinder': {
       const g = new THREE.CylinderGeometry(w / 2, w / 2, h, 48)
@@ -216,7 +197,9 @@ export function SetPieceMesh({ o, selected, realistic, selColor }: { o: BoxObj; 
   const imgMat = useMemo(() => (img ? new THREE.MeshStandardMaterial({ map: img, roughness: 0.85, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }) : null), [img])
   useEffect(() => () => { geos.forEach((g) => g.dispose()) }, [geos])
   const m = selected ? sel : mat
-  const partMats = useMemo(() => o.furnitureParts?.map((p) => (p.color ? setMaterial(o.material, p.color, realistic, 1) : null)), [o.furnitureParts, o.material, realistic])
+  const furn = useMemo(() => (o.furnitureParts?.length ? mergedParts(o) : null), [o.furnitureParts, o.size.x, o.size.y, o.size.z]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { furn?.forEach((f) => f.geo.dispose()) }, [furn])
+  const furnMats = useMemo(() => furn?.map((f) => (f.finish && f.finish !== 'matte' ? finishMaterial(f.finish, f.color ?? o.color, mat, realistic) : f.color ? setMaterial(o.material, f.color, realistic, o.opacity ?? 1) : mat)), [furn, o.material, o.color, o.opacity, realistic, mat])
   const { x: w, y: d, z: h } = o.size
   const faces = o.imageFaces ?? 'front'
   const aspect = artworkAspect(img?.image)
@@ -227,7 +210,8 @@ export function SetPieceMesh({ o, selected, realistic, selColor }: { o: BoxObj; 
   return (
     <group>
       {o.projection && <ProjectionMesh screen={o} geometry={geos} />}
-      {!cutout && geos.map((g, i) => <mesh key={i} geometry={g} material={selected ? sel : partMats?.[i] ?? m} castShadow receiveShadow />)}
+      {!cutout && furn && furn.map((f, i) => <mesh key={f.key} geometry={f.geo} material={selected ? sel : furnMats![i]} castShadow={f.finish !== 'glass'} receiveShadow />)}
+      {!cutout && !furn && geos.map((g, i) => <mesh key={i} geometry={g} material={m} castShadow receiveShadow />)}
       {imgMat && (
         <>
           {/* front (audience side, −Y) */}

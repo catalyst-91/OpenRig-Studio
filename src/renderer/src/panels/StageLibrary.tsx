@@ -1,7 +1,9 @@
 // Stage object library: searchable, by category, with isometric thumbnails. Click to place or drag into the view.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Search } from 'lucide-react'
-import { makeBox, useStore } from '../lib/store'
+import { Search, Upload, Box as BoxIcon, Trash2 } from 'lucide-react'
+import { makeBox, uid, useStore } from '../lib/store'
+import { thumbnail } from '../views/thumbs'
+import { importModel, type ModelAsset } from '../library/customModels'
 import { sceneryDrag } from '../lib/placementDrag'
 import { STAGE_CATEGORIES, STAGE_OBJECTS, type StageCategory, type StageObject } from '../library/stageObjects'
 import { surfaceBelow } from '../engine/conflicts'
@@ -14,6 +16,19 @@ function shade(hex: string, k: number) {
   const n = parseInt(hex.slice(1), 16)
   const c = (s: number) => Math.max(0, Math.min(255, Math.round(((n >> s) & 255) * k)))
   return `rgb(${c(16)},${c(8)},${c(0)})`
+}
+
+/** Rendered 3D thumbnail, falling back to the SVG drawing when WebGL isn't available. */
+export function Thumb({ o, size = 56 }: { o: StageObject; size?: number }) {
+  const [url, setUrl] = useState<string | null>(() => thumbnail(o.id, o.parts, o.size, o.color, () => {}))
+  useEffect(() => {
+    let live = true
+    const u = thumbnail(o.id, o.parts, o.size, o.color, (u) => { if (live) setUrl(u) })
+    if (u) setUrl(u)
+    return () => { live = false }
+  }, [o])
+  if (url === null) return <IsoThumb o={o} size={size} />
+  return url ? <img src={url} width={size} height={size} alt="" draggable={false} /> : <span className="lib-thumb-wait" style={{ width: size, height: size }} />
 }
 
 /** Tiny isometric drawing of an object's parts (viewed from front-left, above). */
@@ -58,19 +73,79 @@ export function IsoThumb({ o, size = 56 }: { o: StageObject; size?: number }) {
   )
 }
 
+/** First clear spot on a grid across the stage for an item of this footprint (0.25 m clearance). */
+export function freeSpot(p: Project, w: number, d: number): { x: number; y: number } {
+  const boxes = p.objects.filter((o): o is BoxObj => o.kind === 'box' && !!(o.furnitureParts?.length || o.model))
+    .map((o) => { const r = ((o.rot?.z ?? 0) * Math.PI) / 180, c = Math.abs(Math.cos(r)), sn = Math.abs(Math.sin(r)); return { x: o.pos.x, y: o.pos.y, hw: (o.size.x * c + o.size.y * sn) / 2, hd: (o.size.x * sn + o.size.y * c) / 2 } })
+  const gap = 0.25
+  const clear = (x: number, y: number) => boxes.every((b) => Math.abs(b.x - x) >= b.hw + w / 2 + gap || Math.abs(b.y - y) >= b.hd + d / 2 + gap)
+  for (let ring = 0; ring < 60; ring++) {
+    const y = 1.5 + d / 2 + ring * 0.5
+    for (let i = 0; i <= 24; i++) { const x = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.5; if (clear(x, y)) return { x, y } }
+  }
+  return { x: 0, y: 1.5 + d / 2 }
+}
+
 export function createStageObject(p: Project, item: StageObject, at?: { x: number; y: number }): BoxObj {
   const n = p.objects.filter((o) => o.kind === 'box' && o.name.startsWith(item.name)).length
-  // spread new items on a 1.6 m grid across the stage so they don't land on top of each other
-  const k = p.objects.filter((o) => o.kind === 'box' && o.furnitureParts?.length).length
-  const x = at?.x ?? ((k % 7) - 3) * 1.6
-  const y = at?.y ?? 1.5 + (Math.floor(k / 7) % 4) * 1.6
+  // put new items in the first clear spot so they don't land on top of each other
+  const spot = at ?? freeSpot(p, item.size.x, item.size.y)
+  const { x, y } = spot
   const floor = surfaceBelow(p, { x, y, z: 50 })
   const layer = LAYER_FOR[item.cls] ?? 'Stage'
-  const o = makeBox(n ? `${item.name} ${n + 1}` : item.name, { x, y, z: floor + item.size.z / 2 }, { ...item.size }, 'set', item.color, layer)
+  const o = makeBox(n ? `${item.name} ${n + 1}` : item.name, { x, y, z: floor + (item.hang ?? 0) + item.size.z / 2 }, { ...item.size }, 'set', item.color, layer)
   o.furnitureParts = structuredClone(item.parts)
   o.weightKg = item.kg
   o.cls = item.cls
   return o
+}
+
+export function createModelObject(p: Project, asset: ModelAsset): BoxObj {
+  const { x, y } = freeSpot(p, asset.size.x, asset.size.y)
+  const floor = surfaceBelow(p, { x, y, z: 50 })
+  const o = makeBox(asset.name, { x, y, z: floor + asset.size.z / 2 }, { ...asset.size }, 'set', '#8a8f98', 'Stage')
+  o.model = { asset }
+  return o
+}
+
+function MyModels() {
+  const [models, setModels] = useState<ModelAsset[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const add = useStore((s) => s.addObjects)
+  const select = useStore((s) => s.select)
+  useEffect(() => { void window.api.libLoad('custom-models').then((d) => { if (Array.isArray(d)) setModels(d) }).catch(() => {}) }, [])
+  const save = async (next: ModelAsset[]) => { await window.api.libSave('custom-models', next); setModels(next) }
+  return (
+    <div className="lib-mine">
+      <div className="lib-mine-head">
+        <span>My 3D models <small>GLB or OBJ, kept on this computer</small></span>
+        <button className="btn small" disabled={busy} onClick={async () => {
+          setBusy(true); setError('')
+          try {
+            const files = await window.api.openFiles([{ name: '3D model', extensions: ['glb', 'obj'] }], true)
+            const added: ModelAsset[] = []
+            for (const f of files ?? []) added.push(await importModel(f, uid()))
+            if (added.length) await save([...models, ...added])
+          } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+        }}><Upload size={12} /> {busy ? 'Importing…' : 'Import model…'}</button>
+      </div>
+      {error && <p className="hint" role="alert" style={{ color: 'var(--bad, #e66)' }}>{error}</p>}
+      {!models.length && <p className="hint">Import a self-contained GLB (with embedded textures) or an OBJ from SketchUp, Blender, Vectorworks or a manufacturer's site. It appears here to place like any other item.</p>}
+      {!!models.length && <div className="lib-grid">
+        {models.map((m) => (
+          <div key={m.id} className="lib-item lib-model" title={`${m.name}\n${m.size.x.toFixed(2)} × ${m.size.y.toFixed(2)} × ${m.size.z.toFixed(2)} m\nClick to place, or drag into the 3D view`}
+            role="button" tabIndex={0} {...sceneryDrag(() => [createModelObject(useStore.getState().project, m)])}
+            onClick={() => { const o = createModelObject(useStore.getState().project, m); add([o]); select([o.id]) }}
+            onKeyDown={(e) => { if (e.key === 'Enter') { const o = createModelObject(useStore.getState().project, m); add([o]); select([o.id]) } }}>
+            <BoxIcon size={30} strokeWidth={1.3} />
+            <span className="nm">{m.name}</span>
+            <button className="lib-del" aria-label={`Remove ${m.name} from my models`} onClick={(e) => { e.stopPropagation(); void save(models.filter((x) => x.id !== m.id)) }}><Trash2 size={11} /></button>
+          </div>
+        ))}
+      </div>}
+    </div>
+  )
 }
 
 export function StageLibrary() {
@@ -79,7 +154,7 @@ export function StageLibrary() {
   const showLibrary = useStore((s) => s.showLibrary)
   const set = useStore((s) => s.set)
   const [q, setQ] = useState('')
-  const [cat, setCat] = useState<StageCategory | 'All'>('All')
+  const [cat, setCat] = useState<StageCategory | 'All' | 'Mine'>('All')
   const ref = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -89,7 +164,7 @@ export function StageLibrary() {
     set({ showLibrary: false })
   }, [showLibrary, set])
   const words = q.toLowerCase().split(/\s+/).filter(Boolean)
-  const list = STAGE_OBJECTS.filter((o) => (cat === 'All' || o.cat === cat) && words.every((w) => `${o.name} ${o.cat} ${o.tags ?? ''}`.toLowerCase().includes(w)))
+  const list = cat === 'Mine' ? [] : STAGE_OBJECTS.filter((o) => (cat === 'All' || o.cat === cat) && words.every((w) => `${o.name} ${o.cat} ${o.tags ?? ''}`.toLowerCase().includes(w)))
   const place = (item: StageObject) => {
     const o = createStageObject(useStore.getState().project, item)
     add([o]); select([o.id])
@@ -103,20 +178,22 @@ export function StageLibrary() {
       <div className="lib-cats">
         <button className={cat === 'All' ? 'on' : ''} onClick={() => setCat('All')}>All</button>
         {STAGE_CATEGORIES.map((c) => <button key={c} className={cat === c ? 'on' : ''} onClick={() => setCat(c)}>{c} <small>{counts[c]}</small></button>)}
+        <button className={cat === 'Mine' ? 'on' : ''} onClick={() => setCat('Mine')}>My models</button>
       </div>
+      {cat === 'Mine' && <MyModels />}
       <div className="lib-grid">
         {list.map((item) => {
           const cls = CLASSES.find((c) => c.id === item.cls)
           return (
             <button key={item.id} className="lib-item" title={`${item.name}\n${item.size.x.toFixed(2)} × ${item.size.y.toFixed(2)} × ${item.size.z.toFixed(2)} m · ${item.kg} kg · ${cls?.label}\nClick to place, or drag into the 3D view`}
               {...sceneryDrag(() => [createStageObject(useStore.getState().project, item)])} onClick={() => place(item)}>
-              <IsoThumb o={item} />
+              <Thumb o={item} />
               <span className="nm">{item.name}</span>
               <span className="cl" style={{ background: cls?.color }} />
             </button>
           )
         })}
-        {!list.length && <p className="hint">Nothing matches “{q}”.</p>}
+        {!list.length && cat !== 'Mine' && <p className="hint">Nothing matches “{q}”.</p>}
       </div>
     </div>
   )

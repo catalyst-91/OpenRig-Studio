@@ -41,3 +41,28 @@ describe('classes and colour mixing', () => {
     expect(hasMask({ gobo: 'dots' })).toBe(true)
   })
 })
+
+describe('stage object 3D models', () => {
+  it('builds every model within (or close to) its stated size', async () => {
+    const THREE = await import('three')
+    const { partGeometry, mergedParts } = await import('../src/renderer/src/views/partGeometry')
+    const bad: string[] = []
+    for (const o of STAGE_OBJECTS) {
+      const box = new THREE.Box3()
+      for (const part of o.parts) { const g = partGeometry(part, o.size); g.computeBoundingBox(); box.union(g.boundingBox!); g.dispose() }
+      const tol = 0.12
+      const halfs = { x: o.size.x / 2, y: o.size.y / 2 }
+      if (box.min.x < -halfs.x - tol || box.max.x > halfs.x + tol || box.min.y < -halfs.y - tol || box.max.y > halfs.y + tol ||
+        box.min.z < -o.size.z / 2 - 0.03 || box.max.z > o.size.z / 2 + 0.35) bad.push(`${o.name}: ${box.min.toArray().map((n) => n.toFixed(2))} → ${box.max.toArray().map((n) => n.toFixed(2))} vs ${o.size.x}×${o.size.y}×${o.size.z}`)
+      expect(mergedParts({ furnitureParts: o.parts, size: o.size }).length).toBeGreaterThan(0)
+    }
+    expect(bad).toEqual([])
+  })
+  it('uses real 3D detail: shapes beyond boxes and many parts', () => {
+    const shapes = new Set(STAGE_OBJECTS.flatMap((o) => o.parts.map((p) => p.shape ?? 'box')))
+    for (const s of ['rbox', 'cyl', 'sph', 'cone', 'torus', 'capsule', 'hemi']) expect(shapes.has(s as never)).toBe(true)
+    const avg = STAGE_OBJECTS.reduce((n, o) => n + o.parts.length, 0) / STAGE_OBJECTS.length
+    expect(avg).toBeGreaterThan(12)
+    expect(STAGE_OBJECTS.length).toBeGreaterThan(140)
+  })
+})
