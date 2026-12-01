@@ -523,3 +523,9 @@ table.keys td:first-child { width: 150px; }
 .lib-del:hover { color: #e66; }
 .lib-mine-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 2px 0 6px; font-size: 12px; }
 .lib-mine-head small { display: block; color: var(--text-dim); font-size: 10.5px; }
+
+.scale-check { border: 1px solid; border-left-width: 4px; border-radius: 4px; padding: 6px 8px; margin: 6px 0; background: rgba(255,255,255,.02); }
+.scale-check p { margin: 2px 0; }
+.scale-check .pill { display: inline-block; color: #0d0f12; font-size: 10.5px; font-weight: 600; border-radius: 8px; padding: 0 6px; margin-left: 4px; }
+.scale-check details { margin-top: 4px; font-size: 12px; }
+.scale-alt { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 2px 0; }

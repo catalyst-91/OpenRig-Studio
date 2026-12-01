@@ -162,6 +162,7 @@ The heat map appears in 3D and on the **Audio plan** preview. Include **Audience
 - Moving-head placement uses a clearance estimate based on fixture dimensions and available pan/tilt attributes. Confirm the full movement envelope against the manufacturer’s data.
 - Projection screens can use a fixed frame or a motorised casing. Choose ground legs, EasyFly, rated frame eyes or applicable wall/ceiling brackets. Enter the installed screen weight and confirm the attachment ratings and pick positions.
 - To combine separated LED sections, use **LED Setup → Ports → Use controller from** on each secondary wall. Configure shared processor count and ports on the canvas. Use the pixel gaps and section offsets to build the content raster and verify it in the controller software.
+- When you import a venue PDF, the scale is read from dimension labels, scale bars and printed ratios (on macOS, outlined text is read too). The drawing review shows the detected scale, its confidence and its source dimension as a green line. Click **Confirm scale**, pick another reading with **Use this**, or measure a known dimension yourself. An AV, FOH or sound control box on the sheet becomes a row of clothed production desks for the consoles.
 - The SPL map can show a single array or all sources, including an LF view with omni or approximate cardioid subs. Auto-splay uses the audience distances and discrete cabinet angles when available. Confirm the final deployment with manufacturer prediction data and on-site measurements.
 
 ## Console focus positions

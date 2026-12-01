@@ -3,7 +3,8 @@ import type { Project, Underlay } from '../lib/types'
 import { housePointWorld, housePoints, rigPointLabel } from './houseRigging'
 
 export const venueMarkKinds = {
-  'rig-point': 'Rigging point', 'lighting-bar': 'Lighting bar', pa: 'PA position', projector: 'Projector', screen: 'Screen', chair: 'Chair', table: 'Round table'
+  'rig-point': 'Rigging point', 'lighting-bar': 'Lighting bar', pa: 'PA position', projector: 'Projector', screen: 'Screen', chair: 'Chair', table: 'Round table',
+  control: 'AV control table'
 } as const
 export type VenueMarkKind = keyof typeof venueMarkKinds
 export interface DrawingPoint { x: number; y: number }
@@ -12,8 +13,19 @@ export interface VenueDrawingMark extends DrawingPoint {
   width?: number; height?: number; angle?: number; imported?: boolean
 }
 export interface DrawingScaleBar { from: DrawingPoint; to: DrawingPoint; divisions: number }
+/** Scale evidence found on import, in underlay-local metres at the scale that was applied. */
+export interface SheetScaleInfo {
+  confidence: 'high' | 'medium' | 'low' | 'none'
+  /** drawing ratio 1:N applied on import (detected, or the value entered in the import dialog) */
+  ratio: number
+  applied: 'detected' | 'entered'
+  entered: number
+  ocr?: boolean
+  candidates: { method: 'dimension' | 'scale-bar' | 'ratio'; label: string; ratio: number; lengthM?: number; from?: DrawingPoint; to?: DrawingPoint; agrees: boolean }[]
+}
 export interface VenueDrawingReview {
   marks: VenueDrawingMark[]
+  scale?: SheetScaleInfo
   bar?: DrawingScaleBar
   scaleConfirmed?: boolean
   wallsAdded?: boolean
@@ -153,6 +165,8 @@ export function calibrateVenueSheet(u: Underlay, from: DrawingPoint, to: Drawing
   u.venueDrawing.marks = u.venueDrawing.marks.map((mark) => ({ ...scale(mark), width: mark.width == null ? undefined : mark.width * factor, height: mark.height == null ? undefined : mark.height * factor }))
   const bar = u.venueDrawing.bar
   if (bar) u.venueDrawing.bar = { ...bar, from: scale(bar.from), to: scale(bar.to) }
+  const info = u.venueDrawing.scale
+  if (info) u.venueDrawing.scale = { ...info, ratio: info.ratio * factor, candidates: info.candidates.map((c) => ({ ...c, from: c.from && scale(c.from), to: c.to && scale(c.to) })) }
   u.venueDrawing.scaleConfirmed = true
 }
 

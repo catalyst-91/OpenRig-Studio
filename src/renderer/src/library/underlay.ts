@@ -8,7 +8,8 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import DxfParser from 'dxf-parser'
 import type { HouseRigPoint, Underlay } from '../lib/types'
 import { uid } from '../lib/store'
-import { inferVenueMarks, type PdfPlanShape, type DrawingPoint } from '../engine/venueDrawing'
+import { inferVenueMarks, type PdfPlanShape, type DrawingPoint, type VenueDrawingMark, type SheetScaleInfo } from '../engine/venueDrawing'
+import { detectScale, ocrToSheetText, type SheetText } from '../engine/sheetScale'
 import { rigPointLabel, rigPointLayer } from '../engine/houseRigging'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
@@ -81,11 +82,33 @@ export async function pdfPageUnderlay(info: PdfInfo, index: number, scaleDenomin
   const image = canvas.toDataURL('image/jpeg', 0.93)
   canvas.width = 0
   canvas.height = 0
-  const mPerPt = (0.0254 / 72) * scaleDenominator
   const treatAsDrawing = ['plan', 'elevation', 'universe', 'dmx'].includes(evidence.kind)
-  const result = treatAsDrawing ? inferVenueMarks(pdfPlanShapes(await page.getOperatorList(), vp1.transform), labels, vp1.width, vp1.height, uid, evidence.kind === 'elevation') : { marks: [], bar: undefined }
   const isPlan = ['plan', 'universe', 'dmx'].includes(evidence.kind)
+  const shapes = treatAsDrawing ? pdfPlanShapes(await page.getOperatorList(), vp1.transform) : []
+  const result = treatAsDrawing ? inferVenueMarks(shapes, labels, vp1.width, vp1.height, uid, evidence.kind === 'elevation') : { marks: [], bar: undefined }
+  // ----- automatic scale: dimension lines, scale bars and printed ratios; outlined text is read locally on macOS -----
+  const PT = 0.0254 / 72
+  let texts = sheetTexts(text.items, vp1)
+  let found = isPlan ? detectScale(shapes, texts, vp1.width, vp1.height) : undefined
+  let ocr = false
+  if (isPlan && found && !found.candidates.some((c) => c.method !== 'ratio') && typeof window !== 'undefined' && window.api?.platform === 'darwin') {
+    try {
+      const upright = await window.api.recogniseDrawingText(image)
+      const turned = await window.api.recogniseDrawingText(await rotateDataUrl(image))
+      texts = [...texts, ...ocrToSheetText(upright, vp1.width, vp1.height), ...ocrToSheetText(turned, vp1.width, vp1.height, true)]
+      found = detectScale(shapes, texts, vp1.width, vp1.height)
+      ocr = true
+    } catch { /* text recognition is optional */ }
+  }
+  const useDetected = !!found?.best && (found.confidence === 'high' || found.confidence === 'medium')
+  const mPerPt = useDetected ? found!.best!.mPerPt : PT * scaleDenominator
   const local = (point: DrawingPoint) => ({ x: (point.x - vp1.width / 2) * mPerPt, y: (vp1.height / 2 - point.y) * mPerPt })
+  if (isPlan) for (const m of controlMarks(texts, shapes)) result.marks.push(m)
+  const scaleInfo: SheetScaleInfo | undefined = found && isPlan ? {
+    confidence: found.confidence, ratio: mPerPt / PT, applied: useDetected ? 'detected' : 'entered', entered: scaleDenominator, ocr,
+    candidates: found.candidates.map((c) => ({ method: c.method, label: c.label, ratio: c.mPerPt / PT, lengthM: c.lengthM,
+      from: c.from && local(c.from), to: c.to && local(c.to), agrees: found!.agreeing.includes(c) }))
+  } : undefined
   const bar = result.bar
   page.cleanup()
   return {
@@ -95,6 +118,7 @@ export async function pdfPageUnderlay(info: PdfInfo, index: number, scaleDenomin
     image,
     venueEvidence: evidence,
     venueDrawing: {
+      scale: scaleInfo,
       marks: result.marks.map((mark) => ({ ...mark, ...local(mark), width: mark.width == null ? undefined : mark.width * mPerPt, height: mark.height == null ? undefined : mark.height * mPerPt })),
       bar: bar && { ...bar, from: local(bar.from), to: local(bar.to) }
     },
@@ -310,4 +334,64 @@ export function dxfUnderlay(info: DxfInfo, name: string, layers: string[], unitS
     visible: true,
     color: '#7f8a99'
   }
+}
+
+
+/** PDF text items as sheet text with reading direction, in viewport points. */
+function sheetTexts(items: Awaited<ReturnType<pdfjs.PDFPageProxy['getTextContent']>>['items'], vp: pdfjs.PageViewport): SheetText[] {
+  const out: SheetText[] = []
+  for (const item of items) {
+    if (!('str' in item) || !item.str.trim()) continue
+    const [a, b, c, d, e, f] = pdfjs.Util.transform(vp.transform, item.transform)
+    const len = Math.hypot(a, b) || 1
+    const dx = a / len, dy = b / len
+    const angle = (Math.atan2(dy, dx) * 180) / Math.PI
+    const h = item.height || Math.hypot(c, d)
+    const w = item.width
+    const upX = dy, upY = -dx // text "up" in a y-down page
+    const cx = e + dx * w / 2 + upX * h * 0.35, cy = f + dy * w / 2 + upY * h * 0.35
+    const off = Math.abs(((angle % 90) + 90) % 90)
+    const aligned = off < 2 || off > 88
+    out.push({ text: item.str, cx, cy, w, h, dir: aligned && Math.abs(Math.abs(angle) - 90) < 2 ? 'v' : 'h', source: 'pdf', ...(aligned ? {} : { angle }) })
+  }
+  return out
+}
+
+/** A copy of an image data URL turned 90° clockwise (for reading vertical text). */
+async function rotateDataUrl(url: string): Promise<string> {
+  const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url })
+  const c = document.createElement('canvas')
+  c.width = img.naturalHeight; c.height = img.naturalWidth
+  const g = c.getContext('2d')!
+  g.translate(c.width, 0); g.rotate(Math.PI / 2); g.drawImage(img, 0, 0)
+  const out = c.toDataURL('image/jpeg', 0.92)
+  c.width = c.height = 0
+  return out
+}
+
+const CONTROL = /^(?:[A4]V|A\/V|FOH|audio|sound|lighting|LX|video|tech(?:nical)?|production)?\s*(?:contro[l1i]|desk|mix(?:ing)?\s*position|operations?|ops)\b|^FOH$|^control\s*(?:position|booth)$/i
+/** "AV Control" / "FOH" / "Sound desk" labels: the operator position, usually a table for the consoles. Sized from the box drawn around the label when there is one. */
+function controlMarks(texts: SheetText[], shapes: PdfPlanShape[]): VenueDrawingMark[] {
+  const out: VenueDrawingMark[] = []
+  for (const t of texts) {
+    const label = t.text.trim()
+    if (label.length > 32 || !CONTROL.test(label)) continue
+    if (out.some((m) => Math.hypot(m.x - t.cx, m.y - t.cy) < 12)) continue
+    const angle = t.angle ?? (t.dir === 'v' ? 90 : 0)
+    // the smallest filled box around the label
+    const box = shapes.filter((s) => s.fill && s.x <= t.cx && s.x + s.w >= t.cx && s.y <= t.cy && s.y + s.h >= t.cy &&
+      s.w >= Math.min(t.w, 6) && s.w < 300 && s.h < 300 && s.complexity <= 20).sort((p, q) => p.w * p.h - q.w * q.h)[0]
+    let w = Math.max(t.w * 1.15, 10), d = Math.max(t.h * 2.2, 5), cx = t.cx, cy = t.cy
+    if (box) {
+      const th = (Math.abs(angle) % 90) * Math.PI / 180, co = Math.cos(th), si = Math.sin(th), c2 = co * co - si * si
+      const W = box.w, H = box.h
+      if (Math.abs(c2) > 0.3) { const bw = (W * co - H * si) / c2, bh = (H * co - W * si) / c2; if (bw > 0 && bh > 0) { w = bw; d = bh } }
+      else { w = W; d = H }
+      if (angle && Math.abs(angle) > 45 && Math.abs(angle) < 135) [w, d] = [d, w]
+      cx = box.x + box.w / 2; cy = box.y + box.h / 2
+    }
+    out.push({ id: uid(), kind: 'control', label: label.replace(/^4V/i, 'AV').replace(/contro[i1]$/i, 'Control'), source: t.source === 'pdf' ? 'label' : 'symbol', x: cx, y: cy,
+      width: Math.max(w, d), height: Math.min(w, d), angle: -angle })
+  }
+  return out
 }

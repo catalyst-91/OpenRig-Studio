@@ -1,5 +1,7 @@
 import { wallOutline } from '../engine/venueFurniture'
 import { FURNITURE } from '../library/furniture'
+import { STAGE_OBJECTS } from '../library/stageObjects'
+import { createStageObject } from './StageLibrary'
 import { VenueEvidence } from './VenueEvidence'
 import { useState } from 'react'
 import { calibrateVenueSheet, nearbyReviewedPoint, venueMarkKinds, type DrawingPoint, type VenueDrawingMark, type VenueMarkKind } from '../engine/venueDrawing'
@@ -7,7 +9,7 @@ import { makeBox, uid, useStore } from '../lib/store'
 import type { Underlay } from '../lib/types'
 import { Field, MM, Num } from './ui'
 
-const markColours: Record<VenueMarkKind, string> = { 'rig-point': '#df7128', 'lighting-bar': '#447eea', pa: '#11828d', projector: '#8b51c6', screen: '#2e8e55', chair: '#b65729', table: '#a04786' }
+const markColours: Record<VenueMarkKind, string> = { 'rig-point': '#df7128', 'lighting-bar': '#447eea', pa: '#11828d', projector: '#8b51c6', screen: '#2e8e55', chair: '#b65729', table: '#a04786', control: '#d9a400' }
 type ClickPurpose = 'pick' | 'add' | 'move' | 'calibrate' | 'walls'
 
 export function VenueDrawingReview() {
@@ -50,6 +52,7 @@ function Review({ sheet, update, align }: {
   const [wallHeight, setWallHeight] = useState(0)
   const [wallThickness, setWallThickness] = useState(.15)
   const [reviewFurniture, setReviewFurniture] = useState(false)
+  const [peek, setPeek] = useState<number>(-1)
   const data = sheet.venueDrawing
   const elevation = sheet.venueEvidence?.kind === 'elevation'
   const record = sheet.venueEvidence && ['fixture-schedule', 'distro', 'load-report', 'electrical'].includes(sheet.venueEvidence.kind)
@@ -97,6 +100,21 @@ function Review({ sheet, update, align }: {
           if (nearbyReviewedPoint(p, u, row)) { duplicates++; continue }
           ;(u.rigPoints ??= []).push({ id: uid(), x: row.x, y: row.y, label: row.label,
             source: row.source === 'label' ? 'label' : 'symbol', maxKg: capacity, heightM: height, selected: true })
+        } else if (row.kind === 'control') {
+          // the operator position: a row of clothed 6 ft tables for the consoles, laid along the drawn box
+          if (p.objects.some((o) => o.kind === 'box' && o.venueMarker?.kind === 'control' && Math.hypot(o.pos.x - x, o.pos.y - y) < 1.5)) { duplicates++; continue }
+          const desk = STAGE_OBJECTS.find((o) => o.name === 'Production desk')!
+          const length = Math.max(desk.size.x, row.width ?? desk.size.x)
+          const n = Math.max(1, Math.min(6, Math.round(length / desk.size.x)))
+          const deg = u.rotation + (row.angle ?? 0), r = deg * Math.PI / 180
+          for (let i = 0; i < n; i++) {
+            const along = (i - (n - 1) / 2) * desk.size.x
+            const table = createStageObject(p, desk, { x: x + Math.cos(r) * along, y: y + Math.sin(r) * along })
+            table.name = n > 1 ? `${row.label} table ${i + 1}` : `${row.label} table`
+            table.rot.z = deg
+            table.venueMarker = { underlayId: u.id, markId: row.id, kind: 'control' }
+            p.objects.push(table)
+          }
         } else {
           if (p.objects.some((o) => o.kind === 'box' && o.venueMarker?.kind === row.kind &&
             Math.hypot(o.pos.x - x, o.pos.y - y) < .12 &&
@@ -181,7 +199,8 @@ function Review({ sheet, update, align }: {
     </div>
     {tape.length === 2 && <div className="btns"><Field label="Known distance"><MM value={length} onChange={setLength} /></Field>
       <button className="btn primary" disabled={!(length > 0) || imported} onClick={confirmScale}>Apply measured scale</button></div>}
-    <p>{data?.scaleConfirmed ? 'Drawing scale confirmed.' : 'Confirm the scale before adding locations.'} {marks.length} candidates · {width.toFixed(2)} × {pageHeight.toFixed(2)} m sheet.</p>
+    <ScaleCheck sheet={sheet} imported={imported} peek={peek} setPeek={setPeek} onDone={(msg) => { setTape([]); setMode('pick'); setStatus(msg) }} update={update} />
+    <p>{data?.scaleConfirmed ? `Drawing scale confirmed${data.scale ? ` (1:${Math.round(data.scale.ratio)})` : ''}.` : 'Confirm the scale before adding locations.'} {marks.length} candidates · {width.toFixed(2)} × {pageHeight.toFixed(2)} m sheet.</p>
     <div className="btns">
       <Field label="Show"><select value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)}>
         <option value="">All types</option>{Object.entries(venueMarkKinds).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
@@ -223,6 +242,14 @@ function Review({ sheet, update, align }: {
         r={width / 200} fill="#a40044" pointerEvents="none" />)}
       {tape.length === 2 && <line x1={tape[0].x + width / 2} y1={pageHeight / 2 - tape[0].y} x2={tape[1].x + width / 2} y2={pageHeight / 2 - tape[1].y}
         stroke="#f09726" strokeWidth={width / 280} />}
+      {(() => {
+        const info = data?.scale
+        const c = info && !data?.scaleConfirmed ? (peek >= 0 ? info.candidates[peek] : info.candidates.find((k) => k.agrees && k.from)) : undefined
+        if (!c?.from || !c.to) return null
+        const a = { x: c.from.x + width / 2, y: pageHeight / 2 - c.from.y }, b = { x: c.to.x + width / 2, y: pageHeight / 2 - c.to.y }
+        return <g pointerEvents="none"><line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#18c964" strokeWidth={width / 260} strokeOpacity={0.85} />
+          {[a, b].map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={width / 220} fill="#18c964" />)}</g>
+      })()}
       {tape.map((pt, i) => <circle key={i} cx={pt.x + width / 2} cy={pageHeight / 2 - pt.y} r={width / 160} fill="#f09726"/>)}
       {visible.map((mark) => {
         const x = mark.x + width / 2, y = pageHeight / 2 - mark.y
@@ -274,4 +301,48 @@ function Review({ sheet, update, align }: {
     <p className="hint">The equipment batch button adds only equipment references. Rigging points need individual load and height confirmation. For a reference bar, PA, projector or screen, choose the real equipment and settings separately.</p>
     {status && <p role="status">{status}</p>}
   </>
+}
+
+
+const METHOD: Record<string, string> = { dimension: 'dimension', 'scale-bar': 'scale bar', ratio: 'printed ratio' }
+/** Shows the scale found on import and lets the user confirm it, pick another reading, or measure by hand. */
+function ScaleCheck({ sheet, imported, peek, setPeek, onDone, update }: {
+  sheet: Underlay; imported: boolean; peek: number; setPeek: (i: number) => void; onDone: (msg: string) => void
+  update: (fn: (s: Underlay, p: ReturnType<typeof useStore.getState>['project']) => void) => void
+}) {
+  const info = sheet.venueDrawing?.scale
+  if (!info || sheet.venueDrawing?.scaleConfirmed) return null
+  const best = info.applied === 'detected' ? info.candidates.find((c) => c.agrees && c.method === 'dimension') ?? info.candidates.find((c) => c.agrees) : undefined
+  const support = info.candidates.filter((c) => c.agrees && c !== best)
+  const others = info.candidates.filter((c) => !c.agrees)
+  const use = (i: number) => {
+    const c = info.candidates[i]
+    try {
+      update((u) => {
+        // rescale so this reading is exact: a measured span when there is one, otherwise the ratio itself
+        if (c.from && c.to && c.lengthM) calibrateVenueSheet(u, c.from, c.to, c.lengthM)
+        else calibrateVenueSheet(u, { x: 0, y: 0 }, { x: 1, y: 0 }, c.ratio / u.venueDrawing!.scale!.ratio)
+      })
+      setPeek(-1); onDone(`Scale set from the ${METHOD[c.method]} ${c.label} (1:${Math.round(c.ratio)}) and confirmed.`)
+    } catch (e) { onDone((e as Error).message) }
+  }
+  const tone = info.confidence === 'high' ? '#18c964' : info.confidence === 'medium' ? '#d9a400' : '#e0663a'
+  return <div className="scale-check" style={{ borderColor: tone }}>
+    {best ? <>
+      <p><b>Scale detected: 1:{Math.round(info.ratio)}</b> <span className="pill" style={{ background: tone }}>{info.confidence} confidence</span></p>
+      <p className="hint">From the {METHOD[best.method]} <b>{best.label}</b>{support.length ? <> · agrees with {support.map((c) => `${METHOD[c.method]} ${c.label}`).join(', ')}</> : ' · no second reading to cross-check'}.{info.ocr ? ' Some labels were read from outlined text.' : ''} The green line on the sheet shows what was measured.</p>
+      <div className="btns">
+        <button className="btn primary" disabled={imported} onClick={() => update((u) => { u.venueDrawing!.scaleConfirmed = true })}>Confirm scale</button>
+      </div>
+    </> : <>
+      <p><b>No reliable scale found</b> <span className="pill" style={{ background: tone }}>using 1:{Math.round(info.entered)} from import</span></p>
+      <p className="hint">Use <b>Pick scale endpoints</b> on a known dimension, or choose one of the readings below if it looks right.</p>
+    </>}
+    {others.length > 0 && <details open={!best}><summary>{best ? 'Other readings' : 'Possible readings'} ({others.length})</summary>
+      {others.map((c) => { const i = info.candidates.indexOf(c); return <div key={i} className="scale-alt" onMouseEnter={() => setPeek(i)} onMouseLeave={() => setPeek(-1)}>
+        <span>{METHOD[c.method]} <b>{c.label}</b> → 1:{Math.round(c.ratio)}</span>
+        <button className="btn small" disabled={imported} onClick={() => use(i)}>Use this</button>
+      </div> })}
+    </details>}
+  </div>
 }
