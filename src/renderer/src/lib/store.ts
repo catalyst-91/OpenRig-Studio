@@ -86,6 +86,8 @@ interface State {
   snap: number
   camView: 'persp' | 'top' | 'front' | 'side'
   gizmo: 'translate' | 'rotate'
+  rotationSnapDeg: number
+  setGizmo: (mode: 'translate' | 'rotate') => void
   showLabels: boolean
   showBeams: boolean
   heatmap: boolean
@@ -153,6 +155,8 @@ export const useStore = create<State>((set, get) => ({
   snap: 0.05,
   camView: 'persp',
   gizmo: 'translate',
+  rotationSnapDeg: 0,
+  setGizmo: (gizmo) => set({ gizmo, directDrag: false }),
   showLabels: true,
   showBeams: true,
   heatmap: false,

@@ -225,8 +225,8 @@ export function App() {
       else if (e.key === 'm' || e.key === 'M') { const on = !st.measure; st.set({ measure: on, placing: undefined, status: on ? 'Measure: click two points (objects or floor). Esc to finish.' : 'Ready' }); if (!on) useMeasure.setState({ pts: [] }) }
       else if (e.key === 'l' || e.key === 'L') st.set({ showLabels: !st.showLabels })
       else if (e.key === 'h' || e.key === 'H') st.set({ heatmap: !st.heatmap })
-      else if (e.key === 'w') st.set({ gizmo: 'translate' })
-      else if (e.key === 'e') st.set({ gizmo: 'rotate' })
+      else if (e.key === 'w') st.setGizmo('translate')
+      else if (e.key === 'e') st.setGizmo('rotate')
       else if (e.key === '1') st.set({ camView: 'persp' })
       else if (e.key === '2') st.set({ camView: 'top' })
       else if (e.key === '3') st.set({ camView: 'front' })
@@ -321,9 +321,13 @@ export function App() {
                 {(['persp', 'top', 'front', 'side'] as const).map((v, i) => <button key={v} className={s.camView === v ? 'on' : ''} title={`Key ${i + 1}`} onClick={() => s.set({ camView: v })}>{{ persp: '3D', top: 'Top', front: 'Front', side: 'Side' }[v]}</button>)}
               </div>
               <div className="seg">
-                <button className={s.gizmo === 'translate' ? 'on' : ''} title="W" onClick={() => s.set({ gizmo: 'translate' })}><Move3d {...I} /><span className="tl">Move</span></button>
-                <button className={s.gizmo === 'rotate' ? 'on' : ''} title="E" onClick={() => s.set({ gizmo: 'rotate' })}><RotateCw {...I} /><span className="tl">Rotate</span></button>
+                <button className={s.gizmo === 'translate' ? 'on' : ''} title="Move along object axes (W)" onClick={() => s.setGizmo('translate')}><Move3d {...I} /><span className="tl">Move</span></button>
+                <button className={s.gizmo === 'rotate' ? 'on' : ''} title="Rotate around object axes (E)" onClick={() => s.setGizmo('rotate')}><RotateCw {...I} /><span className="tl">Rotate</span></button>
               </div>
+              {s.gizmo === 'rotate' && !s.directDrag && <label title="Rotation increment">Angle snap <select value={s.rotationSnapDeg}
+                onChange={(e) => s.set({ rotationSnapDeg: Number(e.target.value) })}>
+                <option value={0}>Off</option>{[1, 5, 15, 45, 90].map((angle) => <option key={angle} value={angle}>{angle}°</option>)}
+              </select></label>}
               <label><input type="checkbox" checked={s.showLabels} onChange={(e) => s.set({ showLabels: e.target.checked })} /> Labels</label>
               <label><input type="checkbox" checked={s.showBeams} onChange={(e) => s.set({ showBeams: e.target.checked })} /> Beams</label>
               <label><input type="checkbox" checked={s.heatmap} onChange={(e) => s.set({ heatmap: e.target.checked })} /> Heat map</label>

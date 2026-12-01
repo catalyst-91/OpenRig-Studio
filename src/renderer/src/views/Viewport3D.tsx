@@ -6,7 +6,7 @@ import { blockedFixture } from '../engine/fixtureClearance'
 import { consumePlacement, PLACEMENT_MIME, type Placement } from '../lib/placementDrag'
 import { routePoint, type RoutePoint } from '../engine/production'
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
+import { Canvas, createPortal, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { create } from 'zustand'
 import type { Vec3 } from '../lib/types'
 import { Environment, Lightformer, Line, Grid, Html, OrbitControls, OrthographicCamera, PerspectiveCamera, PerformanceMonitor, TransformControls } from '@react-three/drei'
@@ -345,7 +345,7 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
   const project = useStore((s) => s.project)
   const directDrag = useStore((s) => s.directDrag)
   const measureScan = useStore((s) => s.measure)
-  const { gl, camera } = useThree()
+  const { gl, camera, scene } = useThree()
   const controls = useThree((state) => state.controls) as { enabled: boolean } | null
   const drag = useRef<{ id: string; object: THREE.Group; plane: THREE.Plane; start: THREE.Vector3; origin: THREE.Vector3 } | null>(null)
   const drawingCable = useStore((s) => s.drawingCable)
@@ -355,6 +355,8 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
   const select = useStore((s) => s.select)
   const placing = useStore((s) => s.placing)
   const gizmo = useStore((s) => s.gizmo)
+  const setGizmo = useStore((s) => s.setGizmo)
+  const rotationSnap = useStore((s) => s.rotationSnapDeg)
   const snap = useStore((s) => s.snap)
   const tier = TIERS[useStore((s) => s.tier)]
   const showLabels = useStore((s) => s.showLabels)
@@ -380,6 +382,17 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
   }, [project.objects, mode, tier.maxSpotLights])
 
   const single = selection.length === 1 ? selection[0] : null
+  const selectedObject = project.objects.find((o) => o.id === single)
+  const showTransform = !!selectedObject && !selectedObject.locked && !drawingCable && !placing && !measureScan
+  const centrePivot = gizmo === 'rotate' && selectedObject?.kind === 'truss' &&
+    selectedObject.piece !== 'cube' && selectedObject.piece !== 'ring' ? selectedObject.length / 2 : 0
+  const pivot = useMemo(() => new THREE.Group(), [])
+  const pivotOffset = useMemo(() => new THREE.Vector3(), [])
+  useLayoutEffect(() => {
+    if (!centrePivot || !target) return
+    pivot.quaternion.copy(target.quaternion)
+    pivot.position.copy(target.position).add(pivotOffset.set(centrePivot, 0, 0).applyQuaternion(target.quaternion))
+  }, [centrePivot, target, selectedObject, pivot, pivotOffset])
   useEffect(() => {
     setTarget(single ? refs.current[single] ?? null : null)
   }, [single, project.objects])
@@ -391,7 +404,7 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
       if (obj) addCableWaypoint({ objectId: id, pos: { ...obj.pos } }, obj.name)
       return
     }
-    if (placing) return
+    if (placing || e.button !== 0) return
     e.stopPropagation()
     if (useStore.getState().measure) {
       if (e.button === 0) addMeasurePoint({ x: e.point.x, y: -e.point.z, z: e.point.y })
@@ -420,7 +433,10 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
     const o = project.objects.find((x) => x.id === id)
     if (!o || o.locked) return
     const r = (v: number) => Math.round(v * 1000) / 1000
-    let pos = { x: r(object.position.x), y: r(object.position.y), z: r(object.position.z) }
+    let pos = moving || centrePivot ? { x: r(object.position.x), y: r(object.position.y), z: r(object.position.z) } : o.pos
+    const rot = { x: r(THREE.MathUtils.radToDeg(object.rotation.x)), y: r(THREE.MathUtils.radToDeg(object.rotation.y)), z: r(THREE.MathUtils.radToDeg(object.rotation.z)) }
+    const changedPosition = pos.x !== o.pos.x || pos.y !== o.pos.y || pos.z !== o.pos.z
+    if (!changedPosition && rot.x === o.rot.x && rot.y === o.rot.y && rot.z === o.rot.z) return
     let trussMount = moving ? undefined : o.trussMount
     if (!o.directMount && useStore.getState().autoHang && moving && (o.kind === 'fixture' || (o.kind === 'box' && o.role === 'load'))) {
       const n = nearestTruss(project, { ...o, pos } as SceneObj, 0.6)
@@ -440,10 +456,7 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
         return
       }
     }
-    useStore.getState().updateObj(id, {
-      pos, trussMount,
-      rot: { x: r((object.rotation.x * 180) / Math.PI), y: r((object.rotation.y * 180) / Math.PI), z: r((object.rotation.z * 180) / Math.PI) }
-    } as Partial<SceneObj>)
+    useStore.getState().updateObj(id, changedPosition ? { pos, trussMount, rot } : { rot })
     if (o.kind === 'truss' && o.piece !== 'cube') useStore.getState().checkJoins(id)
   }
 
@@ -734,6 +747,19 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
             }}
           >
             {node}
+            {showTransform && single === o.id && <Html
+              position={[o.kind === 'truss' && o.piece !== 'ring' && o.piece !== 'cube' ? o.length / 2 : 0, 0, 0]}
+              zIndexRange={[25, 21]}>
+              <div className="object-transform" role="group" aria-label="Selected object transform"
+                onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}
+                onDoubleClick={(event) => event.stopPropagation()}>
+                <button type="button" className="btn small" aria-pressed={!directDrag && gizmo === 'translate'}
+                  title="Drag an X, Y or Z arrow to move" onClick={() => setGizmo('translate')}>Move</button>
+                <button type="button" className="btn small" aria-pressed={!directDrag && gizmo === 'rotate'}
+                  title="Drag an X, Y or Z ring to turn in place" onClick={() => setGizmo('rotate')}>Rotate</button>
+                <span className="transform-axes" aria-label="Local axes"><b>X</b><b>Y</b><b>Z</b></span>
+              </div>
+            </Html>}
             {checkMarks[o.id] && <Html position={[0, 0, o.kind === 'box' ? o.size.z / 2 + .15 : .45]} center
               className={'check-mark ' + checkMarks[o.id]} zIndexRange={[20, 11]}>
               {checkMarks[o.id] === 'error' ? 'Error' : 'Warning'}
@@ -747,15 +773,23 @@ function Scene({ analysis, checkMarks }: { analysis: Analysis; checkMarks: Recor
         )
       })}
       {project.objects.map((o) => (o.kind === 'hoist' ? <BridleLines key={'b' + o.id} o={o} /> : null))}
-      {!drawingCable && !directDrag && target && single && !project.objects.find((o) => o.id === single)?.locked && (
+      {showTransform && !directDrag && target && (centrePivot > 0 ? <primitive object={pivot} /> : null)}
+      {showTransform && !directDrag && target && createPortal(
         <TransformControls
-          object={target}
+          domElement={gl.domElement}
+          object={centrePivot ? pivot : target}
           mode={gizmo}
+          space="local"
           translationSnap={snap || null}
-          rotationSnap={gizmo === 'rotate' ? Math.PI / 36 : null}
+          rotationSnap={rotationSnap ? THREE.MathUtils.degToRad(rotationSnap) : null}
           size={0.8}
+          onObjectChange={() => {
+            if (!centrePivot) return
+            target.quaternion.copy(pivot.quaternion)
+            target.position.copy(pivot.position).sub(pivotOffset.set(centrePivot, 0, 0).applyQuaternion(pivot.quaternion))
+          }}
           onMouseUp={() => commitTransform()}
-        />
+        />, scene
       )}
     </>
   )
