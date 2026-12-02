@@ -125,7 +125,7 @@ The F45 profile is for layout. Use the [manufacturer’s table](https://shop.glo
 
 ## Show preflight, revisions and handover
 
-- In **Plot & Paperwork**, open **Show paperwork tools**. Findings combine structural, DMX, power, media, and projection checks. Select a finding to open the relevant step and, where possible, select the affected object. The PDF export window also includes the preflight checklist.
+- In **Plot & Paperwork**, open **Show paperwork**. Findings combine structural, DMX, power, media, and projection checks. Select a finding to open the relevant step and, where possible, select the affected object. The PDF export window also includes the preflight checklist.
 - Save named comparison points in **Revisions**. Compare the current show with a saved revision to see added, removed, moved and repatched equipment. Revisions are comparison records. Use a separate project file if you need to restore an earlier layout.
 - **Handover** creates a ZIP with the OpenRig project, linked media and available fixture profiles in use, a PDF of plans and equipment schedules, and a preflight report. It also includes a comparison against the last saved revision when available. Extract the whole ZIP before opening **Show.orig** and keep the assets folder beside it.
 
@@ -133,7 +133,7 @@ In the projection Inspector, open **Calibration & masks** for numbered test patt
 
 ## Cable routes, stock, variants and crew paperwork
 
-- Open **Plot & Paperwork → Show paperwork tools → Cable routes**. Name the cable and its endpoints, enter slack, cable stock sizes and the applicable run limit, then add waypoints. **Draw waypoints in 3D** links equipment you click or adds floor points. Set waypoint height in the route editor for risers and drops. Choose truss end A or B where needed. Stock selection uses one continuous cable. The schedule includes text for both ends.
+- Open **Tools → Cable routes**. Name the cable and its endpoints, enter slack, cable stock sizes and the applicable run limit, then add waypoints. **Draw waypoints in 3D** links equipment you click or adds floor points. Set waypoint height in the route editor for risers and drops. Choose truss end A or B where needed. Stock selection uses one continuous cable. The schedule includes text for both ends.
 - In **Pick list**, enter spare quantities, stock counts and unit estimates. A blank stock field stays unknown. Export the complete pick list or known hire shortages as CSV.
 - In **Variants**, create an alternative from the current layout. Switching preserves edits to the previous variant. Compare power, flown weight, patch and entered unit estimates in the table, or choose a variant for detailed changes. Stock and unit prices are shared.
 - In **Crew & labels**, generate installation sheets for trusses, LED walls, PA and projection positions. For stickers, assign case names to group equipment. Lighting labels show fixture ID, position, universe and address. Choose an A4 layout and print at actual size. Turn on cable labels to print both ends.
@@ -381,7 +381,7 @@ Found a bug or have an idea? Open an issue on the project's GitHub page.
 ## Auto cable and stagebox patch
 
 1. Place the source equipment in the drawing. Patch fixtures, run the power plan or enter signal links for the system you want to cable.
-2. Open **Patch & Power → Cable routes → Auto cable existing connections** or use **Show paperwork → Cable routes**. Choose the routing method, add service slack and enter a maximum run length when known.
+2. Open **Patch & Power → Cable routes → Auto cable existing connections** or use **Tools → Cable routes**. Choose the routing method, add service slack and enter a maximum run length when known.
 3. Select **Preview cable runs**. Check the endpoints, required lengths, stock sizes and warnings. Apply the plan after review. Rerunning a group updates its generated routes and keeps manual and edited routes.
 4. Use **Audio / PA → Stageboxes and amp patch** to place analogue snakes, digital stageboxes, console outputs and amp racks. Enter the rack input count and optional labels. Use **Auto cable amp inputs** to choose the starting output and rack side, or patch individual outputs manually.
 5. Use **Patch outs PDF** or **Patch outs CSV** to save the output schedule. **Stagebox Patch Outs** can also be included in the full PDF set. Patch outs cover line-level returns. Draw and verify the digital transport as a separate signal link.
@@ -397,7 +397,7 @@ Episodes **40–57** are in the separate **Male Australian narration** video col
 | 40 | Auto cable a patched truss | Patch & Power → Cable routes |
 | 41 | Stagebox patch outs | Audio / PA → Stageboxes and amp patch |
 | 42 | Phase-ordered distro plans | Patch & Power → Power |
-| 43 | Linked layouts | Show paperwork → Linked layout |
+| 43 | Linked layouts | Tools → Linked layout |
 | 44 | Roof point alternatives | Rig Points & Hoists → Compare roof pairs |
 | 45 | Revised venue drawings | Venue survey → Drawing discrepancies |
 | 46 | Numbered LED processor map | LED Setup → Ports |
@@ -406,7 +406,7 @@ Episodes **40–57** are in the separate **Male Australian narration** video col
 | 49 | Compare and reissue | Issued packs → Compare with last issue |
 | 50 | Commissioning test runs | Crew planning → Commissioning |
 | 51 | Build and strike sheets | Crew planning → Build & strike |
-| 52 | Projector substitution | Show paperwork → Substitute equipment |
+| 52 | Projector substitution | Tools → Substitute equipment |
 | 53 | Issue board and sign-off | Show-day desk → Issue board and Sign-off |
 | 54 | Dependencies and operator handoff | Show-day desk → Dependencies and Operator sheets |
 | 55 | Show modes | Show-day desk → Show modes |
@@ -433,7 +433,7 @@ The engineer's summary PDF includes the frame results and the motor-failure tabl
 
 ## Show tools: console, power, safety and sharing
 
-All of these open from **Show paperwork**.
+All of these open from **Tools** (the Planning tools window). Paperwork you hand out (preflight, drawings, reports, crew sheets) lives under **Paperwork**.
 
 ### Focus palettes
 
@@ -485,3 +485,47 @@ A read-only copy of the show for phones and tablets: lighting and rigging plots,
 
 - **AR.** *Save for iPhone / iPad AR* writes a USDZ at full size or tabletop scale (1:25, 1:50, 1:100). Open it on the device from Files, Mail or AirDrop, then tap AR to stand the show on a table, or full size on the venue floor. *Save GLB* gives the same model for Android Scene Viewer, Meta Quest and Blender. Beams, labels and grids are left out.
 - **VR.** With a PC VR headset connected (SteamVR, or Meta Quest with Quest Link), **Enter VR** puts you in the show. You can stand in the front row, at FOH, at the back of the house, centre stage looking out, or at any show camera, and change position while inside. Without a headset, *Preview on screen* shows each standing point at eye height.
+
+## Planning tools and show paperwork
+
+The top bar has two buttons. **Tools** opens the planning tools: seating, rigging, power, sound, sightlines, scripts and the rest of the editing work, grouped down the left. **Paperwork** opens only what you issue: preflight, revisions, issue packs, drawings, reports, pixel maps, carbon, pick lists, crew and load-in. The switch at the top of either window jumps to the other. Both are also in the command palette.
+
+## Hover cards
+
+Hold the pointer over a fixture, speaker, LED wall or truss to see a card with its name, weight, power circuit, DMX address, hoist and load. The card flips to the left near the right edge of the view.
+
+## Kinetic arrays and automation hoists
+
+Add a kinetic array from the Rigging tools: a grid of winches each lowering a ball, bar or panel. Pick a shape (wave, ripple, dome, tilt) and the heights animate on the timeline. Automation hoists show their speed, travel and load, and each move goes into the motor cue plan.
+
+## Live load cells
+
+Connect load cells (or type readings in) and each motor shows its measured load beside the calculated one. Readings above the warning or limit turn amber or red, and the difference from the model is listed so you can find a mis-hung point.
+
+## Motor cue plan
+
+List every motor move in cue order with its start and end heights, speed and time. The plan checks for clashes, overspeed and loads that change mid-move, and prints a cue sheet for the automation operator.
+
+## Seat kills and accessible seating
+
+**Tools → Seat kills** works out which seats you can't sell: blocked sightlines, camera positions, SFX zones and the FOH riser. Rows are lettered from the front (skipping I and O) and seats numbered from house left. Wheelchair spaces get companion seats and checks for people standing or seated in front. Export the box-office CSV, or shade the plan by status.
+
+## Off-site noise
+
+**Tools → Off-site noise** predicts levels at the neighbours from the PA, the FOH mix level and the weather, by octave band with air absorption. It suggests yaw turns, cardioid subs or a lower mix level to meet each limit, and draws a noise map you can export.
+
+## Seating sections
+
+**Tools → Seating sections**: draw an area on the floor (click points, click the first point or press Enter to close) and pick a style: round tables, cabaret, long tables, classroom or theatre rows. OpenRig fills it with tables and chairs, keeps clear of the edges, aisles and anything in the way, and re-flows the seating every time you move a stage, dance floor or aisle. Each section counts its covers.
+
+## Carbon report
+
+**Paperwork → Carbon** estimates the show's footprint in kg CO2e from the generator plan or mains, truck haulage from the kit weight, crew travel and hotels. The biggest savings are listed first. Factors are editable; save a PDF or CSV.
+
+## Pixel maps
+
+**Paperwork → Pixel maps** draws a template for each LED wall at its native resolution with panel seams, centre, safe areas and rulers, a master raster laid out as seen from the front (or packed in a row), and a view from each show camera. The ZIP has PNG and SVG of each, plus a spec CSV.
+
+## Scripts and plugins
+
+**Tools → Scripts** runs JavaScript against a copy of the show in a sealed sandbox: no network, files or storage, and a 4-second limit. Scripts can log, print tables and propose changes, which you review before applying in one undo step. Tick **Plugin** to run a saved script from the command palette.

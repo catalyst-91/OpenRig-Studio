@@ -96,7 +96,7 @@ Open **Plot & Paperwork → Show paperwork → Production details** for individu
 
 - Place furniture, cameras and control equipment under **Venue & Stage → Furniture & production equipment**. Set equipment dimensions in the Inspector for your actual gear.
 - Use **Stage previews** to save camera shots, enter lens and sensor dimensions, check possible obstructions or preview a scenery move. Use **Record walkthrough** while moving around the viewport or record a saved camera path. Video exports as WebM.
-- Open **Plot & Paperwork → Show paperwork tools** for signal schematics and measurement imports. Signal and broadcast camera plans can be selected in the PDF pack. Measurement points appear in 3D and on the audio plan.
+- Open **Tools** in the top bar (Power, cable & signal → Signal schematics; Venue & drawings → Measurements) for signal schematics and measurement imports. Signal and broadcast camera plans can be selected in the PDF pack. Measurement points appear in 3D and on the audio plan.
 - Export an offline client HTML with simplified 3D geometry, saved views, design variants and object comments. Import the returned JSON under **Production details → Crew markups**.
 
 ## Show programming and renders
@@ -144,6 +144,17 @@ Open **Plot & Paperwork → Show paperwork → Production details** for individu
 - **Phone field viewer:** a read-only, searchable copy of the plots, fixtures, hoists, focus and power. Share it over the local Wi-Fi with a QR code and it updates on the phones as you edit, or save it as one offline HTML file. Nothing goes to the internet.
 - **AR:** save the show as USDZ for AR Quick Look on iPhone and iPad, full size on site or at tabletop scale, or as GLB for Android, Meta Quest and Blender.
 - **VR:** with a PC VR headset connected, stand in the front row, at FOH, at the back of the house, on stage or at a show camera.
+
+## Newer tools
+
+- **Tools and Paperwork**: planning tools and issued paperwork in two separate windows.
+- **Hover cards** for fixtures, speakers, LED walls and truss.
+- **Kinetic arrays and automation hoists**, with a **motor cue plan** and **live load cells**.
+- **Seat kills and accessible seating**, with a box-office CSV.
+- **Seating sections** that fill a drawn area with tables or rows and re-flow around the stage.
+- **Off-site noise** prediction with suggested fixes.
+- **Carbon report** and **pixel maps** for content makers.
+- **Scripts and plugins** in a sealed sandbox.
 
 ## Screenshots
 
@@ -251,7 +262,7 @@ The repository must be **public** for installed copies to see new releases witho
 
 Open **Issue show pack** in Plot & Paperwork. Enter a new revision and select the drawing pages. The ZIP includes the stamped PDF set, crew view, MVR, fixture CSV, an issue manifest and the show-day change log if present. The issue panel flags exports for reissue when their source inputs change.
 
-Use **Substitute equipment** in Show paperwork tools to compare a fixture, speaker or LED panel swap before applying it. The preview checks DMX, power, weight and relevant rigging or cabling changes. Use **Align** next to an imported drawing to fit three reference pairs and inspect the residual errors.
+Use **Substitute equipment** in Tools to compare a fixture, speaker or LED panel swap before applying it. The preview checks DMX, power, weight and relevant rigging or cabling changes. Use **Align** next to an imported drawing to fit three reference pairs and inspect the residual errors.
 
 The **Console round-trip review** in Console Export compares MVR and patch CSV/TSV. MVR carries focus point names and coordinates. CSV can carry fixture focus assignments through a Focus UUID column. Review and apply individual changes before updating the drawing.
 
@@ -259,7 +270,7 @@ The **Console round-trip review** in Console Export compares MVR and patch CSV/T
 
 ## Crew planning
 
-Open **Show paperwork tools → Crew planning**. Set-out sheets report baseline offsets and diagonals, and compare entered readings against tolerance. Changeover compares versions or temporary work states and orders tasks by prerequisite. Commissioning tracks fixture, PA, LED and projection checks and flags them for review after relevant changes.
+Open **Tools → Crew planning**. Set-out sheets report baseline offsets and diagonals, and compare entered readings against tolerance. Changeover compares versions or temporary work states and orders tasks by prerequisite. Commissioning tracks fixture, PA, LED and projection checks and flags them for review after relevant changes.
 
 Cable takeoff uses routed 3D distances, slack, stock lengths and entered connectors to make a cable order. Layered review exports a PDF with toggleable department and venue layers. Use a PDF reader with layer controls and print the individual department sheets for scaled work.
 
@@ -298,10 +309,10 @@ Equipment names and trademarks belong to their owners. The data is gathered from
 
 ## Layout and field coordination
 
-- **Show paperwork → Linked layout** keeps screens centred, holds side offsets and can resize a straight truss with a stage. Link mounted fixtures with **Space fixtures along their chord**, then use **Preview changes** to check the new positions before applying.
+- **Tools → Linked layout** keeps screens centred, holds side offsets and can resize a straight truss with a stage. Link mounted fixtures with **Space fixtures along their chord**, then use **Preview changes** to check the new positions before applying.
 - **Rig Points & Hoists → Compare roof pairs** models direct motor pairs using reviewed house points. Enter the truss centreline trim and compare reactions, roof demand, chain out and utilisation. Confirm the selected points and rigging with the venue.
 - **LED Setup → Ports → Mixed cabinets & receiver map → Export cabinet map & numbered pattern** saves a CSV and JSON map plus a test pattern at the output raster size. Black areas represent gaps or unused pixels. Match the map in the processor software.
-- **Show paperwork → Crew planning → Load-in route** lets you click out waypoints over a scaled venue underlay, link them to the fit-through checks and export a route sheet.
+- **Tools → Crew planning → Load-in route** lets you click out waypoints over a scaled venue underlay, link them to the fit-through checks and export a route sheet.
 - **Show paperwork → Production details → Crew markups** exports an offline HTML markup pack. Crew select an object, attach a note or photo and return the JSON report. Review the report before adding its selected entries to the show’s review queue.
 
 ### Change review and show-day checks
@@ -324,7 +335,7 @@ Equipment names and trademarks belong to their owners. The data is gathered from
 
 ### Auto-cabling and stagebox patch
 
-- **Show paperwork → Cable routes → Auto cable existing connections** drafts cable runs from a mounted truss, a patched DMX universe, a distro's assignment, the amp inputs on one side of the stage plan, or existing signal links. Choose a placed source where needed, preview lengths and warnings, then apply. Re-running a group updates generated runs and keeps manual and edited runs.
+- **Tools → Cable routes → Auto cable existing connections** drafts cable runs from a mounted truss, a patched DMX universe, a distro's assignment, the amp inputs on one side of the stage plan, or existing signal links. Choose a placed source where needed, preview lengths and warnings, then apply. Re-running a group updates generated runs and keeps manual and edited runs.
 - **Audio / PA → Stageboxes and amp patch** places analogue snakes, digital stageboxes, console output devices and amp racks. Set the rack input count and optional channel labels. Patch individual outputs or fill available outputs automatically from a chosen starting port.
 - **Stagebox Patch Outs** lists physical outputs, signal names, amp inputs, cable IDs, stock lengths and spares. Export from the audio tool as PDF or CSV, or include the sheets in the PDF paperwork pack. Digital transport links are drawn separately from line-level XLR runs.
 
