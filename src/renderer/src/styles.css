@@ -664,3 +664,8 @@ table.keys td:first-child { width: 150px; }
 .tools-switch { margin-top: auto; background: none; border: 1px solid var(--line); color: var(--text); border-radius: 3px; padding: 5px 8px; font: inherit; font-size: 12px; cursor: pointer; text-align: left; }
 .tools-body { min-width: 0; overflow-y: auto; max-height: 72vh; }
 @media (max-width: 900px) { .tools-layout { grid-template-columns: 1fr; } .tools-nav { border-right: 0; border-bottom: 1px solid var(--line); max-height: 30vh; } }
+.pixmap-preview { background: #000; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; line-height: 0; }
+.pixmap-preview svg { display: block; width: 100%; height: auto; }
+.pixmap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.pixmap-grid figure { margin: 0; }
+.pixmap-grid figcaption { font-size: 11.5px; color: var(--text-dim); margin-top: 4px; }
