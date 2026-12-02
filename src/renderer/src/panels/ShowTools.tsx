@@ -1,3 +1,5 @@
+import { CamerasPanel } from './CamerasPanel'
+import { TrackingPanel } from './TrackingPanel'
 import { GeneratorPlanPanel } from './GeneratorPlan'
 import { ConsoleLinkPanel } from './ConsoleLink'
 import { FocusPalettes } from './FocusPalettes'
@@ -190,6 +192,8 @@ export function ShowTools() {
     {tab === 'timeline' && <LoadInTimeline />}
     {tab === 'engineer' && <EngineerSummary />}
     {tab === 'rig-changes' && <RigChanges />}
+    {tab === 'cameras' && <CamerasPanel />}
+    {tab === 'tracking' && <TrackingPanel />}
     {tab === 'generator' && <GeneratorPlanPanel />}
     {tab === 'console-link' && <ConsoleLinkPanel />}
     {tab === 'focus' && <FocusPalettes />}

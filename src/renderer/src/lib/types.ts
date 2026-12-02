@@ -193,6 +193,10 @@ export interface FixtureObj extends BaseObj {
   sharpness?: number // 0..1 focus (1 = hard edge)
   mix?: { mode: 'rgb' | 'cmy'; a: number; b: number; c: number } // 0..1 each, sets beamColor
   fx?: { kind: 'none' | 'circle' | 'sweep' | 'fan' | 'tilt' | 'ballyhoo'; size: number; speed: number; offset?: number }
+  /** tracking: follow this performer (its id) every frame */
+  follow?: string
+  /** height above the floor to aim at on the performer, m */
+  followHeight?: number
 }
 
 export const SPEAKER_ROLES = {
@@ -390,6 +394,10 @@ export interface Project {
   fixtureTypes: Record<string, FixtureType>
   /** named focus for every fixture: recorded, recalled, printed as focus charts and sent to the console */
   focusPalettes?: import('../engine/focusPalettes').FocusPalette[]
+  /** tracked performers and their paths on the show timeline */
+  performers?: import('../engine/tracking').Performer[]
+  /** broadcast / IMAG cameras */
+  cameras?: import('../engine/cameras').ShowCamera[]
   layers: { name: string; visible: boolean; color: string; locked?: boolean }[]
   classes?: Partial<Record<import('../engine/classes').ClassId, import('../engine/classes').ClassState>>
   savedViews?: SavedView[]

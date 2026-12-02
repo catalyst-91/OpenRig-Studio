@@ -22,6 +22,9 @@ import { BoxMesh, BridleLines, FixtureMesh, FocusMesh, HoistMesh, SpeakerMesh, T
 import { findSpeaker, findTruss } from '../library/builtin'
 import { solveFrame } from '../engine/frame3d'
 import { useLive } from '../lib/live'
+import { aimHeight, performerAt } from '../engine/tracking'
+import { fov as camFov } from '../engine/cameras'
+import { showTime } from '../lib/showPlayback'
 import { trussEnds3 } from '../engine/joints'
 import { stationOnTruss, rotZ, trussEnds, type Analysis } from '../engine/analysis'
 import { useDmx, lookFromDmx } from '../lib/dmx'
@@ -262,6 +265,63 @@ function HoverCard() {
 }
 
 /** Brief marker where the last object snap landed. */
+/** Show time for tracking, ticked about 30 times a second while performers exist. */
+const useTrackClock = create<{ t: number }>(() => ({ t: 0 }))
+
+function Performers() {
+  const performers = useStore((s) => s.project.performers) ?? []
+  const t = useTrackClock((s) => s.t)
+  const last = useRef(0)
+  useFrame(() => {
+    if (!performers.length) return
+    const now = performance.now()
+    if (now - last.current < 33) return
+    last.current = now
+    const st = showTime()
+    if (Math.abs(st - useTrackClock.getState().t) > 1e-3) useTrackClock.setState({ t: st })
+  })
+  return <>{performers.map((pf) => {
+    const at = performerAt(pf, t)
+    return <group key={pf.id}>
+      <group position={[at.x, at.y, 0]}>
+        <mesh position={[0, 0, pf.heightM / 2]} rotation={[Math.PI / 2, 0, 0]}><capsuleGeometry args={[0.2, Math.max(0.1, pf.heightM - 0.4), 6, 12]} /><meshStandardMaterial color={pf.color} /></mesh>
+        <Html center position={[0, 0, pf.heightM + 0.3]} style={{ pointerEvents: 'none' }}><span className="label3d">{pf.name}</span></Html>
+      </group>
+      {pf.path.length > 1 && <Line points={[...pf.path].sort((a, b) => a.t - b.t).map((k) => [k.x, k.y, 0.02] as [number, number, number])} color={pf.color} lineWidth={1.5} dashed dashSize={0.3} gapSize={0.2} />}
+    </group>
+  })}</>
+}
+
+function FollowFixture(props: Omit<Parameters<typeof FixtureMesh>[0], 'focus'>) {
+  const pf = useStore((s) => s.project.performers?.find((x) => x.id === props.o.follow))
+  const t = useTrackClock((s) => s.t)
+  if (!pf) return <FixtureMesh {...props} />
+  const at = performerAt(pf, t)
+  const focus = { id: 'follow', kind: 'focus', name: pf.name, layer: '', pos: { ...at, z: aimHeight(props.o, pf) }, rot: { x: 0, y: 0, z: 0 } } as unknown as FocusObj
+  return <FixtureMesh {...props} focus={focus} />
+}
+
+function CameraFrustums() {
+  const cams = useStore((s) => s.project.cameras) ?? []
+  return <>{cams.map((c) => {
+    const f = camFov(c.sensor, c.focalMm)
+    const L = Math.max(1, Math.hypot(c.target.x - c.pos.x, c.target.y - c.pos.y, c.target.z - c.pos.z))
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => {
+      const fw = { x: (c.target.x - c.pos.x) / L, y: (c.target.y - c.pos.y) / L, z: (c.target.z - c.pos.z) / L }
+      let rr = { x: fw.y, y: -fw.x, z: 0 }; const rl = Math.hypot(rr.x, rr.y) || 1; rr = { x: rr.x / rl, y: rr.y / rl, z: 0 }
+      const up = { x: rr.y * fw.z - rr.z * fw.y, y: rr.z * fw.x - rr.x * fw.z, z: rr.x * fw.y - rr.y * fw.x }
+      const hw = L * Math.tan((f.h * Math.PI) / 360) * u, hh = L * Math.tan((f.v * Math.PI) / 360) * v
+      return [c.pos.x + fw.x * L + rr.x * hw + up.x * hh, c.pos.y + fw.y * L + rr.y * hw + up.y * hh, c.pos.z + fw.z * L + rr.z * hw + up.z * hh] as [number, number, number]
+    })
+    const P: [number, number, number] = [c.pos.x, c.pos.y, c.pos.z]
+    return <group key={c.id}>
+      <mesh position={P}><boxGeometry args={[0.35, 0.35, 0.3]} /><meshStandardMaterial color="#c43b3b" /></mesh>
+      <Line points={[P, corners[0], corners[1], P, corners[2], corners[3], P, corners[0], corners[3], corners[2], corners[1]]} color="#e05555" lineWidth={1} />
+      <Html center position={[c.pos.x, c.pos.y, c.pos.z + 0.4]} style={{ pointerEvents: 'none' }}><span className="label3d">{c.name} · {c.focalMm} mm</span></Html>
+    </group>
+  })}</>
+}
+
 function LiveTrackers() {
   const trackers = useLive((s) => s.trackers)
   return <>{trackers.map((t) => <group key={t.id} position={[t.pos.x, t.pos.y, t.pos.z]}>
@@ -925,7 +985,8 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
           }
           case 'fixture':
             node = (
-              <FixtureMesh o={o} ft={project.fixtureTypes[o.typeId]} selected={sel} tier={tier} beams={!whiteWireframe && showBeams} realLight={lit.has(o.id)} focus={o.focusId ? focusMap[o.focusId] : undefined} look={live ? lookFromDmx(o, project.fixtureTypes[o.typeId]) : null} />
+              o.follow ? <FollowFixture o={o} ft={project.fixtureTypes[o.typeId]} selected={sel} tier={tier} beams={!whiteWireframe && showBeams} realLight={lit.has(o.id)} look={live ? lookFromDmx(o, project.fixtureTypes[o.typeId]) : null} />
+                : <FixtureMesh o={o} ft={project.fixtureTypes[o.typeId]} selected={sel} tier={tier} beams={!whiteWireframe && showBeams} realLight={lit.has(o.id)} focus={o.focusId ? focusMap[o.focusId] : undefined} look={live ? lookFromDmx(o, project.fixtureTypes[o.typeId]) : null} />
             )
             label = String(o.fid)
             break
@@ -1010,6 +1071,8 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
       {primary && <DeflectedShape analysis={analysis} />}
       <GuyLines />
       <LiveTrackers />
+      <Performers />
+      <CameraFrustums />
       {primary && <HoverCard />}
       {project.objects.map((o) => (o.kind === 'hoist' && !build?.hidden.has(o.id) ? <BridleLines key={'b' + o.id} o={o} /> : null))}
       {showTransform && !directDrag && target && (centrePivot > 0 ? <primitive object={pivot} /> : null)}
