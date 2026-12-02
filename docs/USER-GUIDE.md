@@ -437,11 +437,11 @@ All of these open from **Show paperwork**.
 
 ### Focus palettes
 
-Point the fixtures where you want them (by hand, or at focus points), then **Record palette**. Each palette stores every fixture's pan, tilt and zoom, and the focus point it aims at if there is one. *Apply* puts the rig back into that palette. The focus chart lists each fixture's target, pan, tilt, zoom and throw as a PDF with a plan, and **Console commands** gives grandMA3 (`Store Preset 2.N`) or Eos (`Record Focus Palette N`) lines to paste, or to send with the console link.
+Point the fixtures where you want them (by hand, or at focus points), then **Record all fixtures**. Each palette stores every fixture's pan, tilt and zoom, and the focus point it aims at if there is one. *Recall onto the rig* puts the rig back into that palette, and *Update from the rig* or *Update selected* re-records it. The focus chart PDF lists each fixture's target, pan, tilt, zoom and throw with a plan, and the console command buttons give grandMA3 (`Store Preset 2.N`) or Eos (`Record Focus Palette N`) lines to paste, or to send with the console link.
 
 ### Console link
 
-- **Eos (OSC).** Enter the console's IP and OSC ports and connect. *Pull patch* reads the console's patch and compares it with the show (missing, extra, address or type differences). Palette and patch commands can be sent straight to the command line.
+- **Eos (OSC).** Enter the console's IP and OSC ports and connect. *Pull patch from Eos* reads the console's patch and compares it with the show (missing, extra, address or type differences). Palette and patch commands can be sent straight to the command line.
 - **grandMA3 (OSC).** Sends command lines to the console's OSC input (set an OSC prefix on the console to match).
 - **PosiStageNet.** Receives trackers from a media server or tracking system and draws them in 3D. It can also send performer positions (from Tracking previz) to a console or media server.
 - **CITP.** Announces OpenRig on the network and lists other CITP visualisers and consoles. The visualiser layers are closed formats, so the two-way link is OSC.
@@ -452,11 +452,11 @@ Sizes the generator from the patched load: running kVA at the power factor, the 
 
 ### Tracking previz
 
-Add performers with a path over time (draw your own or use a circle, line or figure-eight). Set any fixture to *follow* a performer and it tracks them in 3D as the show clock plays. The coverage check shows where on stage the followers lose them: steep tilt, long throw, a set piece in the way, or pan faster than the fixture can move.
+Add performers with a path over time: add keys at the playhead, or start from *Cross SR → SL*, *Walk down to the lip* or *Circle*. Set any fixture to *follow* a performer and it tracks them in 3D as the show clock plays. The coverage check shows where on stage the followers lose them: steep tilt, long throw, a set piece in the way, or pan faster than the fixture can move.
 
 ### Broadcast cameras
 
-Place cameras with a sensor and focal length. The view shows each camera's frustum, and *Look through* shows its shot. The checks flag LED walls that will moiré at that distance and lens, LED refresh rates that band at the shutter speed, mains flicker at the frame rate, and high-frame-rate PWM flicker on fixtures.
+Place cameras with a sensor and focal length. The view shows each camera's frustum, and *Look through this camera* shows its shot. The checks flag LED walls that will moiré at that distance and lens, LED refresh rates that band at the shutter speed, mains flicker at the frame rate, and high-frame-rate PWM flicker on fixtures.
 
 ### Weather forecast
 
