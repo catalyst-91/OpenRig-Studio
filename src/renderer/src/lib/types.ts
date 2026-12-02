@@ -443,6 +443,7 @@ export interface Project {
   generator?: Partial<import('../engine/generator').GeneratorSettings>
   egress?: Partial<import('../engine/egress').EgressSettings>
   loadCells?: Partial<import('../engine/loadCells').LoadCellSettings>
+  motorCues?: Partial<import('../engine/motorCues').MotorCueSettings>
 }
 
 export interface SavedView {

@@ -351,7 +351,7 @@ function rcm(nNodes: number, elems: Elem[]) {
 }
 
 interface Solved { u: Float64Array; elemForces: { e: Elem; f: Float64Array }[]; springForce: Map<number, Float64Array>; cableT: Map<string, number> }
-interface SolveOpts { removeSpring?: string; /** a motor trimmed high (+) or low (−) by this much, metres */ offset?: { id: string; dz: number } }
+interface SolveOpts { removeSpring?: string; /** a motor trimmed high (+) or low (−) by this much, metres */ offset?: { id: string; dz: number }; /** several motors trimmed at once (a lift in progress), metres */ offsets?: Record<string, number> }
 
 /** Solve with the guy wires tension-only: drop any that would push, bring back any that go taut, repeat. */
 function solveCase(m: Model, F: Float64Array, opts: SolveOpts = {}): Solved | null {
@@ -393,6 +393,7 @@ function assembleAndSolve(m: Model, F0: Float64Array, opts: SolveOpts, cables: S
     if (s.id === removeSpring) continue
     for (let k = 0; k < 6; k++) K.add(dof(s.n, k), dof(s.n, k), s.k[k])
     if (opts.offset?.id === s.id) F[s.n * 6 + 2] += s.k[2] * opts.offset.dz
+    if (opts.offsets?.[s.id]) F[s.n * 6 + 2] += s.k[2] * opts.offsets[s.id]
   }
   for (const c of m.cables) {
     if (!cables.has(c.id)) continue
@@ -426,6 +427,7 @@ function assembleAndSolve(m: Model, F0: Float64Array, opts: SolveOpts, cables: S
     const f = new Float64Array(6)
     for (let k = 0; k < 6; k++) f[k] = -s.k[k] * u[s.n * 6 + k] // force from the support on the structure
     if (opts.offset?.id === s.id) f[2] += s.k[2] * opts.offset.dz
+    if (opts.offsets?.[s.id]) f[2] += s.k[2] * opts.offsets[s.id]
     springForce.set(s.n, f)
   }
   const cableT = new Map<string, number>()
@@ -712,6 +714,36 @@ export function outOfLevel(p: Project, a: Analysis, tolM = p.settings.levelToler
       if (!worstMember || util > worstMember.util) worstMember = { name: t.name, util }
     }
     out.push({ hoistId: hid, name: h.name, baseKg: Math.round((base.springForce.get(n)?.[2] ?? 0) / g), raisedKg: Math.round((s.springForce.get(n)?.[2] ?? 0) / g), worstHoist, worstMember })
+  }
+  return out
+}
+
+export interface LiftSample { hoistKg: Record<string, number>; worstHoist?: { id: string; name: string; kg: number; capacityKg?: number; util: number }; worstMember?: { id: string; name: string; util: number }; slack: string[] }
+/** The frame under the working loads with motors trimmed out of level by `offsets` (metres, + = higher), as
+ * during a lift when motors run at different speeds or start at different times. */
+export function liftSample(p: Project, a: Analysis, offsets: Record<string, number>): LiftSample | null {
+  const m = buildModel(p, a)
+  const F = m.G.map((v, i) => v + m.Q[i])
+  const s = solveCase(m, F, { offsets })
+  if (!s) return null
+  const objs = new Map(p.objects.map((o) => [o.id, o]))
+  const out: LiftSample = { hoistKg: {}, slack: [] }
+  for (const [oid, on] of m.hoistNode) {
+    const f = s.springForce.get(on); if (!f) continue
+    const o = objs.get(oid) as HoistObj
+    const cap = o.typeId === 'tower-gs' ? undefined : findHoist(o.typeId).capacityKg
+    const kg = f[2] / g
+    out.hoistKg[oid] = kg
+    if (kg < 1 && o.typeId !== 'tower-gs') out.slack.push(o.name)
+    const util = cap ? (kg * (o.dynamicFactor || p.settings.defaultDynamicFactor)) / cap : 0
+    if (!out.worstHoist || util > out.worstHoist.util) out.worstHoist = { id: oid, name: o.name, kg, capacityKg: cap, util }
+  }
+  for (const [id] of m.memberNodes) {
+    const t = objs.get(id) as TrussObj, sec = trussSection(t.typeId)
+    let M = 0
+    for (const { e, f } of s.elemForces) if (e.obj === id) for (const o of [0, 6]) M = Math.max(M, Math.hypot(f[o + 4], f[o + 5]))
+    const util = M / (sec.tt.allowMoment * 1000)
+    if (!out.worstMember || util > out.worstMember.util) out.worstMember = { id, name: t.name, util }
   }
   return out
 }
