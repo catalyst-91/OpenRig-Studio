@@ -1,6 +1,6 @@
 import type { Vec3 } from '../../lib/types'
 
-export type EffectType = 'Haze' | 'Fog' | 'Snow & bubbles' | 'Pyrotechnic marker'
+export type EffectType = 'Haze' | 'Fog' | 'Snow & bubbles' | 'Laser' | 'Cold spark' | 'CO2' | 'Pyrotechnic marker'
 export interface SpecialEffect { id: string; name: string; kind: EffectType; source?: string; watts?: number; kg?: number; size?: Vec3 }
 
 const antari = 'https://www.antari.com/ProductGuide/2026/2026ProductGuide.pdf'
@@ -25,6 +25,13 @@ export const SPECIAL_EFFECTS: SpecialEffect[] = [
   make('s600', 'Antari S-600', 'Snow & bubbles', 1200),
   make('sw250', 'Antari SW-250', 'Snow & bubbles', 900),
   make('b200', 'Antari B-200', 'Snow & bubbles', 120),
+  // generic previz units: confirm power, weight and clearances with the actual product
+  { id: 'laser-rgb-fx', name: 'RGB laser projector (show laser)', kind: 'Laser', size: { x: 0.36, y: 0.4, z: 0.2 } },
+  { id: 'laser-rgb-beam', name: 'RGB beam laser (compact)', kind: 'Laser', size: { x: 0.25, y: 0.3, z: 0.15 } },
+  { id: 'spark-machine', name: 'Cold-spark machine', kind: 'Cold spark', size: { x: 0.3, y: 0.3, z: 0.32 } },
+  { id: 'spark-machine-tilt', name: 'Cold-spark machine, tilted jet', kind: 'Cold spark', size: { x: 0.3, y: 0.3, z: 0.32 } },
+  { id: 'co2-jet', name: 'CO2 jet', kind: 'CO2', size: { x: 0.25, y: 0.25, z: 0.45 } },
+  { id: 'co2-cannon', name: 'CO2 cryo cannon (moving head)', kind: 'CO2', size: { x: 0.4, y: 0.4, z: 0.55 } },
   { id: 'pyro-stage', name: 'Stage pyrotechnic location', kind: 'Pyrotechnic marker' },
   { id: 'pyro-aerial', name: 'Aerial effect location', kind: 'Pyrotechnic marker' },
   { id: 'pyro-custom', name: 'Custom pyrotechnic location', kind: 'Pyrotechnic marker' }

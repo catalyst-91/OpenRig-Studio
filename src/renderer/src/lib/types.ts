@@ -219,16 +219,33 @@ export interface FocusObj extends BaseObj {
   consoleUuid?: string
 }
 
+export interface VenueModel {
+  kind: 'banquet-chair' | 'round-table' | 'trestle-table' | 'cocktail-table' | 'lectern' | 'presenter'
+  /** chair frame finish */
+  frame?: 'chrome' | 'gold' | 'black'
+  /** table linen colour */
+  cloth?: string
+  /** round tables: centrepiece and place settings */
+  setting?: boolean
+}
 export interface BoxObj extends BaseObj {
   venueMarker?: { underlayId: string; markId: string; kind: import('../engine/venueDrawing').VenueMarkKind }
   stageIo?: import('../engine/autoCable').StageIo
   ampRack?: import('../engine/autoCable').AmpRack
   effectId?: string
+  /** previz for lasers, cold sparks and CO2 */
+  sfx?: import('../engine/sfx').SfxSettings
   drapeFullness?: number
   seatingGroup?: string
   seatingSection?: string
   model?: import('../library/customModels').ModelPlacement
   furnitureParts?: import('../library/furniture').FurniturePart[]
+  /** realistic event furniture or a person, drawn instanced (chairs, clothed tables, lectern, presenter) */
+  venueModel?: VenueModel
+  /** a chair set at this table (the table's id) */
+  seatsAt?: string
+  /** a table's chairs: grouped chairs move and turn with it */
+  seating?: { grouped: boolean }
   projectorSource?: { id: string; index: number }
   projection?: import('../engine/projection').ProjectionConfig
   kind: 'box'
@@ -242,13 +259,17 @@ export interface BoxObj extends BaseObj {
   led?: LedConfig // LED wall build
   // set design
   shape?: SetShape
+  /** plan outline for shape 'outline', as fractions of size x/y about the centre */
+  outline?: { x: number; y: number }[]
+  /** stage decks: how the deck is built (drawn hollow on legs unless solid) */
+  deckSystem?: import('../engine/deckSystem').DeckSystem
   material?: SetMaterial
   steps?: number // stairs: number of treads
   image?: string // dataURL of an imported picture (scenic art, cut-out, backdrop)
   imageFaces?: 'front' | 'front-back' | 'all'
   opacity?: number // 0..1 (scrims, gauze)
 }
-export type SetShape = 'box' | 'cylinder' | 'wedge' | 'stairs' | 'arch' | 'flat' | 'drape'
+export type SetShape = 'box' | 'cylinder' | 'wedge' | 'stairs' | 'arch' | 'flat' | 'drape' | 'outline'
 export type SetMaterial = 'paint' | 'stage-black' | 'marley-black' | 'marley-white' | 'wood' | 'plywood' | 'metal' | 'mirror' | 'glass' | 'gauze' | 'velour' | 'concrete' | 'carpet'
 
 /** LED wall build: panel, processing, rigging and the data/power runs drawn in the LED configuration window. */
@@ -315,6 +336,8 @@ export interface Underlay {
   sourceDrawing?: { name: string; format: 'vwx' | 'vvn' }
   venueEvidence?: import('../engine/venueEvidence').VenueEvidence
   venueDrawing?: import('../engine/venueDrawing').VenueDrawingReview
+  /** PDF sheets: the source file and page size, so sheets from one set can share a confirmed scale */
+  pdfSet?: { file: string; page: number; widthPt: number; heightPt: number }
   id: string
   name: string
   kind: 'pdf' | 'dxf' | 'image' | 'point-cloud'
@@ -367,6 +390,9 @@ export interface Project {
   variants?: import('../engine/production').ShowVariant[]
   activeVariant?: string
   loadIn?: import('../engine/loadIn').LoadInTask[]
+  crewCalls?: import('../engine/loadInTimeline').CrewCall[]
+  loadInStart?: number // minutes from midnight
+  weather?: import('../engine/weather').Weather
   paperwork?: import('../lib/paperwork').PaperworkAttachment[]
   venueReference?: import('../engine/venueTemplates').VenueReference
   settings: {

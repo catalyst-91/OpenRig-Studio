@@ -2,7 +2,15 @@ import { Euler, Quaternion, Vector3 } from 'three'
 import { findTruss } from '../library/builtin'
 import type { Project, SceneObj, TrussObj, TrussType, Vec3 } from '../lib/types'
 
-export interface TrussMount { trussId: string; chord: string; station: number }
+export interface TrussMount {
+  trussId: string; chord: string; station: number
+  /** how the unit is fixed to the chord: a rated clamp, cable ties (units without a clamp, such as pixel tubes) or magnets */
+  fixing?: 'clamp' | 'zip-ties' | 'magnet'
+  /** number of cable ties along the unit */
+  ties?: number
+}
+/** Units usually supplied without a clamp: fixed to truss with ties or brackets. */
+export const CLAMPLESS = /pixel\s*(tube|bar|stick)|led\s*(tube|stick|strip)|\btube\b|astera|titan|helios|neon\s*flex|batten\s*tube/i
 interface Chord { id: string; label: string; y: number; z: number }
 
 export function sectionChords(type: TrussType, ring = false): Chord[] {

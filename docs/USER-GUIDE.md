@@ -138,6 +138,21 @@ In the projection Inspector, open **Calibration & masks** for numbered test patt
 - In **Crew & labels**, generate installation sheets for trusses, LED walls, PA and projection positions. For stickers, assign case names to group equipment. Lighting labels show fixture ID, position, universe and address. Choose an A4 layout and print at actual size. Turn on cable labels to print both ends.
 - Drag the vertical dividers to resize the panes. Double-click a divider to reset it. In top or 3D view, drag truss, motors, speakers, set pieces, focus points or downloaded fixtures from the left pane into the drawing.
 
+## Building a room from a venue drawing
+
+- Import the PDF or DXF under **Venue & Stage → Import PDF / DXF**, open **Interpret venue drawings** and confirm the scale.
+- In **Room and stage**, check the traced room (blue) and stage (orange). If the stage isn't found, click inside it on the sheet. The stage is 600 mm high unless the sheet prints a stage height. Change it before adding.
+- In **Seating and stage set**, click **Build the scene from this sheet**. It builds the walls, the stage, and every chair, round, oval, trestle and cocktail table where it is drawn. It also adds a lectern with a presenter on the stage. Chairs face their table, or the stage in theatre rows.
+- Options: set chairs around round tables drawn without them; chrome, gold or black chair frames; leave out the presenter. You can also add seating, or the lectern, on its own.
+- Furniture goes on the **Venue furniture** layer. Hide it to clear the floor. Click any chair or table to move it. A selected piece is drawn on its own, and the rest stay instanced, so 1,000+ chairs orbit smoothly.
+- Click a round or trestle table to see its **Seating** in the Inspector:
+  - Use − and + (or type a number) to set how many chairs it has.
+  - The first chairs go on the far side from the stage, so guests look across the table at the show. More chairs work round both sides, and the seat with its back to the stage is filled last. A trestle fills its far side, then the ends, then the stage side.
+  - **Move with table** groups the chairs, so they move and turn with the table and are deleted with it.
+  - **Re-set chairs towards the stage** lays them out again after the table or stage moves.
+  - Clicking a chair shows which table it belongs to.
+- Printed heights (ceiling, grid, stage, screen) and loads (*SWL 1t*, *500 kg each*) fill the matching fields. A legend or symbol key on the sheet teaches the importer what each symbol means. For a DWG, export it to DXF first. A DXF with layers for walls, doors, seats and the stage is read layer by layer.
+
 ## Venue templates, imported paperwork and crew check-offs
 
 - In **Venue & Stage**, save a venue template with its drawings, rig points, stage pieces, access notes and reviewed date. When adding it to a show, choose whether to apply its house circuits and voltage, then confirm the venue details for the new show.

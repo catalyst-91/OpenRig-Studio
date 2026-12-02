@@ -203,7 +203,10 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
     const plan = o.kind === 'lighting' || o.kind === 'rigging' || o.kind === 'audio'
     const bend = s.led?.bendDeg ? ledBend(s) : 0
     const furniture = s.venueMarker?.kind
-    if (plan && furniture === 'table') {
+    if (plan && s.shape === 'outline' && s.outline && s.outline.length > 2) {
+      const pts = s.outline.map((q) => `${x + px(q.x * s.size.x)},${y - px(q.y * s.size.y)}`).join(' ')
+      out.push(`<polygon points="${pts}" fill="${o.dark ? '#262a30' : '#f2f2f2'}" stroke="${ink}" stroke-width="0.8" transform="rotate(${-s.rot.z} ${x} ${y})"/>`)
+    } else if (plan && furniture === 'table') {
       out.push(`<ellipse cx="${x}" cy="${y}" rx="${px(w) / 2}" ry="${px(h) / 2}" fill="none" stroke="${ink}"/>`)
     } else if (plan && furniture === 'chair') {
       const halfW = px(w) / 2, halfH = px(h) / 2

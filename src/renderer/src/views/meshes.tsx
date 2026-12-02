@@ -1,3 +1,4 @@
+import { VenueModelMesh } from './VenueInstances'
 import { CustomModel } from './CustomModel'
 import { ledCutoutGeometry } from './ledGeometry'
 import { sectionChords } from '../engine/trussChords'
@@ -18,6 +19,7 @@ import { rad } from '../engine/rigmath'
 import type { LiveLook } from '../lib/dmx'
 import { ProjectionMesh } from './ProjectionMesh'
 import { ScreenFace } from './media'
+import { SfxMesh } from './sfxMeshes'
 
 const D2R = Math.PI / 180
 const SEL = '#f0a020'
@@ -25,6 +27,7 @@ const SEL = '#f0a020'
 // ---------- shared materials ----------
 const mats = {
   alu: new THREE.MeshStandardMaterial({ color: '#c9cdd2', metalness: 0.75, roughness: 0.35 }),
+  tie: new THREE.MeshStandardMaterial({ color: '#111214', roughness: 0.8 }),
   black: new THREE.MeshStandardMaterial({ color: '#1d1f23', metalness: 0.3, roughness: 0.6 }),
   dark: new THREE.MeshStandardMaterial({ color: '#2b2e33', metalness: 0.2, roughness: 0.7 }),
   chain: new THREE.MeshStandardMaterial({ color: '#8d8f93', metalness: 0.8, roughness: 0.4 }),
@@ -217,6 +220,17 @@ export function aimFromFocus(f: FixtureObj, target: Vec3) {
   return { pan, tilt }
 }
 
+/** Cable ties binding a clampless unit (pixel tube) to the chord above it. */
+function ZipTies({ o, width }: { o: FixtureObj; width: number }) {
+  const n = Math.max(1, Math.min(12, o.trussMount?.ties ?? 2))
+  const span = Math.max(0.1, width * 0.8)
+  return <group>
+    {Array.from({ length: n }, (_, i) => <mesh key={i} position={[n === 1 ? 0 : -span / 2 + (span * i) / (n - 1), 0, 0.01]} rotation={[0, Math.PI / 2, 0]} material={mats.tie}>
+      <torusGeometry args={[0.045, 0.004, 4, 14]} />
+    </mesh>)}
+  </group>
+}
+
 export function FixtureMesh({ o: base, ft, selected, tier, beams, realLight, focus, look }: {
   o: FixtureObj; ft?: FixtureType; selected: boolean; tier: TierSettings; beams: boolean; realLight: boolean; focus?: FocusObj; look?: LiveLook | null
 }) {
@@ -253,8 +267,8 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, realLight, foc
   const beamOpacity = (lit ? 0.05 + haze * 0.45 : 0.16) * o.intensity * (mask ? 1.4 : 1)
   return (
     <group>
-      {/* clamp / base */}
-      {moving ? (
+      {/* clamp / base, or cable ties around the chord for units without a clamp */}
+      {o.trussMount?.fixing === 'zip-ties' ? <ZipTies o={o} width={w} /> : moving ? (
         <mesh position={[0, 0, -baseH / 2]} material={body} castShadow>
           <boxGeometry args={[w * 0.9, d, baseH]} />
         </mesh>
@@ -359,9 +373,10 @@ export function BoxMesh({ o, selected }: { o: BoxObj; selected: boolean }) {
   const cabinetGeometry = useMemo(() => ledCutoutGeometry(o), [o])
   const realistic = useStore((s) => s.renderMode === 'real')
   if (o.model) return <CustomModel o={o} selected={selected} />
+  if (o.venueModel) return <VenueModelMesh o={o} selected={selected} selColor={SEL} />
   if (o.role !== 'screen') {
     const mat = o.material ?? (realistic && o.role === 'deck' ? 'marley-black' : undefined)
-    return <SetPieceMesh o={{ ...o, material: mat }} selected={selected} realistic={realistic} selColor={SEL} />
+    return <>{o.sfx?.on && <SfxMesh o={o} />}<SetPieceMesh o={{ ...o, material: mat }} selected={selected} realistic={realistic} selColor={SEL} /></>
   }
   return (
     <group>

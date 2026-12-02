@@ -21,6 +21,10 @@ import { MATERIALS } from '../views/setMeshes'
 import { ROOF_ATTACH, TRUSS_ATTACH, defaultRig, motorSpec, rigStack, type RigSettings } from '../library/hardware'
 import { SLING_MATERIALS, steelMakeUp } from '../engine/rigmath'
 import { Field, MM, Num, Txt, Util, UtilBar, mmTxt } from './ui'
+import { chairCapacity, seatsTable, setTableChairs, stageCentre, tableChairs } from '../engine/tableSeating'
+import { uid } from '../lib/store'
+import { SFX_DEFAULTS, SFX_NOTES, type SfxSettings } from '../engine/sfx'
+import { DECK_KINDS, DECK_MODULES, deckParts, deckSystemOf, hollowDeck, type DeckSystem } from '../engine/deckSystem'
 
 export function Inspector({ analysis }: { analysis: Analysis }) {
   const sel = useStore((s) => s.selection)
@@ -92,6 +96,8 @@ function Single({ o, analysis }: { o: SceneObj; analysis: Analysis }) {
       {!o.directMount && (o.kind === 'fixture' || (o.kind === 'box' && o.role === 'load')) && <ChordMount object={o} />}
       {o.kind === 'fixture' && <FixtureFields o={o} analysis={analysis} />}
       {o.kind === 'speaker' && <SpeakerFields o={o} analysis={analysis} />}
+      {o.kind === 'box' && seatsTable(o) && <TableSeatingFields o={o} />}
+      {o.kind === 'box' && o.seatsAt && <SeatFields o={o} />}
       {o.kind === 'box' && <BoxFields o={o} />}
       <div className="section">
         <h4>Notes</h4>
@@ -626,6 +632,60 @@ function SpeakerFields({ o, analysis }: { o: SpeakerArrayObj; analysis: Analysis
   )
 }
 
+/** A table's chairs: how many, laid out towards the stage, and whether they move with the table. */
+function TableSeatingFields({ o }: { o: BoxObj }) {
+  const project = useStore((s) => s.project)
+  const commit = useStore((s) => s.commit)
+  const set = useStore((s) => s.set)
+  const chairs = tableChairs(project, o.id)
+  const max = chairCapacity(o)
+  const grouped = !!o.seating?.grouped
+  const stage = stageCentre(project)
+  const change = (n: number) => {
+    let placed = 0
+    commit((p) => { const t = p.objects.find((x) => x.id === o.id); if (t && t.kind === 'box') placed = setTableChairs(p, t, n, uid) })
+    set({ status: n > max ? `${o.name} seats ${max} at most; ${placed} chairs set.` : `${placed} chairs set at ${o.name}${stage ? ', laid out towards the stage' : ''}.` })
+  }
+  return (
+    <div className="section">
+      <h4>Seating</h4>
+      <Field label="Chairs">
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <button className="btn" aria-label="Remove a chair" disabled={!chairs.length} onClick={() => change(chairs.length - 1)}>−</button>
+          <Num value={chairs.length} min={0} max={max} step={1} onChange={(v) => change(v)} />
+          <button className="btn" aria-label="Add a chair" disabled={chairs.length >= max} onClick={() => change(chairs.length + 1)}>+</button>
+          <span className="hint">of {max}</span>
+        </div>
+      </Field>
+      <Field label="Move with table"><input type="checkbox" checked={grouped} onChange={(e) => commit((p) => { const t = p.objects.find((x) => x.id === o.id); if (t && t.kind === 'box') t.seating = { grouped: e.target.checked } })} /></Field>
+      <div className="btns">
+        <button className="btn" disabled={!chairs.length} onClick={() => change(chairs.length)}>Re-set chairs towards the stage</button>
+        <button className="btn" disabled={!chairs.length} onClick={() => set({ selection: [o.id, ...chairs.map((c) => c.id)] })}>Select table and chairs</button>
+      </div>
+      <p className="hint">{stage ? 'The first chairs go on the far side from the stage, more work round both sides, and the seat with its back to the stage is filled last.' : 'No stage in the scene yet: chairs face the top of the plan. Add a stage and re-set them.'}{grouped ? ' The chairs move and turn with the table.' : ''}</p>
+    </div>
+  )
+}
+
+/** A chair set at a table. */
+function SeatFields({ o }: { o: BoxObj }) {
+  const project = useStore((s) => s.project)
+  const set = useStore((s) => s.set)
+  const commit = useStore((s) => s.commit)
+  const table = project.objects.find((t) => t.id === o.seatsAt)
+  if (!table) return null
+  return (
+    <div className="section">
+      <h4>Seat</h4>
+      <p className="hint">At <b>{table.name}</b>{table.kind === 'box' && table.seating?.grouped ? ', grouped with the table' : ''}.</p>
+      <div className="btns">
+        <button className="btn" onClick={() => set({ selection: [table.id] })}>Select table</button>
+        <button className="btn" onClick={() => commit((p) => { const c = p.objects.find((x) => x.id === o.id); if (c && c.kind === 'box') delete c.seatsAt })}>Take off the table</button>
+      </div>
+    </div>
+  )
+}
+
 function BoxFields({ o }: { o: BoxObj }) {
   const update = useStore((s) => s.updateObj)
   return (
@@ -655,6 +715,48 @@ function BoxFields({ o }: { o: BoxObj }) {
   )
 }
 
+function SfxFields({ o }: { o: BoxObj }) {
+  const update = useStore((s) => s.updateObj)
+  const fx = { ...SFX_DEFAULTS[o.sfx!.kind], ...o.sfx! }
+  const set = (change: Partial<SfxSettings>) => update(o.id, { sfx: { ...o.sfx!, ...change } })
+  return <>
+    <Field label="Effect"><button className={'btn small' + (fx.on ? ' primary' : '')} onClick={() => set({ on: !fx.on })}>{fx.on ? 'Running · stop' : 'Fire'}</button></Field>
+    <Field label="Colour"><input type="color" value={fx.colour} onChange={(e) => set({ colour: e.target.value })} /></Field>
+    {fx.kind === 'laser' ? <>
+      <Field label="Pattern"><select value={fx.pattern} onChange={(e) => set({ pattern: e.target.value as SfxSettings['pattern'] })}>
+        <option value="fan">Fan</option><option value="beam">Moving beams</option><option value="tunnel">Tunnel</option><option value="sheet">Light sheet</option></select></Field>
+      <Field label="Beams"><Num value={fx.count!} min={1} max={48} onChange={(count) => set({ count: Math.round(count) })} /></Field>
+      <Field label="Spread"><Num value={fx.spread!} unit="°" min={1} max={120} onChange={(spread) => set({ spread })} /></Field>
+      <Field label="Tilt up"><Num value={fx.tilt!} unit="°" min={-30} max={80} onChange={(tilt) => set({ tilt })} /></Field>
+      <Field label="Reach"><Num value={fx.reach!} unit="m" min={2} max={200} onChange={(reach) => set({ reach })} /></Field>
+      <Field label="Speed"><Num value={fx.speed!} min={0} max={5} step={0.1} onChange={(speed) => set({ speed })} /></Field>
+    </> : <>
+      <Field label="Height"><Num value={fx.height!} unit="m" min={0.5} max={15} step={0.5} onChange={(height) => set({ height })} /></Field>
+      <Field label="Tilt"><Num value={fx.tilt ?? 0} unit="°" min={-60} max={60} onChange={(tilt) => set({ tilt })} /></Field>
+      {fx.kind === 'co2' && <Field label="Burst"><Num value={fx.burst!} unit="s" min={0} max={10} step={0.5} onChange={(burst) => set({ burst })} /></Field>}
+    </>}
+    <p className="hint">{SFX_NOTES[fx.kind]}</p>
+  </>
+}
+
+function DeckFields({ o }: { o: BoxObj }) {
+  const update = useStore((s) => s.updateObj)
+  const sys = deckSystemOf(o)
+  const set = (change: Partial<DeckSystem>) => update(o.id, { deckSystem: { ...sys, ...change } })
+  const parts = hollowDeck(o) ? deckParts(o) : null
+  return <>
+    <Field label="Built as"><select value={sys.kind} onChange={(e) => set({ kind: e.target.value as DeckSystem['kind'] })} title={DECK_KINDS.find((k) => k.id === sys.kind)?.hint}>
+      {DECK_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}</select></Field>
+    {sys.kind !== 'solid' && <Field label="Deck module"><select value={`${sys.moduleX}x${sys.moduleY}`} onChange={(e) => { const [x, y] = e.target.value.split('x').map(Number); set({ moduleX: x, moduleY: y }) }}>
+      {DECK_MODULES.map(([x, y]) => <option key={x + 'x' + y} value={`${x}x${y}`}>{x} × {y} m</option>)}</select></Field>}
+    <Field label="Skirt"><select value={sys.skirt ?? 'none'} onChange={(e) => set({ skirt: e.target.value as DeckSystem['skirt'] })}>
+      <option value="none">None</option><option value="front">Front</option><option value="three">Front and sides</option><option value="all">All round</option></select></Field>
+    {sys.skirt && sys.skirt !== 'none' && <Field label="Skirt colour"><input type="color" value={sys.skirtColour ?? '#121316'} onChange={(e) => set({ skirtColour: e.target.value })} /></Field>}
+    {parts && <p className="hint">{parts.panels} deck panels ({parts.module}), {parts.legs} legs at {(parts.legLength * 1000).toFixed(0)} mm{sys.kind === 'layher' ? `, about ${parts.ledgers} ledgers and ${parts.diagonals} diagonals` : parts.diagonals ? `, ${parts.diagonals} braces` : ''}{parts.skirtM ? `, ${parts.skirtM.toFixed(1)} m of skirt` : ''}.</p>}
+    {o.size.z < 0.15 && <p className="hint">Decks under 150 mm are drawn solid.</p>}
+  </>
+}
+
 function SetFields({ o }: { o: BoxObj }) {
   const update = useStore((s) => s.updateObj)
   return (
@@ -668,8 +770,11 @@ function SetFields({ o }: { o: BoxObj }) {
           <option value="arch">Arch</option>
           <option value="flat">Flat / cut-out</option>
           <option value="drape">Drape</option>
+          {o.outline && <option value="outline">Traced outline</option>}
         </select>
       </Field>
+      {o.role === 'deck' && <DeckFields o={o} />}
+      {o.sfx && <SfxFields o={o} />}
       {o.shape === 'drape' && <Field label="Cloth fullness"><Num value={o.drapeFullness ?? 2} min={1} max={3} step={.1} onChange={(drapeFullness) => update(o.id, { drapeFullness })} /></Field>}
       {o.shape === 'stairs' && <Field label="Treads"><Num value={o.steps ?? 5} min={1} max={40} onChange={(steps) => update(o.id, { steps })} /></Field>}
       {o.shape === 'stairs' && <p className="hint">Riser {(o.size.z / (o.steps ?? 5) * 1000).toFixed(0)} mm, going {(o.size.y / (o.steps ?? 5) * 1000).toFixed(0)} mm.</p>}

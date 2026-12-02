@@ -8,9 +8,18 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import DxfParser from 'dxf-parser'
 import type { HouseRigPoint, Underlay } from '../lib/types'
 import { uid } from '../lib/store'
-import { inferVenueMarks, type PdfPlanShape, type DrawingPoint, type VenueDrawingMark, type SheetScaleInfo } from '../engine/venueDrawing'
+import { findLegend, inBox, legendSymbols, type SheetLegend } from '../engine/sheetLegend'
+import { pointNotes, readSheetNotes } from '../engine/sheetNotes'
+import { classifyHoles, darkInk, type Hole } from '../engine/seatDetect'
+import { pointInPolygon } from '../engine/roomOutline'
+import { distToOutline as distToPoly } from '../engine/rigChanges'
+import { inferVenueMarks, venueMarkKinds, type DrawingOutline, type PdfPlanShape, type DrawingPoint, type VenueDrawingMark, type SheetScaleInfo, type VenueMarkKind } from '../engine/venueDrawing'
 import { detectScale, ocrToSheetText, type SheetText } from '../engine/sheetScale'
 import { rigPointLabel, rigPointLayer } from '../engine/houseRigging'
+import { findOutlines, maskFromSource } from './roomDetect'
+import { areaMarks } from '../engine/venueAreas'
+import { doorMarks } from '../engine/venueDoors'
+import type { InkMask } from '../engine/roomOutline'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
@@ -80,6 +89,8 @@ export async function pdfPageUnderlay(info: PdfInfo, index: number, scaleDenomin
   context.fillRect(0, 0, canvas.width, canvas.height)
   await page.render({ canvas, canvasContext: context, viewport: vp }).promise
   const image = canvas.toDataURL('image/jpeg', 0.93)
+  let mask: InkMask | undefined
+  if (['plan', 'universe', 'dmx'].includes(evidence.kind)) try { mask = maskFromSource(canvas, canvas.width, canvas.height) } catch { /* outlines are optional */ }
   canvas.width = 0
   canvas.height = 0
   const treatAsDrawing = ['plan', 'elevation', 'universe', 'dmx'].includes(evidence.kind)
@@ -103,23 +114,118 @@ export async function pdfPageUnderlay(info: PdfInfo, index: number, scaleDenomin
   const useDetected = !!found?.best && (found.confidence === 'high' || found.confidence === 'medium')
   const mPerPt = useDetected ? found!.best!.mPerPt : PT * scaleDenominator
   const local = (point: DrawingPoint) => ({ x: (point.x - vp1.width / 2) * mPerPt, y: (vp1.height / 2 - point.y) * mPerPt })
-  if (isPlan) for (const m of controlMarks(texts, shapes)) result.marks.push(m)
+  if (isPlan) for (const m of areaMarks(texts, shapes, mPerPt, uid)) {
+    // a sized area replaces the plain label marker for the same feature
+    result.marks = result.marks.filter((o) => !(o.kind === m.kind && o.source === 'label' && Math.hypot(o.x - m.x, o.y - m.y) < 40))
+    result.marks.push(m)
+  }
+  if (isPlan) result.marks.push(...doorMarks(shapes, mPerPt, uid))
+  // ----- seating and tables from the enclosed spaces in the line-work (any drafting style, any scale) -----
+  if (isPlan) try {
+    for (const hole of await seatingHoles(page, mPerPt)) {
+      const kind = hole.kind
+      const at = { x: hole.x, y: hole.y }
+      const near = (r: number) => result.marks.find((m) => (m.kind === kind || (kind === 'long-table' && m.kind === 'table')) && Math.hypot(m.x - at.x, m.y - at.y) * mPerPt < r)
+      const same = near(kind === 'chair' ? 0.3 : 0.8)
+      if (same) { if (kind !== 'chair') { same.width = hole.length / mPerPt; same.height = hole.width / mPerPt } continue }
+      const count = result.marks.filter((m) => m.kind === kind).length + 1
+      result.marks.push({ id: uid(), kind, label: venueMarkLabel(kind) + ' ' + count, source: 'symbol', ...at,
+        width: kind === 'chair' ? undefined : hole.length / mPerPt, height: kind !== 'chair' && hole.length - hole.width > 0.1 ? hole.width / mPerPt : undefined,
+        angle: kind !== 'chair' && hole.length - hole.width > 0.1 ? -hole.angle : undefined })
+    }
+  } catch { /* seating is optional */ }
+  // ----- legend / symbol key: drop the sample symbols, then find every other copy of each keyed symbol -----
+  let legend: SheetLegend | undefined
+  if (treatAsDrawing) legend = findLegend(texts.map((t) => ({ text: t.text, x: t.cx, y: t.cy, h: t.h, w: t.dir === 'h' ? t.w : 0 })), true)
+  if (legend && isPlan) {
+    const sig = (s: PdfPlanShape) => `${Math.round(s.w * 2)}x${Math.round(s.h * 2)}|${s.complexity}|${s.stroke ?? ''}|${s.fill ?? ''}`
+    const small = shapes.filter((s) => s.w > 1 && s.h > 1 && s.w < 80 && s.h < 80)
+    legendSymbols(legend, small.map((s) => ({ x: s.x + s.w / 2, y: s.y + s.h / 2, key: sig(s) })), (e) => e.x - (e.w ?? 0) / 2)
+    const box = legend.box
+    result.marks = result.marks.filter((m) => !inBox(box, m))
+    for (const e of legend.entries) {
+      if (!e.symbol || e.kind === 'ignore' || e.kind === 'door') continue
+      const kind = e.kind
+      let n = 0
+      for (const s of small) {
+        if (sig(s) !== e.symbol) continue
+        const at = { x: s.x + s.w / 2, y: s.y + s.h / 2 }
+        if (inBox(box, at) || result.marks.some((m) => m.kind === kind && Math.hypot(m.x - at.x, m.y - at.y) < Math.max(s.w, s.h) * 0.6)) continue
+        if (n++ > 4000) break
+        const count = result.marks.filter((m) => m.kind === kind).length + 1
+        result.marks.push({ id: uid(), kind, label: venueMarkLabel(kind) + ' ' + count, source: 'symbol', ...at, width: kind === 'table' ? Math.max(s.w, s.h) : undefined })
+      }
+      e.found = n
+    }
+  }
+  // ----- printed heights, point loads, stage height and screen trim -----
+  const rawNotes = treatAsDrawing ? readSheetNotes(texts.filter((t) => !legend || !inBox(legend.box, { x: t.cx, y: t.cy })).map((t) => ({ text: t.text, x: t.cx, y: t.cy }))) : undefined
   const scaleInfo: SheetScaleInfo | undefined = found && isPlan ? {
     confidence: found.confidence, ratio: mPerPt / PT, applied: useDetected ? 'detected' : 'entered', entered: scaleDenominator, ocr,
     candidates: found.candidates.map((c) => ({ method: c.method, label: c.label, ratio: c.mPerPt / PT, lengthM: c.lengthM,
       from: c.from && local(c.from), to: c.to && local(c.to), agrees: found!.agreeing.includes(c) }))
   } : undefined
   const bar = result.bar
+  // ----- room walls and a labelled stage, traced from the raster -----
+  let outlines: ReturnType<typeof findOutlines> | undefined
+  if (mask && isPlan) try {
+    const audience = result.marks.filter((m) => m.kind === 'chair' || m.kind === 'table' || m.kind === 'long-table' || m.kind === 'control').map(local)
+    // clear each table with its chairs: points over the whole footprint, 0.5 m apart
+    const furniture = result.marks.filter((m) => m.kind === 'chair' || m.kind === 'table' || m.kind === 'long-table').flatMap((m) => {
+      const c = local(m)
+      if (m.kind === 'chair' || !m.width) return [c]
+      const pts = [c]
+      if (m.kind === 'table') {
+        const R = m.width * mPerPt / 2 + 1.2 // chairs and the clearance circle often drawn round each setting
+        for (let r = 0.5; r <= R; r += 0.5) for (let k = 0, n = Math.ceil(2 * Math.PI * r / 0.5); k < n; k++) pts.push({ x: c.x + Math.cos(2 * Math.PI * k / n) * r, y: c.y + Math.sin(2 * Math.PI * k / n) * r })
+      } else {
+        const L = m.width * mPerPt, Wd = (m.height ?? 0.75 / mPerPt) * mPerPt + 1, a = (m.angle ?? 0) * Math.PI / 180
+        for (let u = -L / 2; u <= L / 2; u += 0.5) for (let v = -Wd / 2; v <= Wd / 2; v += 0.5) pts.push({ x: c.x + u * Math.cos(a) - v * Math.sin(a), y: c.y + u * Math.sin(a) + v * Math.cos(a) })
+      }
+      return pts
+    })
+    outlines = findOutlines(mask, { widthM: vp1.width * mPerPt, heightM: vp1.height * mPerPt }, audience,
+      texts.map((t) => ({ text: t.text, ...local({ x: t.cx, y: t.cy }) })), furniture,
+      result.marks.filter((m) => m.kind === 'control' && m.width && m.height).map((m) => {
+        const c = local(m), w = m.width! * mPerPt / 2, d = m.height! * mPerPt / 2, r = (m.angle ?? 0) * Math.PI / 180
+        return [[-w, -d], [w, -d], [w, d], [-w, d]].map(([x, y]) => ({ x: c.x + x * Math.cos(r) - y * Math.sin(r), y: c.y + x * Math.sin(r) + y * Math.cos(r) }))
+      }))
+  } catch { /* outlines are optional */ }
   page.cleanup()
+  // furniture belongs inside the room, on the stage or in a traced side space (title blocks and legends are not)
+  if (outlines?.room) {
+    const zones = [outlines.room, outlines.stage, ...(outlines.secondary ?? [])].filter((o): o is DrawingOutline => !!o).map((o) => o.outline)
+    const inZone = (q: DrawingPoint) => zones.some((z) => pointInPolygon(q, z) || distToPoly(q, z) < 0.5)
+    result.marks = result.marks.filter((m) => !['chair', 'table', 'long-table'].includes(m.kind) || inZone(local(m)))
+    // long curved risers (choir steps) on or behind the stage read as long tables
+    const stageZone = outlines.stage?.outline
+    if (stageZone) result.marks = result.marks.filter((m) => !(m.kind === 'long-table' && (m.width ?? 0) * mPerPt > 4.5 && (pointInPolygon(local(m), stageZone) || distToPoly(local(m), stageZone) < 6)))
+  }
+  const notes = rawNotes && (rawNotes.heights.length || rawNotes.loads.length) ? {
+    ...rawNotes, heights: rawNotes.heights.map((h) => ({ ...h, ...local(h) })), loads: rawNotes.loads.map((l) => ({ ...l, ...local(l) }))
+  } : undefined
+  const localMarks = result.marks.map((mark) => ({ ...mark, ...local(mark), width: mark.width == null ? undefined : mark.width * mPerPt, height: mark.height == null ? undefined : mark.height * mPerPt }))
+  if (notes) {
+    const points = localMarks.filter((m) => m.kind === 'rig-point')
+    pointNotes(points, notes, 2).forEach((n, k) => { points[k].maxKg = n.maxKg; points[k].heightM = n.heightM })
+  }
+  const localLegend = legend && { ...legend, box: (() => { const a = local({ x: legend.box.x0, y: legend.box.y0 }), b = local({ x: legend.box.x1, y: legend.box.y1 }); return { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) } })(),
+    entries: legend.entries.map((e) => ({ ...e, ...local(e), h: e.h * mPerPt, w: e.w == null ? undefined : e.w * mPerPt })) }
   return {
     id: uid(),
     name: `${name} – p${index}`,
     kind: 'pdf',
     image,
+    pdfSet: { file: name, page: index, widthPt: vp1.width, heightPt: vp1.height },
     venueEvidence: evidence,
     venueDrawing: {
       scale: scaleInfo,
-      marks: result.marks.map((mark) => ({ ...mark, ...local(mark), width: mark.width == null ? undefined : mark.width * mPerPt, height: mark.height == null ? undefined : mark.height * mPerPt })),
+      room: outlines?.room,
+      stage: outlines?.stage,
+      secondary: outlines?.secondary?.length ? outlines.secondary : undefined,
+      marks: localMarks,
+      notes,
+      legend: localLegend,
       bar: bar && { ...bar, from: local(bar.from), to: local(bar.to) }
     },
     widthM: vp1.width * mPerPt,
@@ -133,10 +239,41 @@ export async function pdfPageUnderlay(info: PdfInfo, index: number, scaleDenomin
   }
 }
 
+const venueMarkLabel = (k: VenueMarkKind) => venueMarkKinds[k]
+
+/** Chairs and tables found in the enclosed spaces of the plan, rendered in overlapping tiles at ~40 px/m (positions in page points). */
+async function seatingHoles(page: pdfjs.PDFPageProxy, mPerPt: number) {
+  const vp1 = page.getViewport({ scale: 1 })
+  const pxPerPt = Math.min(40 * mPerPt, 9000 / Math.max(vp1.width, vp1.height))
+  const ppm = pxPerPt / mPerPt
+  if (ppm < 16) return []
+  const W = Math.ceil(vp1.width * pxPerPt), H = Math.ceil(vp1.height * pxPerPt)
+  const T = 2600, overlap = Math.min(T / 3, Math.round(12 * ppm))
+  const found: (Hole & { x: number; y: number })[] = []
+  const canvas = document.createElement('canvas')
+  canvas.width = T; canvas.height = T
+  const g = canvas.getContext('2d', { willReadFrequently: true })!
+  for (let ty = 0; ty < H; ty += T - overlap) for (let tx = 0; tx < W; tx += T - overlap) {
+    const tw = Math.min(T, W - tx), th = Math.min(T, H - ty)
+    if (tw < overlap / 2 || th < overlap / 2) continue
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#fff'; g.fillRect(0, 0, T, T)
+    const viewport = page.getViewport({ scale: pxPerPt, offsetX: -tx, offsetY: -ty })
+    await page.render({ canvas, canvasContext: g, viewport }).promise
+    const data = g.getImageData(0, 0, tw, th).data
+    for (const h of classifyHoles(darkInk(data, tw, th), tw, th, ppm)) {
+      const x = (h.x + tx) / pxPerPt, y = (h.y + ty) / pxPerPt
+      if (found.some((f) => f.kind === h.kind && Math.hypot(f.x - x, f.y - y) * mPerPt < 0.15)) continue
+      found.push({ ...h, x, y })
+    }
+    if (found.length > 20000) break
+  }
+  canvas.width = canvas.height = 0
+  return found
+}
 const INSUNITS: Record<number, number> = { 0: 0.001, 1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1, 14: 0.1 }
 
 /** Read painted path bounds in viewport coordinates. Image masks and clips are ignored. */
-function pdfPlanShapes(ops: Awaited<ReturnType<pdfjs.PDFPageProxy['getOperatorList']>>, matrix: number[]) {
+export function pdfPlanShapes(ops: Awaited<ReturnType<pdfjs.PDFPageProxy['getOperatorList']>>, matrix: number[]) {
   const { OPS } = pdfjs
   let state = { matrix, fill: '#000000', stroke: '#000000', dashed: false }
   const stack: typeof state[] = []
@@ -177,7 +314,30 @@ function pdfPlanShapes(ops: Awaited<ReturnType<pdfjs.PDFPageProxy['getOperatorLi
       const diagonal = direction === 0 ? undefined : direction > 0 ? 1 : -1
       const point = (x: number, y: number) => ({ x: a*x+c*y+e, y: b*x+d*y+f })
       const endpoints: PdfPlanShape['endpoints'] = path?.length === 6 ? [point(path[1], path[2]), point(path[4], path[5])] : undefined
-      result.push({ x, y, diagonal, endpoints, w: Math.max(...xs) - x, h: Math.max(...ys) - y,
+      // on-curve points of short open paths (door swings, arcs drawn as curves or polylines)
+      let points: PdfPlanShape['points']
+      let curved = false
+      if (path && path.length > 6 && path.length <= 160 && stroked.has(operation)) {
+        points = []
+        let cx = 0, cy = 0
+        for (let k = 0; k < path.length;) {
+          const op = path[k++]
+          if (op === 0 || op === 1) { cx = path[k++]; cy = path[k++]; points.push(point(cx, cy)) }
+          else if (op === 2) {
+            const [x1, y1, x2, y2, x3, y3] = [path[k], path[k + 1], path[k + 2], path[k + 3], path[k + 4], path[k + 5]]; k += 6
+            for (const t of [0.25, 0.5, 0.75, 1]) {
+              const u = 1 - t
+              points.push(point(u * u * u * cx + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3, u * u * u * cy + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3))
+            }
+            cx = x3; cy = y3; curved = true
+          } else if (op === 3) {
+            const [x1, y1, x2, y2] = [path[k], path[k + 1], path[k + 2], path[k + 3]]; k += 4
+            for (const t of [0.5, 1]) { const u = 1 - t; points.push(point(u * u * cx + 2 * u * t * x1 + t * t * x2, u * u * cy + 2 * u * t * y1 + t * t * y2)) }
+            cx = x2; cy = y2; curved = true
+          } else if (op === 4) { /* close */ } else break
+        }
+      }
+      result.push({ x, y, diagonal, endpoints, points, curved: curved || undefined, w: Math.max(...xs) - x, h: Math.max(...ys) - y,
         stroke: stroked.has(operation) ? state.stroke : undefined, fill: filled.has(operation) ? state.fill : undefined,
         dashed: state.dashed, complexity: paths?.[0]?.length ?? 0 })
     }
@@ -193,7 +353,20 @@ export interface DxfInfo {
   segments3D?: Record<string, number[]>
   rigPoints: Omit<HouseRigPoint, 'id'>[]
   bounds: { minX: number; minY: number; maxX: number; maxY: number }
+  /** sheet text (drawing units): notes, labels, legend entries */
+  texts?: DxfText[]
+  /** top-level and first-level block references */
+  inserts?: DxfInsert[]
+  /** arcs as sampled points [x,y,...], for door swings */
+  arcs?: { layer: string; block?: string; points: number[] }[]
+  /** closed polylines [x,y,...] (stage outlines) */
+  closed?: { layer: string; points: number[] }[]
 }
+export interface DxfText { text: string; x: number; y: number; h: number; layer: string }
+export interface DxfInsert { name: string; layer: string; x: number; y: number; rot: number; size: number }
+
+/** MTEXT formatting removed: paragraph breaks, font and colour codes, braces. */
+export const plainDxfText = (t: string) => t.replace(/\\[A-OQ-Za-oq-z][^;\\]*;/g, '').replace(/\\P/g, ' ').replace(/\\~/g, ' ').replace(/[{}]/g, '').replace(/%%[cdp]/gi, '').replace(/\s+/g, ' ').trim()
 
 export function parseDxf(text: string, keepElevation = false): DxfInfo {
   const parser = new DxfParser()
@@ -209,6 +382,26 @@ export function parseDxf(text: string, keepElevation = false): DxfInfo {
   const segments3D: Record<string, number[]> = {}
   const counts: Record<string, number> = {}
   const rigPoints: Omit<HouseRigPoint, 'id'>[] = []
+  const texts: DxfText[] = [], inserts: DxfInsert[] = [], arcs: NonNullable<DxfInfo['arcs']> = [], closed: NonNullable<DxfInfo['closed']> = []
+  const blockSize = new Map<string, number>()
+  const sizeOf = (name: string) => {
+    if (blockSize.has(name)) return blockSize.get(name)!
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+    const add = (x: number, y: number) => { if (Number.isFinite(x) && Number.isFinite(y)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y) } }
+    for (const be of dxf.blocks?.[name]?.entities ?? []) {
+      for (const v of (be.vertices as { x: number; y: number }[] | undefined) ?? []) add(v.x, v.y)
+      const c = be.center as { x: number; y: number } | undefined, r = Number(be.radius)
+      if (c && Number.isFinite(r)) {
+        const a0 = be.type === 'ARC' ? Number(be.startAngle) : 0
+        let a1 = be.type === 'ARC' ? Number(be.endAngle) : Math.PI * 2
+        if (a1 < a0) a1 += Math.PI * 2
+        for (let k = 0; k <= 8; k++) { const t = a0 + ((a1 - a0) * k) / 8; add(c.x + r * Math.cos(t), c.y + r * Math.sin(t)) }
+      }
+    }
+    const size = Number.isFinite(x0) ? Math.max(x1 - x0, y1 - y0) : 0
+    blockSize.set(name, size)
+    return size
+  }
   const b = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }
   const push = (layer: string, x1: number, y1: number, x2: number, y2: number) => {
     ;(segs[layer] ??= []).push(x1, y1, x2, y2)
@@ -216,7 +409,7 @@ export function parseDxf(text: string, keepElevation = false): DxfInfo {
     b.minY = Math.min(b.minY, y1, y2); b.maxY = Math.max(b.maxY, y1, y2)
   }
   type V = { x: number; y: number; z?: number; bulge?: number }
-  const handle = (e: Record<string, unknown>, ox = 0, oy = 0, sx = 1, sy = 1, rot = 0, depth = 0, oz = 0, sz = 1) => {
+  const handle = (e: Record<string, unknown>, ox = 0, oy = 0, sx = 1, sy = 1, rot = 0, depth = 0, oz = 0, sz = 1, block?: string) => {
     const layer = String(e.layer ?? '0')
     counts[layer] = (counts[layer] ?? 0) + 1
     const c = Math.cos(rot), s = Math.sin(rot)
@@ -233,8 +426,12 @@ export function parseDxf(text: string, keepElevation = false): DxfInfo {
       const { x, y } = T(p)
       rigPoints.push({ label, x, y, layer, source })
     }
+    if ((e.type === 'TEXT' || e.type === 'MTEXT') && depth <= 2 && texts.length < 20000) {
+      const at = (e.startPoint ?? e.position) as V | undefined, str = plainDxfText(String(e.text ?? ''))
+      if (at && str && Number.isFinite(at.x) && Number.isFinite(at.y)) { const q = T(at); texts.push({ text: str, x: q.x, y: q.y, h: Number(e.textHeight ?? e.height ?? 0) * Math.abs(sy), layer }) }
+    }
     if (e.type === 'TEXT' || e.type === 'MTEXT') {
-      const label = rigPointLabel(String(e.text ?? '')) ?? (rigPointLayer(layer) ? String(e.text ?? '').trim().match(/^[A-Z]{0,3}[ _-]*\d{1,4}[A-Z]?$/i)?.[0] : undefined)
+      const label = rigPointLabel(String(e.text ?? '')) ?? (rigPointLayer(layer) && !/^(?:swl|wll|max|cap|h|el|rl)\b|\d\s*(?:kg|t|kn|m|mm)$/i.test(String(e.text ?? '').trim()) ? String(e.text ?? '').trim().match(/^[A-Z]{0,3}[ _-]*\d{1,4}[A-Z]?$/i)?.[0] : undefined)
       if (label) candidate((e.startPoint ?? e.position) as V | undefined, label, 'label')
     }
     if (e.type === 'POINT' && rigPointLayer(layer)) candidate(e.position as V | undefined, '', 'symbol')
@@ -258,6 +455,8 @@ export function parseDxf(text: string, keepElevation = false): DxfInfo {
         const v = (e.vertices as V[]) ?? []
         for (let i = 0; i < v.length - 1; i++) line(v[i], v[i + 1])
         if (e.shape && v.length > 2) line(v[v.length - 1], v[0])
+        const shut = v.length > 2 && (e.shape || Math.hypot(v[0].x - v[v.length - 1].x, v[0].y - v[v.length - 1].y) < 1e-6)
+        if (shut && depth === 0 && closed.length < 5000) closed.push({ layer, points: v.flatMap((q) => { const t = T(q); return [t.x, t.y] }) })
         break
       }
       case 'CIRCLE':
@@ -268,6 +467,11 @@ export function parseDxf(text: string, keepElevation = false): DxfInfo {
         let a1 = e.type === 'ARC' ? Number(e.endAngle) : Math.PI * 2
         if (a1 < a0) a1 += Math.PI * 2
         const n = Math.max(8, Math.ceil(((a1 - a0) / (Math.PI * 2)) * 48))
+        if (e.type === 'ARC' && arcs.length < 20000) {
+          const pts: number[] = []
+          for (let i = 0; i <= 8; i++) { const t = a0 + ((a1 - a0) * i) / 8, q = T({ x: ctr.x + r * Math.cos(t), y: ctr.y + r * Math.sin(t) }); pts.push(q.x, q.y) }
+          arcs.push({ layer, block, points: pts })
+        }
         for (let i = 0; i < n; i++) {
           const t0 = a0 + ((a1 - a0) * i) / n, t1 = a0 + ((a1 - a0) * (i + 1)) / n
           line({ x: ctr.x + r * Math.cos(t0), y: ctr.y + r * Math.sin(t0), z: ctr.z }, { x: ctr.x + r * Math.cos(t1), y: ctr.y + r * Math.sin(t1), z: ctr.z })
@@ -281,7 +485,8 @@ export function parseDxf(text: string, keepElevation = false): DxfInfo {
         const p = T(pos)
         const bsx = Number(e.xScale ?? 1), bsy = Number(e.yScale ?? 1)
         const brot = (Number(e.rotation ?? 0) * Math.PI) / 180
-        for (const be of blk?.entities ?? []) handle({ ...be, layer: be.layer === '0' ? layer : be.layer }, p.x, p.y, sx * bsx, sy * bsy, rot + brot, depth + 1, oz + (pos.z ?? 0) * sz, sz * Number(e.zScale ?? 1))
+        if (depth <= 1 && inserts.length < 50000) inserts.push({ name: String(e.name), layer, x: p.x, y: p.y, rot: ((rot + brot) * 180) / Math.PI, size: sizeOf(String(e.name)) * Math.abs(sx * bsx) })
+        for (const be of blk?.entities ?? []) handle({ ...be, layer: be.layer === '0' ? layer : be.layer }, p.x, p.y, sx * bsx, sy * bsy, rot + brot, depth + 1, oz + (pos.z ?? 0) * sz, sz * Number(e.zScale ?? 1), block ?? String(e.name))
         break
       }
     }
@@ -299,7 +504,8 @@ export function parseDxf(text: string, keepElevation = false): DxfInfo {
     segments: segs,
     segments3D: keepElevation ? segments3D : undefined,
     rigPoints,
-    bounds: b
+    bounds: b,
+    texts, inserts, arcs, closed
   }
 }
 
@@ -313,9 +519,9 @@ export function dxfUnderlay(info: DxfInfo, name: string, layers: string[], unitS
   }))
   const symbols = picked.filter((point) => point.source === 'symbol')
   const labels = picked.filter((point) => point.source === 'label')
-  const rigPoints = [...symbols, ...labels.filter((label) => !symbols.some((p) => Math.hypot(p.x - label.x, p.y - label.y) < 0.35))]
+  const rigPoints = [...symbols, ...labels.filter((label) => !symbols.some((p) => Math.hypot(p.x - label.x, p.y - label.y) < 0.6))]
     .map((point, index) => {
-      const nearby = labels.filter((label) => Math.hypot(point.x - label.x, point.y - label.y) < 0.35)
+      const nearby = labels.filter((label) => Math.hypot(point.x - label.x, point.y - label.y) < 0.6)
       return { ...point, id: uid(), label: point.label || (nearby.length === 1 ? nearby[0].label : `Point ${index + 1}`) }
     })
   return {
@@ -369,29 +575,3 @@ async function rotateDataUrl(url: string): Promise<string> {
   return out
 }
 
-const CONTROL = /^(?:[A4]V|A\/V|FOH|audio|sound|lighting|LX|video|tech(?:nical)?|production)?\s*(?:contro[l1i]|desk|mix(?:ing)?\s*position|operations?|ops)\b|^FOH$|^control\s*(?:position|booth)$/i
-/** "AV Control" / "FOH" / "Sound desk" labels: the operator position, usually a table for the consoles. Sized from the box drawn around the label when there is one. */
-function controlMarks(texts: SheetText[], shapes: PdfPlanShape[]): VenueDrawingMark[] {
-  const out: VenueDrawingMark[] = []
-  for (const t of texts) {
-    const label = t.text.trim()
-    if (label.length > 32 || !CONTROL.test(label)) continue
-    if (out.some((m) => Math.hypot(m.x - t.cx, m.y - t.cy) < 12)) continue
-    const angle = t.angle ?? (t.dir === 'v' ? 90 : 0)
-    // the smallest filled box around the label
-    const box = shapes.filter((s) => s.fill && s.x <= t.cx && s.x + s.w >= t.cx && s.y <= t.cy && s.y + s.h >= t.cy &&
-      s.w >= Math.min(t.w, 6) && s.w < 300 && s.h < 300 && s.complexity <= 20).sort((p, q) => p.w * p.h - q.w * q.h)[0]
-    let w = Math.max(t.w * 1.15, 10), d = Math.max(t.h * 2.2, 5), cx = t.cx, cy = t.cy
-    if (box) {
-      const th = (Math.abs(angle) % 90) * Math.PI / 180, co = Math.cos(th), si = Math.sin(th), c2 = co * co - si * si
-      const W = box.w, H = box.h
-      if (Math.abs(c2) > 0.3) { const bw = (W * co - H * si) / c2, bh = (H * co - W * si) / c2; if (bw > 0 && bh > 0) { w = bw; d = bh } }
-      else { w = W; d = H }
-      if (angle && Math.abs(angle) > 45 && Math.abs(angle) < 135) [w, d] = [d, w]
-      cx = box.x + box.w / 2; cy = box.y + box.h / 2
-    }
-    out.push({ id: uid(), kind: 'control', label: label.replace(/^4V/i, 'AV').replace(/contro[i1]$/i, 'Control'), source: t.source === 'pdf' ? 'label' : 'symbol', x: cx, y: cy,
-      width: Math.max(w, d), height: Math.min(w, d), angle: -angle })
-  }
-  return out
-}

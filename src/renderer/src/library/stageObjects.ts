@@ -141,6 +141,23 @@ const stepRepeat: Builder = (S) => M.mk(S, (b) => {
   for (let i = 0; i < 6; i++) for (let j = 0; j < 5; j++) b.rbox((i + j) % 2 ? C.blue : C.red, [-S.x / 2 + (i + 0.5) * S.x / 6, -0.012, 0.25 + j * (S.z - 0.4) / 5], [0.24, 0.004, 0.12])
   for (const sx of [-1, 1]) { b.rod(C.alu, [sx * (S.x / 2 - 0.02), 0, 0], [sx * (S.x / 2 - 0.02), 0, S.z], 0.03, { f: 'metal' }); b.rbox(C.alu, [sx * (S.x / 2 - 0.02), 0, 0.01], [0.1, S.y, 0.02], { f: 'metal' }) }
 })
+const photoBooth: Builder = (S) => M.mk(S, (b) => {
+  // backdrop frame upstage, camera and ring light downstage, prop table to one side
+  const by = S.y / 2 - 0.1
+  b.box(C.ivory, [0, by, S.z / 2 + 0.02], [S.x - 0.1, 0.02, S.z - 0.08], { f: 'fabric' })
+  for (const sx of [-1, 1]) { b.rod(C.alu, [sx * (S.x / 2 - 0.05), by, 0], [sx * (S.x / 2 - 0.05), by, S.z], 0.035, { f: 'metal' }); b.rbox(C.alu, [sx * (S.x / 2 - 0.05), by - 0.1, 0.01], [0.12, 0.4, 0.02], { f: 'metal' }) }
+  b.rod(C.alu, [-S.x / 2 + 0.05, by, S.z - 0.02], [S.x / 2 - 0.05, by, S.z - 0.02], 0.035, { f: 'metal' })
+  const cy = -S.y / 2 + 0.35
+  b.tripod(C.black, 0, cy, 1.2, 0.35, 0.02)
+  b.rod(C.black, [0, cy, 1.2], [0, cy, 1.5], 0.03, { f: 'satin' })
+  b.rbox(C.ink, [0, cy, 1.58], [0.16, 0.12, 0.12], { f: 'satin' })
+  b.cyl(C.black, [0, cy + 0.1, 1.58], [0.07, 0.07, 0.1], { r: [90, 0, 0], f: 'gloss' })
+  b.ring(C.ivory, [0, cy + 0.02, 1.58], 0.46, 0.04, 'y', { f: 'glow' })
+  b.rbox(C.ink, [0.32, cy, 1.3], [0.3, 0.04, 0.42], { f: 'satin' }).box(C.screen, [0.32, cy - 0.022, 1.3], [0.26, 0.004, 0.36], { f: 'screen' })
+  b.rod(C.black, [0.32, cy, 0], [0.32, cy, 1.1], 0.03, { f: 'satin' })
+  b.rbox(C.walnut, [-S.x / 2 + 0.4, 0.2, 0.4], [0.6, 0.4, 0.8], { f: 'satin' })
+  for (let i = 0; i < 3; i++) b.add('sph', [C.red, C.gold, C.blue][i], [-S.x / 2 + 0.25 + i * 0.15, 0.2, 0.86], [0.1, 0.1, 0.1], { f: 'gloss' })
+})
 const xmasTree: Builder = (S) => M.mk(S, (b) => {
   b.cyl('#7a2020', [0, 0, 0.15], [0.4, 0.4, 0.3], { f: 'gloss' })
   for (const [z, w, h] of [[0.75, 1, 0.9], [1.3, 0.78, 0.8], [1.8, 0.55, 0.7], [2.25, 0.32, 0.55]] as const) b.add('cone', '#1f5a2e', [0, 0, z * S.z / 2.6], [w * S.x, w * S.y, h * S.z / 2.6], { f: 'fabric' })
@@ -433,7 +450,8 @@ export const STAGE_OBJECTS: StageObject[] = ([
     ['Pipe & drape bay 3 m', v(3, 0.45, 2.4), 20, (S) => M.pipeDrape(S), C.black],
     ['Christmas tree', v(1.4, 1.4, 2.6), 30, xmasTree],
     ['Red carpet runner 6 m', v(1.2, 6, 0.02), 25, carpet],
-    ['Step & repeat wall 3 m', v(3, 0.4, 2.4), 45, stepRepeat, undefined, 'media wall backdrop']
+    ['Step & repeat wall 3 m', v(3, 0.4, 2.4), 45, stepRepeat, undefined, 'media wall backdrop'],
+    ['Photo booth', v(2.4, 2.4, 2.3), 60, photoBooth, undefined, 'selfie backdrop camera ring light']
   ]),
   ...make('People', 'staging', [
     ['Performer (standing)', v(0.6, 0.32, 1.78), 75, (S) => M.person(S, '#c23b3b', { armsUp: true }), undefined, 'scale figure person'],

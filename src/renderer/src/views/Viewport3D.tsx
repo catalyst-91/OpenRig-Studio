@@ -16,7 +16,7 @@ import { classVisible, isLocked } from '../engine/classes'
 import { SNAP_LABEL, snapObject } from '../engine/snapping'
 import { PlanSymbol } from './symbols'
 import { circuitNames, objectWatts, planPower } from '../engine/power'
-import type { SceneObj, TrussObj, FocusObj } from '../lib/types'
+import type { BoxObj, SceneObj, TrussObj, FocusObj } from '../lib/types'
 import { TIERS, stepTier } from '../engine/perf'
 import { BoxMesh, BridleLines, FixtureMesh, FocusMesh, HoistMesh, SpeakerMesh, TrussMesh, eulerOf } from './meshes'
 import { findSpeaker, findTruss } from '../library/builtin'
@@ -27,6 +27,10 @@ import { TEX } from './setMeshes'
 import { nearestTruss } from '../engine/hang'
 import { isBeam } from '../engine/joints'
 import { SplOverlay, SplLegend } from '../panels/AudioTools'
+import { SIGHT_COLOURS } from '../engine/sightlines'
+import { VenueInstances } from './VenueInstances'
+import { BuildBar, useBuildState } from '../panels/LoadInTimeline'
+import { WeatherParticles, WeatherSky } from './WeatherLayer'
 
 let glRef: THREE.WebGLRenderer | null = null
 let sceneRef: THREE.Scene | null = null
@@ -119,6 +123,7 @@ function Pane({ analysis, checkMarks, paused, primary, view }: {
   const set = useStore((s) => s.set)
   const tier = TIERS[tierName]
   const renderMode = useStore((s) => s.renderMode)
+  const weather = useStore((s) => s.project.weather)
   const [fps, setFps] = useState(0)
   const recording = usePreview((s) => s.recording)
 
@@ -166,10 +171,13 @@ function Pane({ analysis, checkMarks, paused, primary, view }: {
           <group rotation={[-Math.PI / 2, 0, 0]}>
             <Scene analysis={analysis} checkMarks={checkMarks} primary={primary} view={view} />
             <MeasureLayer />
+            {weather?.on && renderMode !== 'white-wireframe' && <WeatherParticles w={weather} />}
           </group>
         </Suspense>
       </Canvas>
       {primary && renderMode !== 'white-wireframe' && <SplLegend />}
+      {primary && <SightLegend />}
+      {primary && <BuildBar />}
       {primary && <div className="viewport-hud">
         <span>{tierName.toUpperCase()}{tierAuto ? ' · auto' : ''}</span>
         <span>{fps ? `${fps} fps` : ''}</span>
@@ -348,7 +356,9 @@ function CameraSync() {
 
 function Atmosphere({ mode }: { mode: string }) {
   const haze = useStore((s) => s.haze)
+  const weather = useStore((s) => s.project.weather)
   if (mode === 'white-wireframe') return <color attach="background" args={['#ffffff']} />
+  if (weather?.on) return <WeatherSky w={weather} />
   if (mode === 'real') return <><color attach="background" args={['#0a0b0e']} /><fogExp2 attach="fog" args={['#0d0f13', 0.004 + haze * 0.028]} /></>
   if (mode === 'render') return <><color attach="background" args={['#07080a']} /><fog attach="fog" args={['#07080a', 30 - haze * 20, 110 - haze * 70]} /></>
   return <color attach="background" args={['#1b1e23']} />
@@ -480,6 +490,9 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
   const isolatedIds = useStore((s) => s.isolatedIds)
   const isolated = useMemo(() => isolatedIds ? new Set(isolatedIds) : undefined, [isolatedIds])
   const layerVis = useMemo(() => Object.fromEntries(project.layers.map((l) => [l.name, l.visible])), [project.layers])
+  const build = useBuildState()
+  const instanced = useMemo(() => project.objects.filter((o): o is BoxObj => o.kind === 'box' && !!o.venueModel && !selection.includes(o.id) && !build?.hidden.has(o.id) &&
+    (isolated ? isolated.has(o.id) : layerVis[o.layer] !== false && classVisible(project, o))), [project, selection, build, isolated, layerVis])
   const focusMap = useMemo(() => Object.fromEntries(project.objects.filter((o): o is FocusObj => o.kind === 'focus').map((f) => [f.id, f])), [project.objects])
 
   const lit = useMemo(() => {
@@ -790,6 +803,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
         return <Line key={route.id} points={points} color={route.id === cableRoute ? '#f4b942' : '#45bcff'} lineWidth={2} raycast={() => {}} />
       })}
       {!whiteWireframe && <SplOverlay />}
+      <SightOverlay />
       {sweepCentre && sweepSize && <mesh position={sweepCentre} raycast={() => {}}>
         <boxGeometry args={[sweepSize.x, sweepSize.y, sweepSize.z]} />
         <meshBasicMaterial color="#4eafe9" wireframe transparent opacity={.6} />
@@ -798,9 +812,12 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
         <mesh raycast={() => {}}><sphereGeometry args={[.09, 8, 6]} /><meshBasicMaterial color="#55c5de" /></mesh>
         {showLabels && <Html distanceFactor={22} style={{ pointerEvents: 'none' }}><span className="label3d">{reading.name} · {reading.spl ?? '—'} dB · {reading.delayMs ?? '—'} ms</span></Html>}
       </group>)}
+      <VenueInstances objects={instanced} lowered={build?.lowered} onPick={onPick} />
       {project.objects.map((o) => {
         if (isolated ? !isolated.has(o.id) : layerVis[o.layer] === false || !classVisible(project, o)) return null
+        if (build?.hidden.has(o.id)) return null
         const sel = selection.includes(o.id)
+        if (!sel && o.kind === 'box' && o.venueModel) return null
         let node: React.ReactNode = null
         let label: string | null = null
         switch (o.kind) {
@@ -840,7 +857,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
             ref={(g) => {
               refs.current[o.id] = g
             }}
-            position={[o.pos.x, o.pos.y, o.pos.z]}
+            position={[o.pos.x, o.pos.y, o.pos.z - (build?.lowered.get(o.id) ?? 0)]}
             rotation={eulerOf(o)}
             onPointerDown={(e) => onPick(e, o.id)}
             onPointerOver={o.kind === 'fixture' && primary ? (e) => { e.stopPropagation(); if (useStore.getState().hoverId !== o.id) useStore.getState().set({ hoverId: o.id }) } : undefined}
@@ -901,7 +918,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
       })}
       {primary && <SnapMarker />}
       {primary && <HoverCard />}
-      {project.objects.map((o) => (o.kind === 'hoist' ? <BridleLines key={'b' + o.id} o={o} /> : null))}
+      {project.objects.map((o) => (o.kind === 'hoist' && !build?.hidden.has(o.id) ? <BridleLines key={'b' + o.id} o={o} /> : null))}
       {showTransform && !directDrag && target && (centrePivot > 0 ? <primitive object={pivot} /> : null)}
       {showTransform && !directDrag && target && createPortal(
         <TransformControls
@@ -938,4 +955,45 @@ function HeatTruss({ o, color, tier }: { o: TrussObj; color: string; tier: (type
 
 function countKind(objs: SceneObj[], k: SceneObj['kind']) {
   return objs.filter((o) => o.kind === k).length
+}
+
+/** Seat discs coloured by sightline result (one instanced mesh, so thousands of seats stay cheap). */
+function SightOverlay() {
+  const shade = useStore((s) => s.sightShade)
+  const project = useStore((s) => s.project)
+  const mesh = useRef<THREE.InstancedMesh>(null)
+  const seats = useMemo(() => shade ? project.objects.filter((o) => o.kind === 'box' && shade[o.id]) as Extract<SceneObj, { kind: 'box' }>[] : [], [shade, project.objects])
+  const geo = useMemo(() => { const g = new THREE.CylinderGeometry(0.5, 0.5, 0.02, 16); g.rotateX(Math.PI / 2); return g }, [])
+  useLayoutEffect(() => {
+    const m = mesh.current
+    if (!m || !shade) return
+    const mat = new THREE.Matrix4(), col = new THREE.Color()
+    seats.forEach((o, i) => {
+      const d = Math.max(0.3, Math.min(o.size.x, o.size.y) * 0.9)
+      mat.makeScale(d, d, 1).setPosition(o.pos.x, o.pos.y, o.pos.z + o.size.z / 2 + 0.04)
+      m.setMatrixAt(i, mat)
+      m.setColorAt(i, col.set(SIGHT_COLOURS[shade[o.id]]))
+    })
+    m.count = seats.length
+    m.instanceMatrix.needsUpdate = true
+    if (m.instanceColor) m.instanceColor.needsUpdate = true
+  }, [seats, shade])
+  if (!shade || !seats.length) return null
+  return <instancedMesh key={seats.length} ref={mesh} args={[geo, undefined, seats.length]} raycast={() => {}}>
+    <meshBasicMaterial toneMapped={false} />
+  </instancedMesh>
+}
+
+function SightLegend() {
+  const shade = useStore((s) => s.sightShade)
+  const set = useStore((s) => s.set)
+  if (!shade) return null
+  const n = { clear: 0, poor: 0, partial: 0, blocked: 0 }
+  for (const k of Object.values(shade)) n[k]++
+  const label = { clear: 'Clear', poor: 'Poor angle', partial: 'Partly blocked', blocked: 'Blocked' }
+  return <div style={{ position: 'absolute', right: 8, bottom: 8, background: 'rgba(20,23,28,.9)', border: '1px solid var(--line)', padding: '6px 8px', fontSize: 10.5, borderRadius: 3 }}>
+    <div style={{ marginBottom: 3, color: 'var(--text-dim)' }}>Sightlines</div>
+    {(Object.keys(n) as (keyof typeof n)[]).map((k) => <div key={k}><span className="sight-dot" style={{ background: SIGHT_COLOURS[k] }} />{label[k]} · {n[k]}</div>)}
+    <button className="btn small" style={{ marginTop: 4 }} onClick={() => set({ sightShade: undefined })}>Clear</button>
+  </div>
 }

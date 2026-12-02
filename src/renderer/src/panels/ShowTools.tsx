@@ -1,3 +1,7 @@
+import { RigChanges } from './RigChanges'
+import { EngineerSummary } from './EngineerSummary'
+import { LoadInTimeline } from './LoadInTimeline'
+import { SightlinesPanel } from './Sightlines'
 import { VenueDrawingReview } from './VenueDrawingReview'
 import { AudioPatch } from './AutoCable'
 import { ShowDayDesk } from './ShowDayDesk'
@@ -172,13 +176,17 @@ export function ShowTools() {
   const tab = useStore((s) => s.showTools)
   const set = useStore((s) => s.set)
   const tabs = { preflight: 'Preflight', revisions: 'Revisions', handover: 'Handover', cables: 'Cable routes',
-    pick: 'Pick list', variants: 'Variants', crew: 'Crew & labels', loadin: 'Load-in', field: 'Production details', preview: 'Stage previews', signals: 'Signal schematics', readings: 'Measurements', impact: 'Change impact', failure: 'Failure drills', assemblies: 'Assemblies', merge: 'Merge shows', drafting: 'Drafting', drawings: 'Drawing sheets', finder: 'Find objects', survey: 'Venue survey', restore: 'Restore points', issue: 'Issued packs', substitute: 'Substitute equipment', align: 'Align drawings', scale: 'Print-scale proof', 'crew-planning': 'Crew planning', 'spec-review': 'Equipment specs', 'linked-layout': 'Linked layout', 'roof-options': 'Roof alternatives', 'problem-snapshots': 'Problem snapshots', 'show-day': 'Show-day desk', 'audio-patch': 'Stagebox patch', 'venue-drawing': 'Interpret venue drawings' } as const
+    pick: 'Pick list', variants: 'Variants', crew: 'Crew & labels', loadin: 'Load-in', field: 'Production details', preview: 'Stage previews', signals: 'Signal schematics', readings: 'Measurements', impact: 'Change impact', failure: 'Failure drills', assemblies: 'Assemblies', merge: 'Merge shows', drafting: 'Drafting', drawings: 'Drawing sheets', finder: 'Find objects', survey: 'Venue survey', restore: 'Restore points', issue: 'Issued packs', substitute: 'Substitute equipment', align: 'Align drawings', scale: 'Print-scale proof', 'crew-planning': 'Crew planning', 'spec-review': 'Equipment specs', 'linked-layout': 'Linked layout', 'roof-options': 'Roof alternatives', 'problem-snapshots': 'Problem snapshots', 'show-day': 'Show-day desk', 'audio-patch': 'Stagebox patch', 'venue-drawing': 'Interpret venue drawings', sightlines: 'Seat view & sightlines', timeline: 'Load-in timeline', engineer: "Engineer's summary", 'rig-changes': 'What changed (revised drawing)' } as const
   return <Modal title="Show paperwork" wide onClose={() => set({ showTools: null })}>
     <div className="btns">
       {(Object.keys(tabs) as (keyof typeof tabs)[]).map((id) =>
         <button key={id} className={'btn small' + (tab === id ? ' primary' : '')} onClick={() => set({ showTools: id })}>{tabs[id]}</button>)}
     </div>
     {tab === 'venue-drawing' && <VenueDrawingReview />}
+    {tab === 'sightlines' && <SightlinesPanel />}
+    {tab === 'timeline' && <LoadInTimeline />}
+    {tab === 'engineer' && <EngineerSummary />}
+    {tab === 'rig-changes' && <RigChanges />}
     {tab === 'audio-patch' && <AudioPatch />}
     {tab === 'show-day' && <ShowDayDesk />}
     {tab === 'problem-snapshots' && <ProblemSnapshots />}

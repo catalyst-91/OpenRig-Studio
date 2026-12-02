@@ -13,6 +13,15 @@ export interface LoadInTask {
   state?: 'floor' | 'assembly' | 'flown'
   temporarySupports?: string
   beforeLift?: string
+  /** duration with the given crew, minutes (timeline) */
+  minutes?: number
+  crew?: number
+  /** pinned start, minutes from midnight of day 1 */
+  pin?: number
+  /** every object this task builds (truss group, fixtures on it) */
+  objectIds?: string[]
+  /** the task raises its truss to trim */
+  lift?: boolean
 }
 
 function follows(tasks: LoadInTask[], root: string, dependency: string) {

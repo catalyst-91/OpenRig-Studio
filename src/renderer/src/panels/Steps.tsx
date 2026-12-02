@@ -1,4 +1,5 @@
 import { VendorCatalogue } from './VendorCatalogue'
+import { WeatherPanel } from './WeatherPanel'
 import { StageDetails } from './StageDetails'
 import { LayersPanel } from './LayersPanel'
 import { SpecialEffects } from './SpecialEffects'
@@ -11,6 +12,7 @@ import { housePoints, reviewedHousePoint } from '../engine/houseRigging'
 import { ledBuild, elecOf } from '../engine/led'
 import { MATERIALS, loadSetImage } from '../views/setMeshes'
 import { useStore, makeBox, makeTruss, autoPatch } from '../lib/store'
+import { DECK_KINDS, DECK_MODULES, type DeckKind, type SkirtSides } from '../engine/deckSystem'
 import type { BoxObj, FixtureObj, FixtureType, HoistObj, SceneObj, SetMaterial, SpeakerType, Vec3 } from '../lib/types'
 import { ROOF_ATTACH, TRUSS_ATTACH, motorSpec, rigStack } from '../library/hardware'
 import { HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES } from '../library/builtin'
@@ -92,6 +94,7 @@ function VenueStep() {
         <Field label="Designer"><Txt value={tv.designer ?? ''} onChange={(v) => setTV('designer', v)} /></Field>
       </div>
       <StageBuilder />
+      <WeatherPanel />
       <SetDesign />
       <StageDetails floor={stageTop(p.objects)} />
       <div className="section">
@@ -158,11 +161,13 @@ function buildStage(shape: StageShape, w: number, d: number, h: number, ext: num
 
 function StageBuilder() {
   const addObjects = useStore((s) => s.addObjects)
-  const [st, setSt] = useState({ shape: 'rect' as StageShape, w: 12, d: 8, h: 1.2, ext: 4, mat: 'marley-black' as SetMaterial, skirt: true })
-  const decks = Math.ceil(st.w / 2) * Math.ceil(st.d / 1) // 2 m × 1 m decks
+  const [st, setSt] = useState({ shape: 'rect' as StageShape, w: 12, d: 8, h: 0.6, ext: 4, mat: 'marley-black' as SetMaterial, skirt: 'three' as SkirtSides, kind: 'generic' as DeckKind, module: '2x1' })
+  const [mx, my] = st.module.split('x').map(Number)
+  const decks = Math.ceil(st.w / mx) * Math.ceil(st.d / my)
   const add = () => {
     const objs: BoxObj[] = buildStage(st.shape, st.w, st.d, st.h, st.ext, st.mat)
-    if (st.skirt && st.shape !== 'round') {
+    for (const o of objs) if (o.role === 'deck' && o.shape !== 'cylinder') o.deckSystem = { kind: st.kind, moduleX: mx, moduleY: my, skirt: st.skirt }
+    if (st.skirt !== 'none' && st.shape === 'round') {
       const sk = makeBox('Stage skirt', { x: 0, y: -0.03, z: st.h / 2 }, { x: st.w, y: 0.05, z: st.h }, 'set', '#111214', 'Set')
       sk.shape = 'drape'
       sk.material = 'velour'
@@ -187,8 +192,11 @@ function StageBuilder() {
       <Field label="Surface">
         <select value={st.mat} onChange={(e) => setSt({ ...st, mat: e.target.value as SetMaterial })}>{MATERIALS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select>
       </Field>
-      <Field label="Front skirt"><input type="checkbox" checked={st.skirt} onChange={(e) => setSt({ ...st, skirt: e.target.checked })} /></Field>
-      {st.shape !== 'round' && <p className="hint" style={{ margin: '2px 0 6px' }}>About {decks} × 2 m × 1 m decks for the main stage.</p>}
+      <Field label="Built as"><select value={st.kind} onChange={(e) => setSt({ ...st, kind: e.target.value as DeckKind })}>{DECK_KINDS.map((k) => <option key={k.id} value={k.id} title={k.hint}>{k.label}</option>)}</select></Field>
+      {st.kind !== 'solid' && <Field label="Deck module"><select value={st.module} onChange={(e) => setSt({ ...st, module: e.target.value })}>{DECK_MODULES.map(([x, y]) => <option key={x + 'x' + y} value={`${x}x${y}`}>{x} × {y} m</option>)}</select></Field>}
+      <Field label="Skirt"><select value={st.skirt} onChange={(e) => setSt({ ...st, skirt: e.target.value as SkirtSides })}>
+        <option value="none">None</option><option value="front">Front</option><option value="three">Front and sides</option><option value="all">All round</option></select></Field>
+      {st.shape !== 'round' && <p className="hint" style={{ margin: '2px 0 6px' }}>About {decks} decks of {mx} × {my} m for the main stage{st.kind === 'layher' ? ', on scaffold standards with ledgers every 0.5 m' : ''}.</p>}
       <div className="btns">
         <button className="btn primary" onClick={add}>Add stage</button>
         <button className="btn" onClick={() => { const b = makeBox('LED screen', { x: 0, y: st.d - 0.3, z: st.h + 3 }, { x: 8, y: 0.15, z: 4.5 }, 'screen', '#0b0c0e'); b.media = { kind: 'none', brightness: 1 }; b.led = { panelId: 'generic-500', mount: 'flown' }; addObjects([b]); useStore.getState().set({ step: 'led' }); offerLedSupport(b) }}>Add LED screen</button>

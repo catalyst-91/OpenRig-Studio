@@ -24,7 +24,7 @@ function Grid({ headers, rows }: { headers: string[]; rows: (string | number)[][
   return <div className="production-table"><table><thead><tr>{headers.map((h) => <th key={h}>{h}</th>)}</tr></thead>
     <tbody>{rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody></table></div>
 }
-function ExportPdf({ project, title, headers, rows, plot }: { project: Project; title: string; headers: string[]; rows: (string | number)[][]; plot?: string }) {
+export function ExportPdf({ project, title, headers, rows, plot }: { project: Project; title: string; headers: string[]; rows: (string | number)[][]; plot?: string }) {
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   return <><button className="btn" disabled={busy || !rows.length} onClick={async () => {

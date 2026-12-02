@@ -10,6 +10,7 @@ import type { ShareEntry } from '../library/gdtf'
 import { applyJoint, findJoints, type JointCandidate } from '../engine/joints'
 import { analyse } from '../engine/analysis'
 import { isLocked } from '../engine/classes'
+import { followTable } from '../engine/tableSeating'
 import { applyResizes, followResizes, gapResizes, type TrussResize } from '../engine/trussResize'
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
@@ -146,7 +147,11 @@ interface State {
   crewTab?: import('../panels/CrewPlanning').CrewTab
   showDayTab?: import('../panels/ShowDayDesk').ShowDayTab
   venueDrawingId?: string
-  showTools: 'preflight' | 'revisions' | 'handover' | 'cables' | 'pick' | 'variants' | 'crew' | 'loadin' | 'field' | 'preview' | 'signals' | 'readings' | 'impact' | 'failure' | 'assemblies' | 'merge' | 'drafting' | 'drawings' | 'finder' | 'survey' | 'restore' | 'issue' | 'substitute' | 'align' | 'scale' | 'crew-planning' | 'spec-review' | 'linked-layout' | 'roof-options' | 'problem-snapshots' | 'show-day' | 'audio-patch' | 'venue-drawing' | null
+  /** seat id → sightline state, drawn on the seats in 3D */
+  sightShade?: Record<string, import('../engine/sightlines').SightState>
+  /** load-in step-through in 3D: the minute of the build being shown */
+  buildMinute?: number
+  showTools: 'preflight' | 'revisions' | 'handover' | 'cables' | 'pick' | 'variants' | 'crew' | 'loadin' | 'field' | 'preview' | 'signals' | 'readings' | 'impact' | 'failure' | 'assemblies' | 'merge' | 'drafting' | 'drawings' | 'finder' | 'survey' | 'restore' | 'issue' | 'substitute' | 'align' | 'scale' | 'crew-planning' | 'spec-review' | 'linked-layout' | 'roof-options' | 'problem-snapshots' | 'show-day' | 'audio-patch' | 'venue-drawing' | 'sightlines' | 'timeline' | 'engineer' | 'rig-changes' | null
   showVenueTemplates: boolean
   showConsoleCompare: boolean
   cableRoute: string | null
@@ -311,7 +316,9 @@ export const useStore = create<State>((set, get) => ({
       const o = p.objects.find((x) => x.id === id)
       if (o) {
         if (patch.pos && !('trussMount' in patch)) delete o.trussMount
+        const before = { pos: { ...o.pos }, rot: { ...o.rot } }
         Object.assign(o, patch)
+        if (o.kind === 'box' && o.seating?.grouped && (patch.pos || patch.rot)) followTable(p, o, before)
       }
     })
   },
@@ -329,7 +336,10 @@ export const useStore = create<State>((set, get) => ({
     const sel = get().selection
     if (!sel.length) return
     get().commit((p) => {
-      p.objects = p.objects.filter((o) => !sel.includes(o.id) || isLocked(p, o))
+      const gone = new Set(p.objects.filter((o) => sel.includes(o.id) && !isLocked(p, o)).map((o) => o.id))
+      // a grouped table takes its chairs with it
+      p.objects = p.objects.filter((o) => !gone.has(o.id) && !(o.kind === 'box' && o.seatsAt && gone.has(o.seatsAt) &&
+        p.objects.some((t) => t.id === o.seatsAt && t.kind === 'box' && t.seating?.grouped)))
     })
     set({ selection: [] })
   },
@@ -389,10 +399,15 @@ export const useStore = create<State>((set, get) => ({
     const ids = st.selection.filter((id) => { const o = st.project.objects.find((x) => x.id === id); return o && !isLocked(st.project, o) })
     if (!ids.length) return
     const r = (v: number) => Math.round(v * 1000) / 1000
-    st.updateMany(ids, (o) => {
-      delete o.trussMount
-      o.pos = { x: r(o.pos.x + dx), y: r(o.pos.y + dy), z: r(o.pos.z + dz) }
-      if (o.kind === 'hoist' && o.hookHeight != null && dz) o.hookHeight = r(o.hookHeight + dz)
+    st.commit((p) => {
+      for (const o of p.objects.filter((x) => ids.includes(x.id))) {
+        delete o.trussMount
+        const before = { pos: { ...o.pos }, rot: { ...o.rot } }
+        o.pos = { x: r(o.pos.x + dx), y: r(o.pos.y + dy), z: r(o.pos.z + dz) }
+        if (o.kind === 'hoist' && o.hookHeight != null && dz) o.hookHeight = r(o.hookHeight + dz)
+        // grouped chairs follow their table, unless they were nudged with it
+        if (o.kind === 'box' && o.seating?.grouped) followTable({ ...p, objects: p.objects.filter((c) => !ids.includes(c.id)) }, o, before)
+      }
     })
   },
   addFixtureType: (t) => {

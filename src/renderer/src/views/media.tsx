@@ -166,7 +166,7 @@ export function UnderlayMesh({ u, onMeasure }: { u: Underlay; onMeasure?: (point
   if (!u.visible) return null
   return (
     <group position={[u.offset.x, u.offset.y, u.z]} rotation={[0, 0, (u.rotation * Math.PI) / 180]}>
-      {tex && u.widthM && u.heightM && (
+      {tex && u.kind !== 'dxf' && u.widthM && u.heightM && (
         <mesh>
           <planeGeometry args={[u.widthM, u.heightM]} />
           <meshBasicMaterial map={tex} transparent opacity={u.opacity} depthWrite={false} toneMapped={false} />

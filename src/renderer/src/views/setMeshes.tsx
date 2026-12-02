@@ -7,6 +7,8 @@ import { useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
 import type { BoxObj, SetMaterial } from '../lib/types'
 import { partGeometry, mergedParts, finishMaterial } from './partGeometry'
+import { deckGeometry } from './deckGeometry'
+import { hollowDeck } from '../engine/deckSystem'
 
 // ---------- procedural textures (generated once, offline) ----------
 const texCache = new Map<string, THREE.Texture>()
@@ -111,6 +113,7 @@ const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new TH
 export function setGeometry(o: BoxObj): THREE.BufferGeometry[] {
   const { x: w, y: d, z: h } = o.size
   if (o.furnitureParts?.length) return o.furnitureParts.map((part) => partGeometry(part, o.size))
+  if (hollowDeck(o)) return deckGeometry(o)
   switch (o.shape) {
     case 'cylinder': {
       const g = new THREE.CylinderGeometry(w / 2, w / 2, h, 48)
@@ -162,12 +165,23 @@ export function setGeometry(o: BoxObj): THREE.BufferGeometry[] {
       g.computeVertexNormals()
       return [g]
     }
+    case 'outline': {
+      if (!o.outline || o.outline.length < 3) return [new THREE.BoxGeometry(w, d, h)]
+      const sh = new THREE.Shape(o.outline.map((q) => new THREE.Vector2(q.x * w, q.y * d)))
+      const g = new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false })
+      g.translate(0, 0, -h / 2)
+      return [g]
+    }
     case 'flat':
     case 'box':
     default:
       return [new THREE.BoxGeometry(w, d, h)]
   }
 }
+
+const DECK_GALV = new THREE.MeshStandardMaterial({ color: '#b9bec4', metalness: 0.75, roughness: 0.38 })
+const DECK_STEEL = new THREE.MeshStandardMaterial({ color: '#2a2c30', metalness: 0.4, roughness: 0.6 })
+DECK_GALV.side = DECK_STEEL.side = THREE.DoubleSide
 
 // ---------- imported pictures ----------
 const imgCache = new Map<string, THREE.Texture>()
@@ -190,13 +204,14 @@ export function useImageTexture(url?: string) {
 }
 
 export function SetPieceMesh({ o, selected, realistic, selColor }: { o: BoxObj; selected: boolean; realistic: boolean; selColor: string }) {
-  const geos = useMemo(() => setGeometry(o), [o.shape, o.size.x, o.size.y, o.size.z, o.steps, o.drapeFullness, o.furnitureParts])
+  const geos = useMemo(() => setGeometry(o), [o.shape, o.size.x, o.size.y, o.size.z, o.steps, o.drapeFullness, o.furnitureParts, o.outline, o.deckSystem, o.role])
   const mat = useMemo(() => setMaterial(o.material, o.color, realistic, o.opacity ?? 1), [o.material, o.color, realistic, o.opacity])
   const img = useImageTexture(o.image)
   const sel = useMemo(() => new THREE.MeshStandardMaterial({ color: selColor, roughness: 0.6, transparent: true, opacity: 0.85 }), [selColor])
   const imgMat = useMemo(() => (img ? new THREE.MeshStandardMaterial({ map: img, roughness: 0.85, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }) : null), [img])
   useEffect(() => () => { geos.forEach((g) => g.dispose()) }, [geos])
   const m = selected ? sel : mat
+  const skirtMat = useMemo(() => setMaterial('velour', o.deckSystem?.skirtColour ?? '#121316', realistic, 1), [o.deckSystem?.skirtColour, realistic])
   const furn = useMemo(() => (o.furnitureParts?.length ? mergedParts(o) : null), [o.furnitureParts, o.size.x, o.size.y, o.size.z]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { furn?.forEach((f) => f.geo.dispose()) }, [furn])
   const furnMats = useMemo(() => furn?.map((f) => (f.finish && f.finish !== 'matte' ? finishMaterial(f.finish, f.color ?? o.color, mat, realistic) : f.color ? setMaterial(o.material, f.color, realistic, o.opacity ?? 1) : mat)), [furn, o.material, o.color, o.opacity, realistic, mat])
@@ -211,7 +226,7 @@ export function SetPieceMesh({ o, selected, realistic, selColor }: { o: BoxObj; 
     <group>
       {o.projection && <ProjectionMesh screen={o} geometry={geos} />}
       {!cutout && furn && furn.map((f, i) => <mesh key={f.key} geometry={f.geo} material={selected ? sel : furnMats![i]} castShadow={f.finish !== 'glass'} receiveShadow />)}
-      {!cutout && !furn && geos.map((g, i) => <mesh key={i} geometry={g} material={m} castShadow receiveShadow />)}
+      {!cutout && !furn && geos.map((g, i) => <mesh key={i} geometry={g} material={selected ? sel : g.userData.part === 'metal' ? (o.deckSystem?.kind === 'layher' ? DECK_GALV : DECK_STEEL) : g.userData.part === 'skirt' ? skirtMat : m} castShadow receiveShadow />)}
       {imgMat && (
         <>
           {/* front (audience side, −Y) */}

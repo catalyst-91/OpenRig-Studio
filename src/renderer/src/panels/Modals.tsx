@@ -1,3 +1,4 @@
+import { shareSheetScale, siblingSheets } from '../engine/venueDrawing'
 import { LidarImport } from './LidarImport'
 import { InterfaceSettings } from './InterfaceSettings'
 import { evidenceKind } from '../engine/venueEvidence'
@@ -15,6 +16,7 @@ import { HITCHES, SLING_MATERIALS, apexFromLegs, legTensionFactor, modeFactor, s
 import { SPAN_CASES, SPAN_SUPPORTS, aluminiumEI, allowableForSpan, solveBeam, type SpanLoadCase, type SpanSupport } from '../engine/beam'
 import { TIERS, type MachineProfile } from '../engine/perf'
 import { openPdf, pdfPageUnderlay, parseDxf, dxfUnderlay, type PdfInfo, type DxfInfo } from '../library/underlay'
+import { dxfLayerRole, dxfVenueDrawing, looksLikeVenuePlan } from '../library/dxfVenue'
 import { autoSplay } from '../engine/acoustics'
 import { arrayPickPoints, balancedPickOffset } from '../engine/analysis'
 import { defaultRig } from '../library/hardware'
@@ -537,6 +539,7 @@ export function UnderlayImportModal() {
   const [scale, setScale] = useState(100)
   const [unitScale, setUnitScale] = useState(0.001)
   const [centreDxf, setCentreDxf] = useState(true)
+  const [venueDxf, setVenueDxf] = useState(false)
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState('')
   const [err, setErr] = useState('')
@@ -581,6 +584,7 @@ export function UnderlayImportModal() {
     const info = parseDxf(new TextDecoder().decode(input.data), vivien === true || fromNative === 'vvn')
     if (!info.layers.length) throw new Error('No supported linework or rig points were found in this ASCII DXF.')
     setDxf(info); setCentreDxf(true); setUnitScale(info.unitScale); setLayers(new Set(info.layers.map((l) => l.name)))
+    setVenueDxf(!(vivien === true || fromNative === 'vvn') && looksLikeVenuePlan(info, info.layers.map((l) => l.name)))
     setFile({ name: input.name, kind: 'dxf' })
   }
   const read = async (action: () => Promise<void>) => {
@@ -623,9 +627,30 @@ export function UnderlayImportModal() {
           out.push(await pdfPageUnderlay(document.data, page.index, scale, document.name))
         }
       }
-      if (file?.kind === 'dxf' && dxf) out.push(dxfUnderlay(dxf, file.name, [...layers], unitScale, centreDxf))
+      if (file?.kind === 'dxf' && dxf) {
+        const u = dxfUnderlay(dxf, file.name, [...layers], unitScale, centreDxf)
+        const centre = centreDxf ? { x: (dxf.bounds.minX + dxf.bounds.maxX) / 2, y: dxf.bounds.minY } : { x: 0, y: 0 }
+        if (venueDxf) setProgress('Reading walls, doors, seats, legend and notes…')
+        out.push(venueDxf ? dxfVenueDrawing(u, dxf, [...layers], unitScale, centre) : u)
+      }
       const count = out.reduce((sum, u) => sum + (u.rigPoints?.length ?? 0), 0)
       if (!out.length) return
+      if (file?.kind === 'pdf') {
+        // sheets of one PDF set with the same page size share the most reliable scale: a scale already
+        // confirmed in the project, or the best high-confidence reading in this import
+        let shared = 0
+        for (const sheet of out) {
+          if (!sheet.venueDrawing?.scale || sheet.venueDrawing.scale.confidence === 'high') continue
+          const pool = [...original.underlays, ...out]
+          const source = siblingSheets(pool, sheet).find((o) => o.venueDrawing?.scaleConfirmed && o.venueDrawing.scale) ??
+            siblingSheets(out, sheet).find((o) => o.venueDrawing?.scale?.confidence === 'high' && o.venueDrawing.scale.applied === 'detected')
+          if (source && shareSheetScale(source, sheet) === 'applied') {
+            if (!source.venueDrawing?.scaleConfirmed) sheet.venueDrawing!.scaleConfirmed = false
+            shared++
+          }
+        }
+        if (shared) setProgress(`Used the scale from a matching sheet on ${shared} sheet${shared === 1 ? '' : 's'}.`)
+      }
       if (file?.kind === 'pdf' && out.length > 1) {
         const firstPlan = out.find((sheet) => sheet.visible)
         out.forEach((sheet) => { sheet.visible = sheet === firstPlan })
@@ -721,6 +746,11 @@ export function UnderlayImportModal() {
           </Field>
           <p className="hint">File says: {dxf.unitName}. Size: {((dxf.bounds.maxX - dxf.bounds.minX) * unitScale).toFixed(2)} × {((dxf.bounds.maxY - dxf.bounds.minY) * unitScale).toFixed(2)} m.</p>
           <label className="chk"><input type="checkbox" checked={centreDxf} onChange={(e) => setCentreDxf(e.target.checked)} /> Centre drawing and align its lowest Y to the downstage edge</label>
+          <label className="chk"><input type="checkbox" checked={venueDxf} onChange={(e) => setVenueDxf(e.target.checked)} /> Read as a venue plan: walls, doors, seats and stage from named layers and blocks, plus the legend and printed heights and loads</label>
+          {venueDxf && (() => {
+            const roles = dxf.layers.map((l) => [l.name, dxfLayerRole(l.name)] as const).filter(([n, r]) => r && layers.has(n))
+            return <p className="hint">{roles.length ? 'Layers recognised: ' + roles.map(([n, r]) => `${n} (${r})`).join(', ') + '.' : 'No layer names say walls, doors or seats; the room is traced from all picked layers.'} Untick layers like dimensions, hatching and text to get a cleaner room outline.</p>
+          })()}
           <div className="btns"><button className="btn small" onClick={() => setLayers(new Set(dxf.layers.map((l) => l.name)))}>All</button><button className="btn small" onClick={() => setLayers(new Set())}>None</button></div>
           <div className="list" style={{ maxHeight: 320 }}>
             {dxf.layers.map((l) => (

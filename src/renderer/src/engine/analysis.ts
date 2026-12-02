@@ -8,6 +8,7 @@ import { housePoints, reviewedHousePoint } from './houseRigging'
 import type { FixtureType, HoistObj, Project, SceneObj, SpeakerArrayObj, SpeakerType, TrussObj, Vec3 } from '../lib/types'
 import { findHoist, findSpeaker, findTruss } from '../library/builtin'
 import { aluminiumEI, solveBeam, type BeamResult } from './beam'
+import { weatherChecks } from './weather'
 import { rad, solveBridle, type BridleResult } from './rigmath'
 import { rigStack } from '../library/hardware'
 import { ledBuild, elecOf } from './led'
@@ -128,6 +129,7 @@ export interface TrussResult {
   utilDefl: number
   util: number
   loads: { id: string; s: number; kg: number; label: string }[]
+  supports: { s: number; id: string }[]
   selfKg: number
 }
 export interface HoistResult {
@@ -242,6 +244,14 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     if (best) {
       trussSupports[best.t.id].push({ s: best.s, id: h.id })
       attached[h.id] = best.t.id
+      // a motor on a joint between two pieces carries the end of each
+      if (!h.supportTrussId) for (const t of trusses) {
+        if (t === best.t || t.directMount) continue
+        const st = stationOnTruss(t, h.pos)
+        const atEnd = Math.min(Math.abs(st.s), Math.abs(st.s - t.length)) < 0.2
+        if (atEnd && st.off < PLAN_TOL && Math.abs(st.dz) < findTruss(t.typeId).depth / 2 + 0.5 && (best.s < 0.2 || best.s > best.t.length - 0.2))
+          trussSupports[t.id].push({ s: Math.max(0, Math.min(t.length, st.s)), id: h.id })
+      }
     }
   }
 
@@ -259,6 +269,12 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
         return selected.id
       }
       trussLoads[selected.id].push({ id: o.id, s: Math.max(0, Math.min(selected.length, mount.station)), kg, label })
+      if (mount.fixing === 'zip-ties') {
+        const ties = Math.max(1, mount.ties ?? 2)
+        warnings.push({ id: o.id, level: kg / ties > 1.5 ? 'error' : 'warn', text: kg / ties > 1.5
+          ? `${o.name}: ${(kg / ties).toFixed(1)} kg per cable tie. Ties are not rated for overhead suspension: use a clamp or rated bracket.`
+          : `${o.name}: fixed with ${ties} cable ties. Ties are not a rated suspension: fit a rated safety bond to the truss.` })
+      } else if (mount.fixing === 'magnet') warnings.push({ id: o.id, level: 'warn', text: `${o.name}: magnetic fixing does not hold on aluminium truss. Use only on steel, with a safety bond.` })
       if (Math.abs(chord.y) > .001) warnings.push({ id: o.id, level: 'warn', text: o.name + ': off-centre chord load. Check local chord capacity and torsion with the manufacturer.' })
       return selected.id
     }
@@ -450,7 +466,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     const uM = beam.maxMomentKNm / allowM
     const uV = beam.maxShearKN / allowV
     const uD = beam.maxDeflection / dLim
-    trussRes[t.id] = { id: t.id, beam, utilMoment: uM, utilShear: uV, utilDefl: uD, util: Math.max(uM, uV, uD), loads: trussLoads[t.id], selfKg: udl * t.length }
+    trussRes[t.id] = { id: t.id, beam, utilMoment: uM, utilShear: uV, utilDefl: uD, util: Math.max(uM, uV, uD), loads: trussLoads[t.id], supports: trussSupports[t.id], selfKg: udl * t.length }
     if (!beam.ok) warnings.push({ id: t.id, level: 'error', text: trussSupports[t.id].length
       ? `${t.name}: ${beam.error}` : `${t.name}: ${t.directMount ? 'enter two distinct, verified support positions for this direct mount.' : 'no connected motors or supported towers. Add approved supports before loading this span.'}` })
     else {
@@ -547,5 +563,6 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
   }
   for (const c of detectConflicts(p)) warnings.push({ id: c.id, level: c.level, text: c.text })
   const standalonePicks = Object.fromEntries([...missingPicks].filter(([id]) => !attached[id] && !nearTruss.has(id)))
+  if (p.weather?.on) for (const w of weatherChecks(p.weather)) if (w.level !== 'info') warnings.push(w)
   return { directMounts, standalonePicks, trusses: trussRes, hoists: hoistRes, towers: towerRes, attached, warnings, totals: { flownKg, groundKg, fixtures, powerW, hoists: hoists.length } }
 }

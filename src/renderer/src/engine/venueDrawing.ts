@@ -3,14 +3,20 @@ import type { Project, Underlay } from '../lib/types'
 import { housePointWorld, housePoints, rigPointLabel } from './houseRigging'
 
 export const venueMarkKinds = {
-  'rig-point': 'Rigging point', 'lighting-bar': 'Lighting bar', pa: 'PA position', projector: 'Projector', screen: 'Screen', chair: 'Chair', table: 'Round table',
-  control: 'AV control table'
+  'rig-point': 'Rigging point', 'lighting-bar': 'Lighting bar', pa: 'PA position', projector: 'Projector', screen: 'Screen', chair: 'Chair', table: 'Round table', 'long-table': 'Trestle table', lectern: 'Lectern',
+  control: 'AV control table', door: 'Door', bar: 'Bar', buffet: 'Buffet', 'dance-floor': 'Dance floor', 'photo-booth': 'Photo booth'
 } as const
+/** Areas read from a label and the box drawn around it. */
+export const AREA_KINDS = ['control', 'bar', 'buffet', 'dance-floor', 'photo-booth', 'screen'] as const
 export type VenueMarkKind = keyof typeof venueMarkKinds
 export interface DrawingPoint { x: number; y: number }
 export interface VenueDrawingMark extends DrawingPoint {
   id: string; kind: VenueMarkKind; label: string; source: 'label' | 'symbol' | 'manual';
-  width?: number; height?: number; angle?: number; imported?: boolean
+  width?: number; height?: number; angle?: number; imported?: boolean; boxed?: boolean
+  /** doors: number of leaves and the side they open to (+1 = left of the angle direction) */
+  leaves?: 1 | 2; swing?: 1 | -1
+  /** rigging points: load and height printed beside the point on the sheet */
+  maxKg?: number; heightM?: number
 }
 export interface DrawingScaleBar { from: DrawingPoint; to: DrawingPoint; divisions: number }
 /** Scale evidence found on import, in underlay-local metres at the scale that was applied. */
@@ -18,21 +24,38 @@ export interface SheetScaleInfo {
   confidence: 'high' | 'medium' | 'low' | 'none'
   /** drawing ratio 1:N applied on import (detected, or the value entered in the import dialog) */
   ratio: number
-  applied: 'detected' | 'entered'
+  applied: 'detected' | 'entered' | 'sheet'
+  /** name of the sheet whose confirmed scale was reused */
+  fromSheet?: string
   entered: number
   ocr?: boolean
   candidates: { method: 'dimension' | 'scale-bar' | 'ratio'; label: string; ratio: number; lengthM?: number; from?: DrawingPoint; to?: DrawingPoint; agrees: boolean }[]
 }
+/** A room or stage outline in underlay-local metres. */
+export interface DrawingOutline { outline: DrawingPoint[]; source: 'detected' | 'clicked' | 'label'; label?: string; added?: boolean }
 export interface VenueDrawingReview {
   marks: VenueDrawingMark[]
+  room?: DrawingOutline
+  stage?: DrawingOutline
+  /** corridors, foyers and other spaces around the room; their walls go on a separate layer */
+  secondary?: DrawingOutline[]
   scale?: SheetScaleInfo
   bar?: DrawingScaleBar
   scaleConfirmed?: boolean
   wallsAdded?: boolean
+  /** printed heights and point loads read from the sheet text (sheet-local metres) */
+  notes?: import('./sheetNotes').SheetNotes
+  /** legend / symbol key found on the sheet */
+  legend?: import('./sheetLegend').SheetLegend
+  /** drawing source, when not a PDF page */
+  source?: 'dxf'
 }
 export interface PdfPlanShape {
   x: number; y: number; w: number; h: number
   endpoints?: [DrawingPoint, DrawingPoint]
+  /** on-curve points of a short open stroked path */
+  points?: DrawingPoint[]
+  curved?: boolean
   diagonal?: -1 | 1; stroke?: string; fill?: string; dashed?: boolean; complexity: number
 }
 export interface PlanLabel { text: string; x: number; y: number }
@@ -44,7 +67,8 @@ const labelKinds: [VenueMarkKind, RegExp][] = [
   ['lighting-bar', /^(?:LX|lighting)[ -]+(?:bars?|pipes?)\b/i],
   ['pa', /^(?:(?:\d+\s*[×x]\s*)?(?:[\w-]+\s+){0,2}(?:speakers?|line arrays?)|(?:PA|FOH PA)(?:\s+(?:L|R|left|right|main))?)$/i],
   ['projector', /^(?:video\s+)?projector(?:\s+(?:\d+|[LR]))?$/i],
-  ['screen', /^(?:(?:projection|video|LED)\s+)?screen(?:\s+(?:\d+|[LR]))?$|^LED\s+wall(?:\s+\d+)?$/i]
+  ['screen', /^(?:(?:projection|video|LED)\s+)?screen(?:\s+(?:\d+|[LR]))?$|^LED\s+wall(?:\s+\d+)?$/i],
+  ['lectern', /^(?:(?:perspex|timber|glass|acrylic|branded)\s+)?(?:lectern|podium)(?:\s+(?:\d+|[LR]|with\s+mic(?:rophone)?))?$/i]
 ]
 
 export function inferVenueMarks(shapes: PdfPlanShape[], labels: PlanLabel[], pageWidth: number, pageHeight: number, uid: () => string, elevation = false) {
@@ -167,10 +191,42 @@ export function calibrateVenueSheet(u: Underlay, from: DrawingPoint, to: Drawing
   if (bar) u.venueDrawing.bar = { ...bar, from: scale(bar.from), to: scale(bar.to) }
   const info = u.venueDrawing.scale
   if (info) u.venueDrawing.scale = { ...info, ratio: info.ratio * factor, candidates: info.candidates.map((c) => ({ ...c, from: c.from && scale(c.from), to: c.to && scale(c.to) })) }
+  for (const key of ['room', 'stage'] as const) {
+    const o = u.venueDrawing[key]
+    if (o) u.venueDrawing[key] = { ...o, outline: o.outline.map(scale) }
+  }
+  if (u.venueDrawing.secondary) u.venueDrawing.secondary = u.venueDrawing.secondary.map((o) => ({ ...o, outline: o.outline.map(scale) }))
+  const notes = u.venueDrawing.notes
+  if (notes) u.venueDrawing.notes = { ...notes, heights: notes.heights.map(scale), loads: notes.loads.map(scale) }
   u.venueDrawing.scaleConfirmed = true
 }
 
 export function nearbyReviewedPoint(p: Project, u: Underlay, mark: VenueDrawingMark) {
   const at = housePointWorld(u, { ...mark, label: mark.label, source: 'label' })
   return housePoints(p).find(({ world }) => close(at, world, .12))
+}
+
+/** Other sheets of the same PDF set (same file and page size) that could take this sheet's scale. */
+export function siblingSheets(underlays: Underlay[], u: Underlay) {
+  const set = u.pdfSet
+  if (!set) return []
+  return underlays.filter((o) => o !== u && o.pdfSet && o.pdfSet.file === set.file && Math.abs(o.pdfSet.widthPt - set.widthPt) < 2 &&
+    Math.abs(o.pdfSet.heightPt - set.heightPt) < 2 && o.venueDrawing && o.venueEvidence?.kind !== 'elevation')
+}
+
+/**
+ * Give `target` the drawing ratio of `source`. Skipped when the target is confirmed or already has
+ * markers added, or when its own high-confidence reading disagrees by more than 3% (a different scale).
+ */
+export function shareSheetScale(source: Underlay, target: Underlay): 'applied' | 'same' | 'confirmed' | 'differs' {
+  const from = source.venueDrawing?.scale, to = target.venueDrawing?.scale
+  const v = target.venueDrawing
+  if (!from || !v) return 'differs'
+  if (v.scaleConfirmed || v.wallsAdded || v.marks.some((m) => m.imported)) return 'confirmed'
+  const current = to?.ratio ?? from.ratio
+  if (Math.abs(current / from.ratio - 1) < 0.003) { v.scaleConfirmed = true; if (to) to.fromSheet = source.name; return 'same' }
+  if (to && to.applied === 'detected' && to.confidence === 'high' && Math.abs(current / from.ratio - 1) > 0.03) return 'differs'
+  calibrateVenueSheet(target, { x: 0, y: 0 }, { x: 1, y: 0 }, from.ratio / current)
+  if (target.venueDrawing!.scale) Object.assign(target.venueDrawing!.scale, { applied: 'sheet', fromSheet: source.name })
+  return 'applied'
 }
