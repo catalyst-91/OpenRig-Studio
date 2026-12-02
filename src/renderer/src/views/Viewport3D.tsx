@@ -20,6 +20,7 @@ import type { BoxObj, SceneObj, TrussObj, FocusObj } from '../lib/types'
 import { TIERS, stepTier } from '../engine/perf'
 import { BoxMesh, BridleLines, FixtureMesh, FocusMesh, HoistMesh, SpeakerMesh, TrussMesh, eulerOf } from './meshes'
 import { findSpeaker, findTruss } from '../library/builtin'
+import { solveFrame } from '../engine/frame3d'
 import { stationOnTruss, rotZ, trussEnds, type Analysis } from '../engine/analysis'
 import { useDmx, lookFromDmx } from '../lib/dmx'
 import { UnderlayMesh } from './media'
@@ -259,6 +260,22 @@ function HoverCard() {
 }
 
 /** Brief marker where the last object snap landed. */
+function DeflectedShape({ analysis }: { analysis: Analysis }) {
+  const on = useStore((s) => s.showDeflected)
+  const project = useStore((s) => s.project)
+  const res = useMemo(() => (on ? solveFrame(project, analysis) : null), [on, project, analysis])
+  if (!res || !res.members.length) return null
+  // exaggerate so the largest movement shows as about 30 cm
+  let max = 1e-6
+  for (const m of res.shape.members) for (const q of m.points) max = Math.max(max, Math.hypot(q.d.x, q.d.y, q.d.z))
+  const k = 0.3 / max
+  const util = new Map(res.members.map((m) => [m.id, m.util]))
+  return <group>{res.shape.members.map((m) => (
+    <Line key={m.id} points={m.points.map((q) => [q.p.x + q.d.x * k, q.p.y + q.d.y * k, q.p.z + q.d.z * k] as [number, number, number])}
+      color={utilColor(util.get(m.id) ?? 0)} lineWidth={3} dashed={false} depthTest={false} />
+  ))}</group>
+}
+
 function SnapMarker() {
   const hint = useStore((s) => s.snapHint)
   useEffect(() => {
@@ -961,6 +978,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
         )
       })}
       {primary && <SnapMarker />}
+      {primary && <DeflectedShape analysis={analysis} />}
       {primary && <HoverCard />}
       {project.objects.map((o) => (o.kind === 'hoist' && !build?.hidden.has(o.id) ? <BridleLines key={'b' + o.id} o={o} /> : null))}
       {showTransform && !directDrag && target && (centrePivot > 0 ? <primitive object={pivot} /> : null)}

@@ -1,0 +1,85 @@
+// The whole rig solved as one 3D frame: utilisation including buckling, motor and base reactions per load
+// case, the deflected shape in 3D, and a one-motor-failure check.
+import { useMemo, useState } from 'react'
+import type { Analysis } from '../engine/analysis'
+import { motorFailure, solveFrame, type FrameResult, type MotorFailure } from '../engine/frame3d'
+import { useStore } from '../lib/store'
+import { Util, UtilBar } from './ui'
+
+const kg = (v: number) => `${Math.round(v).toLocaleString('en-GB')} kg`
+
+export function FrameCheck({ analysis }: { analysis: Analysis }) {
+  const project = useStore((s) => s.project)
+  const select = useStore((s) => s.select)
+  const showDeflected = useStore((s) => s.showDeflected)
+  const set = useStore((s) => s.set)
+  const res: FrameResult = useMemo(() => solveFrame(project, analysis), [project, analysis])
+  const [failures, setFailures] = useState<MotorFailure[] | null>(null)
+  const [caseId, setCaseId] = useState('worst')
+  const caseName = (id: string) => res.cases.find((c) => c.id === id)?.name ?? id
+  const reactionKg = (r: FrameResult['reactions'][number]) => (caseId === 'worst' ? r.worstKg : r.byCase[caseId]?.fz ?? 0)
+  return (
+    <div className="section">
+      <h4>3D frame check</h4>
+      <p className="hint">Every truss, upright and joint solved together as one frame, so load shares through grids, joints and roofs, and sideways loads reach the bases. Uprights are also checked for buckling.</p>
+      {res.error ? <p className="hint" style={{ color: 'var(--warn)' }}>{res.error}</p> : <>
+        <label className="chk"><input type="checkbox" checked={showDeflected} onChange={(e) => set({ showDeflected: e.target.checked })} /> Show deflected shape in 3D (exaggerated)</label>
+        <p className="hint">{res.nodes} nodes · {res.cases.length} load case{res.cases.length === 1 ? '' : 's'}: {res.cases.map((c) => c.name).join(', ')}{res.cases.length === 1 ? '. Turn on weather for wind cases.' : ''}</p>
+        {res.warnings.filter((w) => w.level !== 'info').slice(0, 12).map((w, i) => (
+          <div key={i} className="li" onClick={() => w.id && select([w.id])}><div className="t"><div className="b" style={{ color: w.level === 'error' ? 'var(--bad)' : 'var(--warn)' }}>{w.text}</div></div></div>
+        ))}
+        <h4>Members</h4>
+        {res.members.slice(0, 30).map((m) => (
+          <div key={m.id} className="li" onClick={() => select([m.id])} title={`Worst in: ${caseName(m.caseId)}`}>
+            <div className="t">
+              <div className="a">{m.name} <span className="hint">{m.role === 'upright' ? 'upright' : 'span'}</span></div>
+              <UtilBar u={m.util} />
+              <div className="b" style={{ whiteSpace: 'normal' }}>
+                M {m.momentKNm.toFixed(2)} / {m.allowMomentKNm.toFixed(1)} kNm · V {m.shearKN.toFixed(2)} / {m.allowShearKN.toFixed(1)} kN
+                {m.allowAxialKN ? ` · N ${m.axialKN.toFixed(1)} / ${m.allowAxialKN.toFixed(0)} kN` : ''}
+                {` · ${m.role === 'upright' ? 'sway' : 'sag'} ${m.deflectionMm.toFixed(1)} mm (limit ${m.deflectionLimitMm.toFixed(0)})`}
+              </div>
+            </div>
+            <Util u={m.util} />
+          </div>
+        ))}
+        <h4>Reactions</h4>
+        {res.cases.length > 1 && (
+          <select value={caseId} onChange={(e) => setCaseId(e.target.value)} style={{ marginBottom: 6 }}>
+            <option value="worst">Worst case</option>
+            {res.cases.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        )}
+        <div className="production-table"><table className="grid-table">
+          <thead><tr><th>Point</th><th>Down</th><th>Sideways</th><th>Base moment</th><th>Rating</th></tr></thead>
+          <tbody>{res.reactions.map((r) => {
+            const c = caseId === 'worst' ? undefined : r.byCase[caseId]
+            const side = c ? Math.hypot(c.fx, c.fy) : Math.max(0, ...Object.values(r.byCase).map((v) => Math.hypot(v.fx, v.fy)))
+            const mom = c ? c.m : Math.max(0, ...Object.values(r.byCase).map((v) => v.m ?? 0))
+            return (
+              <tr key={r.id} onClick={() => select([r.id])} style={{ cursor: 'pointer', color: r.uplift ? 'var(--bad)' : undefined }}>
+                <td>{r.name}</td><td>{kg(reactionKg(r))}{r.uplift ? ' (lifts)' : ''}</td><td>{kg(side)}</td>
+                <td>{r.kind === 'base' && mom !== undefined ? `${mom.toFixed(0)} kg·m` : '—'}</td>
+                <td>{r.capacityKg ? kg(r.capacityKg) : r.kind === 'base' ? 'floor' : '—'}</td>
+              </tr>
+            )
+          })}</tbody>
+        </table></div>
+        <h4>One motor failure</h4>
+        <p className="hint">Takes each motor out in turn (a failed motor or chain, or one left slack at trim) and solves again under self weight and loads.</p>
+        <div className="btns"><button className="btn small" onClick={() => setFailures(motorFailure(project, analysis))}>Run motor failure check</button></div>
+        {failures && (failures.length ? <div className="production-table"><table className="grid-table">
+          <thead><tr><th>Motor out</th><th>Result</th><th>Worst other motor</th><th>Worst truss</th></tr></thead>
+          <tbody>{failures.map((f) => (
+            <tr key={f.hoistId} onClick={() => select([f.hoistId])} style={{ cursor: 'pointer', color: f.collapses || f.worstHoist?.over || (f.worstMember?.util ?? 0) > 1 ? 'var(--bad)' : undefined }}>
+              <td>{f.name}</td>
+              <td>{f.collapses ? 'No other load path: the truss drops' : f.worstHoist?.over || (f.worstMember?.util ?? 0) > 1 ? 'Overloads' : 'Holds'}</td>
+              <td>{f.worstHoist ? `${f.worstHoist.name} ${kg(f.worstHoist.kg)}${f.worstHoist.capacityKg ? ` of ${kg(f.worstHoist.capacityKg)}` : ''}` : '—'}</td>
+              <td>{f.worstMember ? `${f.worstMember.name} ${Math.round(f.worstMember.util * 100)}%` : '—'}</td>
+            </tr>
+          ))}</tbody>
+        </table></div> : <p className="hint">No motors in the rig.</p>)}
+      </>}
+    </div>
+  )
+}

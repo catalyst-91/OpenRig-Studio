@@ -1,6 +1,7 @@
 // Printable engineer's summary: motor and truss figures, continuous runs, bridles and every assumption.
 import { useMemo, useState } from 'react'
 import { analyse } from '../engine/analysis'
+import { motorFailure, solveFrame } from '../engine/frame3d'
 import { assumptions, bridleChecks, solveChains } from '../engine/structural'
 import { escField, fieldPdf, table } from '../export/fieldReports'
 import { plotSvg } from '../export/plot'
@@ -31,6 +32,14 @@ export function EngineerSummary() {
   const save = async () => {
     try {
       const plan = plotSvg(project, a, { kind: 'rigging', width: 1100, height: 640 }, library.userSpeakers)
+      const frame = solveFrame(project, a)
+      const fails = frame.error ? [] : motorFailure(project, a)
+      const framePages = frame.error ? [] : [
+        { title: "Engineer's summary · 3D frame", body: '<p>All truss, uprights and joints solved together as one frame. Load cases: ' + escField(frame.cases.map((c) => c.name).join(', ')) + '.</p>' +
+          table(['Member', 'Role', 'Use', 'Worst case', 'Moment kNm', 'Shear kN', 'Axial kN', 'Axial allow kN', 'Sag / sway mm'], frame.members.map((m) => [m.name, m.role, pct(m.util), frame.cases.find((c) => c.id === m.caseId)?.name ?? '', m.momentKNm.toFixed(2) + ' / ' + m.allowMomentKNm, m.shearKN.toFixed(2) + ' / ' + m.allowShearKN, m.axialKN.toFixed(1), m.allowAxialKN ? m.allowAxialKN.toFixed(0) : '—', m.deflectionMm.toFixed(1) + ' (' + m.deflectionLimitMm.toFixed(0) + ')'])) +
+          '<h2>Reactions</h2>' + table(['Point', 'Kind', ...frame.cases.map((c) => c.name), 'Rating'], frame.reactions.map((r) => [r.name, r.kind === 'base' ? 'upright base' : 'motor', ...frame.cases.map((c) => r.byCase[c.id] ? kg(r.byCase[c.id].fz) + (r.byCase[c.id].fx || r.byCase[c.id].fy ? ' / ' + kg(Math.hypot(r.byCase[c.id].fx, r.byCase[c.id].fy)) + ' side' : '') : '—'), r.capacityKg ? kg(r.capacityKg) : '—'])) },
+        ...(fails.length ? [{ title: "Engineer's summary · one motor failure", body: table(['Motor out', 'Result', 'Worst other motor', 'Worst truss'], fails.map((f) => [f.name, f.collapses ? 'No other load path' : f.worstHoist?.over || (f.worstMember?.util ?? 0) > 1 ? 'Overloads' : 'Holds', f.worstHoist ? f.worstHoist.name + ' ' + kg(f.worstHoist.kg) : '—', f.worstMember ? f.worstMember.name + ' ' + pct(f.worstMember.util) : '—'])) }] : [])
+      ]
       const pages = [
         { title: "Engineer's summary · totals and assumptions", body: table(['Item', 'Value'], [['Flown weight', kg(a.totals.flownKg)], ['Ground-supported weight', kg(a.totals.groundKg)], ['Motors / points', a.totals.hoists], ['Fixtures', a.totals.fixtures]]) +
           '<h2>Assumptions</h2><ol>' + list.map((x) => '<li>' + escField(x) + '</li>').join('') + '</ol>' +
@@ -39,7 +48,8 @@ export function EngineerSummary() {
         { title: "Engineer's summary · motors", body: table(['Motor', 'Type', 'Hook load (pieces)', 'Worst case incl. continuous', 'Design load', 'Capacity', 'Use', 'Load to structure'], hoistRows) },
         { title: "Engineer's summary · truss", body: table(['Truss', 'Length', 'Supports', 'Total load', 'Bending', 'Shear', 'Deflection use', 'Max deflection'], trussRows) },
         ...(chainRows.length ? [{ title: "Engineer's summary · continuous runs", body: '<p>Each run is solved as one beam with rigid joints, compared with each piece simply supported on its own motors.</p>' + table(['Run', 'Motor', 'Position', 'Piece by piece', 'Continuous', 'Change'], chainRows) }] : []),
-        ...(bridleRows.length ? [{ title: "Engineer's summary · bridles", body: table(['Bridle', 'Load', 'Included angle', 'Legs from vertical', 'Leg tension', 'Sideways pull', 'Checks'], bridleRows) }] : [])
+        ...(bridleRows.length ? [{ title: "Engineer's summary · bridles", body: table(['Bridle', 'Load', 'Included angle', 'Legs from vertical', 'Leg tension', 'Sideways pull', 'Checks'], bridleRows) }] : []),
+        ...framePages
       ]
       const file = await window.api.savePdf(project.name + " - Engineer's summary.pdf", fieldPdf(project, pages), true, 'A3')
       if (file) setStatus('Saved ' + file)

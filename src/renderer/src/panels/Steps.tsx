@@ -1,4 +1,5 @@
 import { VendorCatalogue } from './VendorCatalogue'
+import { FrameCheck } from './FrameCheck'
 import { WeatherPanel } from './WeatherPanel'
 import { StageDetails } from './StageDetails'
 import { LayersPanel } from './LayersPanel'
@@ -846,6 +847,7 @@ function StructuralStep({ analysis }: { analysis: Analysis }) {
     <>
       <label className="chk"><input type="checkbox" checked={heatmap} onChange={(e) => set({ heatmap: e.target.checked })} /> Show utilisation heat map in 3D</label>
       <HangChecker analysis={analysis} />
+      <FrameCheck analysis={analysis} />
       <div className="section" style={{ marginTop: 8 }}>
         <h4>Design settings</h4>
         <Field label="Dynamic factor"><Num value={settings.defaultDynamicFactor} step={0.05} onChange={(v) => commit((p) => { p.settings.defaultDynamicFactor = v })} /></Field>

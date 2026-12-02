@@ -142,6 +142,8 @@ interface State {
   showLabels: boolean
   showBeams: boolean
   heatmap: boolean
+  /** draw the 3D frame solver's deflected shape, exaggerated */
+  showDeflected: boolean
   showExport: boolean
   alignUnderlayId?: string
   crewTab?: import('../panels/CrewPlanning').CrewTab
@@ -229,6 +231,7 @@ export const useStore = create<State>((set, get) => ({
   showLabels: true,
   showBeams: true,
   heatmap: false,
+  showDeflected: false,
   showExport: false,
   showTools: null,
   showVenueTemplates: false,

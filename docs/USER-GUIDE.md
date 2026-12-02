@@ -412,3 +412,15 @@ Episodes **40–57** are in the separate **Male Australian narration** video col
 | 55 | Show modes | Show-day desk → Show modes |
 | 56 | Equipment data sources | Show-day desk → Data sources |
 | 57 | Console update preview | Console Export → Console round-trip review |
+
+## 3D frame check
+
+Structural Check → **3D frame check** solves the whole rig as one 3D frame: every horizontal truss, upright and joint together, with motors as springs (chain stretch, pendulum sideways) and upright bases held on their plates. Load shares through grids, crossings and ground-support roofs the way it does in the real structure, and sideways loads reach the bases.
+
+- **Load cases.** Self weight + loads always. With weather turned on, it adds wind from four directions on top of that, and wind on self weight alone (the case for uplift and slack chains). Truss is taken at 30 % solidity (Cf 1.6), screens at Cf 1.3.
+- **Members.** Moment and shear against the truss tables. Uprights, and any span in real compression, also get a column buckling check with bending interaction (N/Nallow + M/Mallow). Free-standing uprights are taken as cantilevers (K ≈ 2.1). Sag is limited to span/L (your deflection limit), cantilevers to 2L/L, and head sway to h/100.
+- **Reactions.** Every motor and upright base for every case: down load, sideways force and base moment. Uplift (a chain going slack or a base lifting) is flagged.
+- **Deflected shape.** Tick *Show deflected shape* to draw the solved shape in 3D, exaggerated and coloured by utilisation.
+- **One motor failure.** Takes each motor out in turn and solves again. It shows whether the load finds another path, and which motor or truss then carries the most.
+
+The engineer's summary PDF includes the frame results and the motor-failure table. These are working-load checks against manufacturer tables. They support the structural engineer; they don't replace them.
