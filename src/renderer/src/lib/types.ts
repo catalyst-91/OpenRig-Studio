@@ -388,6 +388,8 @@ export interface Project {
   units: 'metric' | 'imperial'
   objects: SceneObj[]
   fixtureTypes: Record<string, FixtureType>
+  /** named focus for every fixture: recorded, recalled, printed as focus charts and sent to the console */
+  focusPalettes?: import('../engine/focusPalettes').FocusPalette[]
   layers: { name: string; visible: boolean; color: string; locked?: boolean }[]
   classes?: Partial<Record<import('../engine/classes').ClassId, import('../engine/classes').ClassState>>
   savedViews?: SavedView[]
