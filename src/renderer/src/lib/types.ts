@@ -457,6 +457,8 @@ export interface Project {
   seatingSections?: import('../engine/seatingSections').SeatingSection[]
   /** carbon report inputs */
   carbon?: Partial<import('../engine/carbon').CarbonSettings>
+  /** saved scripts and plugins */
+  scripts?: import('../engine/scripting').ShowScript[]
 }
 
 export interface SavedView {
