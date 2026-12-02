@@ -46,6 +46,8 @@ import { WeatherParticles, WeatherSky } from './WeatherLayer'
 let glRef: THREE.WebGLRenderer | null = null
 let sceneRef: THREE.Scene | null = null
 let camRef: THREE.Camera | null = null
+/** The live renderer and scene of the main view, for 3D export and VR. */
+export const liveThree = () => (glRef && sceneRef && camRef ? { gl: glRef, scene: sceneRef, camera: camRef } : null)
 export function captureViewport(): string | null {
   if (!glRef || !sceneRef || !camRef) return null
   glRef.render(sceneRef, camRef)
@@ -214,7 +216,7 @@ function Pane({ analysis, checkMarks, paused, primary, view }: {
         )}
         {renderMode === 'real' && <VenueFloor />}
         <Suspense fallback={null}>
-          <group rotation={[-Math.PI / 2, 0, 0]}>
+          <group name="openrig-stage" rotation={[-Math.PI / 2, 0, 0]}>
             <Scene analysis={analysis} checkMarks={checkMarks} primary={primary} view={view} />
             <MeasureLayer />
             {weather?.on && renderMode !== 'white-wireframe' && <WeatherParticles w={weather} />}
