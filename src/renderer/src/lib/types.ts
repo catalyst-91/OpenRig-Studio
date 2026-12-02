@@ -252,6 +252,8 @@ export interface BoxObj extends BaseObj {
   effectId?: string
   /** previz for lasers, cold sparks and CO2 */
   sfx?: import('../engine/sfx').SfxSettings
+  /** safety distances for this effect, overriding the defaults */
+  sfxZone?: Partial<import('../engine/sfxSafety').SfxZone>
   /** reflects laser and spot beams from its largest faces */
   mirror?: boolean
   /** ballast tied to this upright (its id), on its plate or at the end of its outrigger */
@@ -439,6 +441,7 @@ export interface Project {
   }
   power?: Partial<import('../engine/power').PowerSettings>
   generator?: Partial<import('../engine/generator').GeneratorSettings>
+  egress?: Partial<import('../engine/egress').EgressSettings>
 }
 
 export interface SavedView {

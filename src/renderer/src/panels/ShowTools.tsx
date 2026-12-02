@@ -1,3 +1,5 @@
+import { EgressPanel } from './EgressPanel'
+import { SfxSafetyPanel } from './SfxSafetyPanel'
 import { TechSpecPanel } from './TechSpecPanel'
 import { ForecastPanel } from './ForecastPanel'
 import { CamerasPanel } from './CamerasPanel'
@@ -194,6 +196,8 @@ export function ShowTools() {
     {tab === 'timeline' && <LoadInTimeline />}
     {tab === 'engineer' && <EngineerSummary />}
     {tab === 'rig-changes' && <RigChanges />}
+    {tab === 'egress' && <EgressPanel />}
+    {tab === 'sfx-safety' && <SfxSafetyPanel />}
     {tab === 'tech-spec' && <TechSpecPanel />}
     {tab === 'forecast' && <ForecastPanel />}
     {tab === 'cameras' && <CamerasPanel />}

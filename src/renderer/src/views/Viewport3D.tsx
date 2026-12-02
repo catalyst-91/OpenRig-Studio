@@ -21,6 +21,7 @@ import { TIERS, stepTier } from '../engine/perf'
 import { BoxMesh, BridleLines, FixtureMesh, FocusMesh, HoistMesh, SpeakerMesh, TrussMesh, eulerOf } from './meshes'
 import { findSpeaker, findTruss } from '../library/builtin'
 import { solveFrame } from '../engine/frame3d'
+import { sfxSafety } from '../engine/sfxSafety'
 import { useLive } from '../lib/live'
 import { aimHeight, performerAt } from '../engine/tracking'
 import { fov as camFov } from '../engine/cameras'
@@ -318,6 +319,23 @@ function CameraFrustums() {
       <mesh position={P}><boxGeometry args={[0.35, 0.35, 0.3]} /><meshStandardMaterial color="#c43b3b" /></mesh>
       <Line points={[P, corners[0], corners[1], P, corners[2], corners[3], P, corners[0], corners[3], corners[2], corners[1]]} color="#e05555" lineWidth={1} />
       <Html center position={[c.pos.x, c.pos.y, c.pos.z + 0.4]} style={{ pointerEvents: 'none' }}><span className="label3d">{c.name} · {c.focalMm} mm</span></Html>
+    </group>
+  })}</>
+}
+
+function SfxZones() {
+  const on = useStore((s) => s.showTools === 'sfx-safety')
+  const project = useStore((s) => s.project)
+  const rows = useMemo(() => (on ? sfxSafety(project) : []), [on, project])
+  if (!on) return null
+  return <>{rows.filter((r) => r.kind !== 'laser' && r.kind !== 'fog').map((r) => {
+    const o = project.objects.find((x) => x.id === r.id)
+    if (!o || o.kind !== 'box') return null
+    const top = o.pos.z + o.size.z / 2
+    const col = r.level === 'error' ? '#e04848' : '#3fbf6a'
+    return <group key={r.id} position={[o.pos.x, o.pos.y, top]}>
+      <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0, r.zone.overheadM / 2]}><cylinderGeometry args={[r.zone.sideM, r.zone.sideM, r.zone.overheadM, 32, 1, true]} /><meshBasicMaterial color={col} transparent opacity={0.16} side={2} depthWrite={false} /></mesh>
+      <mesh position={[0, 0, -top + 0.02]}><ringGeometry args={[Math.max(0, r.zone.audienceM - 0.08), r.zone.audienceM, 64]} /><meshBasicMaterial color={col} side={2} /></mesh>
     </group>
   })}</>
 }
@@ -1073,6 +1091,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
       <LiveTrackers />
       <Performers />
       <CameraFrustums />
+      <SfxZones />
       {primary && <HoverCard />}
       {project.objects.map((o) => (o.kind === 'hoist' && !build?.hidden.has(o.id) ? <BridleLines key={'b' + o.id} o={o} /> : null))}
       {showTransform && !directDrag && target && (centrePivot > 0 ? <primitive object={pivot} /> : null)}
