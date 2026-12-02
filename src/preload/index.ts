@@ -61,6 +61,7 @@ const api = {
     ipcRenderer.on('psn:trackers', h)
     return () => { ipcRenderer.removeListener('psn:trackers', h) }
   },
+  weatherForecast: (lat: number, lon: number, start: string, end: string): Promise<unknown> => ipcRenderer.invoke('weather:forecast', lat, lon, start, end),
   mediaSources: () => ipcRenderer.invoke('media:sources'),
   askCamera: () => ipcRenderer.invoke('media:askCamera'),
   updateCheck: () => ipcRenderer.invoke('update:check'),

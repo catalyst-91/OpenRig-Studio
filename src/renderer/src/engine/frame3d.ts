@@ -436,7 +436,7 @@ function assembleAndSolve(m: Model, F0: Float64Array, opts: SolveOpts, cables: S
 function windVector(m: Model, dirFromDeg: number, q: number) {
   // wind blows from dirFrom (0° = from upstage, matching the weather panel) towards the opposite side
   const a = (dirFromDeg * Math.PI) / 180
-  const w = { x: Math.sin(a), y: -Math.cos(a), z: 0 }
+  const w = { x: -Math.sin(a), y: -Math.cos(a), z: 0 }
   const F = new Float64Array(m.nodes.length * 6)
   for (const s of m.windAreas) {
     let proj = s.area

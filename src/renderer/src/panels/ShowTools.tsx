@@ -1,3 +1,5 @@
+import { TechSpecPanel } from './TechSpecPanel'
+import { ForecastPanel } from './ForecastPanel'
 import { CamerasPanel } from './CamerasPanel'
 import { TrackingPanel } from './TrackingPanel'
 import { GeneratorPlanPanel } from './GeneratorPlan'
@@ -192,6 +194,8 @@ export function ShowTools() {
     {tab === 'timeline' && <LoadInTimeline />}
     {tab === 'engineer' && <EngineerSummary />}
     {tab === 'rig-changes' && <RigChanges />}
+    {tab === 'tech-spec' && <TechSpecPanel />}
+    {tab === 'forecast' && <ForecastPanel />}
     {tab === 'cameras' && <CamerasPanel />}
     {tab === 'tracking' && <TrackingPanel />}
     {tab === 'generator' && <GeneratorPlanPanel />}

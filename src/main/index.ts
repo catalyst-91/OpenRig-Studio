@@ -385,6 +385,15 @@ ipcMain.handle('dmx:joinSacn', (_e, u: number) => dmx.joinSacn(u))
 ipcMain.on('dmx:local', (_e, u: number, values: { ch: number; v: number }[]) => dmx.setLocal(u, values))
 ipcMain.on('dmx:sendArtnet', (_e, target: string, u: number, values: Uint8Array) => dmx.sendArtnet(target, u, values))
 
+// ---------- weather forecast (Open-Meteo, no key): only the site's latitude/longitude and dates are sent ----------
+ipcMain.handle('weather:forecast', async (_e, lat: number, lon: number, start: string, end: string) => {
+  if (![lat, lon].every(Number.isFinite) || !/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) throw new Error('Enter the site latitude, longitude and show date.')
+  const q = new URLSearchParams({ latitude: lat.toFixed(4), longitude: lon.toFixed(4), hourly: 'temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m,wind_direction_10m', wind_speed_unit: 'ms', timezone: 'auto', start_date: start, end_date: end })
+  const r = await fetch('https://api.open-meteo.com/v1/forecast?' + q.toString(), { headers: { 'User-Agent': 'OpenRig-Studio' } })
+  if (!r.ok) throw new Error(`Forecast service: ${r.status} ${(await r.text()).slice(0, 200)}`)
+  return r.json()
+})
+
 // ---------- console link: Eos / grandMA3 OSC, PosiStageNet, CITP ----------
 ipcMain.handle('link:eosConnect', (_e, host: string, tx: number, rx: number) => link.eosConnect(host, tx, rx))
 ipcMain.handle('link:eosPatch', () => link.eosPullPatch())
