@@ -430,6 +430,7 @@ export interface Project {
     audio?: AudioSettings
   }
   power?: Partial<import('../engine/power').PowerSettings>
+  generator?: Partial<import('../engine/generator').GeneratorSettings>
 }
 
 export interface SavedView {

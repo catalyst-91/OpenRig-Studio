@@ -1,3 +1,4 @@
+import { GeneratorPlanPanel } from './GeneratorPlan'
 import { ConsoleLinkPanel } from './ConsoleLink'
 import { FocusPalettes } from './FocusPalettes'
 import { RigChanges } from './RigChanges'
@@ -189,6 +190,7 @@ export function ShowTools() {
     {tab === 'timeline' && <LoadInTimeline />}
     {tab === 'engineer' && <EngineerSummary />}
     {tab === 'rig-changes' && <RigChanges />}
+    {tab === 'generator' && <GeneratorPlanPanel />}
     {tab === 'console-link' && <ConsoleLinkPanel />}
     {tab === 'focus' && <FocusPalettes />}
     {tab === 'audio-patch' && <AudioPatch />}
