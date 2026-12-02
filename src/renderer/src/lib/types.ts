@@ -453,6 +453,8 @@ export interface Project {
   kinetics?: import('../engine/kinetics').KineticArray[]
   /** off-site noise receivers and the show level at the mix position */
   noise?: Partial<import('../engine/noise').NoiseSettings>
+  /** drawn seating sections that fill and re-flow themselves */
+  seatingSections?: import('../engine/seatingSections').SeatingSection[]
 }
 
 export interface SavedView {

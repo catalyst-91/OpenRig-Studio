@@ -11,7 +11,7 @@ import { create } from 'zustand'
 import type { Vec3 } from '../lib/types'
 import { Environment, Lightformer, Line, Grid, Html, OrbitControls, OrthographicCamera, PerspectiveCamera, PerformanceMonitor, TransformControls } from '@react-three/drei'
 import * as THREE from 'three'
-import { useStore, makeTruss, makeHoist, makeFixture, makeArray, makeBox, makeFocus, liveCamera, type CamView } from '../lib/store'
+import { useStore, uid, makeTruss, makeHoist, makeFixture, makeArray, makeBox, makeFocus, liveCamera, type CamView } from '../lib/store'
 import { classVisible, isLocked } from '../engine/classes'
 import { SNAP_LABEL, snapObject } from '../engine/snapping'
 import { PlanSymbol } from './symbols'
@@ -40,6 +40,7 @@ import { isBeam } from '../engine/joints'
 import { SplOverlay, SplLegend } from '../panels/AudioTools'
 import { SIGHT_COLOURS } from '../engine/sightlines'
 import { STATUS_COLOURS, STATUS_LABEL, type SeatStatus } from '../engine/seatKills'
+import { newSection } from '../engine/seatingSections'
 import { VenueInstances } from './VenueInstances'
 import { AudienceLayer } from './Audience'
 import { ShowDriver } from './ShowDriver'
@@ -224,6 +225,7 @@ function Pane({ analysis, checkMarks, paused, primary, view }: {
           <group name="openrig-stage" rotation={[-Math.PI / 2, 0, 0]}>
             <Scene analysis={analysis} checkMarks={checkMarks} primary={primary} view={view} />
             <MeasureLayer />
+            <SectionLayer />
             {weather?.on && renderMode !== 'white-wireframe' && <WeatherParticles w={weather} />}
           </group>
         </Suspense>
@@ -491,6 +493,75 @@ export function addMeasurePoint(p: Vec3) {
   const q = { x: r(p.x), y: r(p.y), z: r(p.z) }
   useMeasure.setState((s) => ({ pts: s.pts.length >= 2 ? [q] : [...s.pts, q] }))
 }
+/** A click while drawing a seating section or an aisle. */
+function addPolyPoint(q: { x: number; y: number }) {
+  const st = useStore.getState(), dp = st.drawPoly
+  if (!dp) return
+  const pts = dp.pts
+  if (dp.mode === 'aisle') {
+    if (!pts.length) { st.set({ drawPoly: { ...dp, pts: [q] } }); return }
+    finishPoly([pts[0], q])
+    return
+  }
+  // a click on the first point closes the boundary
+  if (pts.length >= 3 && Math.hypot(q.x - pts[0].x, q.y - pts[0].y) < 0.6) { finishPoly(pts); return }
+  st.set({ drawPoly: { ...dp, pts: [...pts, q] } })
+}
+export function finishPoly(pts = useStore.getState().drawPoly?.pts ?? []) {
+  const st = useStore.getState(), dp = st.drawPoly
+  if (!dp) return
+  st.set({ drawPoly: undefined, showTools: 'seating-sections' })
+  if (dp.mode === 'aisle' && pts.length === 2 && dp.sectionId) {
+    st.commit((p) => { const s = p.seatingSections?.find((x) => x.id === dp.sectionId); if (s) s.aisles.push({ id: uid(), a: pts[0], b: pts[1], width: 1.5 }) })
+  } else if (dp.mode === 'section' && pts.length >= 3) {
+    st.commit((p) => { const n = (p.seatingSections?.length ?? 0) + 1; (p.seatingSections ??= []).push(newSection(pts, `Section ${n}`, uid())) })
+  }
+}
+
+/** Seating section outlines, aisles, data tags, and the boundary being drawn. */
+function SectionLayer() {
+  const sections = useStore((s) => s.project.seatingSections)
+  const dp = useStore((s) => s.drawPoly)
+  const set = useStore((s) => s.set)
+  useEffect(() => {
+    if (!dp) return
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') set({ drawPoly: undefined })
+      else if (e.key === 'Enter') finishPoly()
+      else if (e.key === 'Backspace') set({ drawPoly: { ...dp, pts: dp.pts.slice(0, -1) } })
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [dp, set])
+  const line = (pts: { x: number; y: number }[], z: number, closed: boolean, color: string, dashed = false) => {
+    const g = new THREE.BufferGeometry().setFromPoints([...pts, ...(closed ? [pts[0]] : [])].map((q) => new THREE.Vector3(q.x, q.y, z)))
+    const m = dashed ? new THREE.LineDashedMaterial({ color, dashSize: 0.4, gapSize: 0.25, depthTest: false }) : new THREE.LineBasicMaterial({ color, depthTest: false })
+    const l = new THREE.Line(g, m)
+    if (dashed) l.computeLineDistances()
+    l.renderOrder = 5
+    return <primitive object={l} />
+  }
+  return (
+    <group>
+      {(sections ?? []).map((s) => {
+        const c = s.boundary.reduce((a, q) => ({ x: a.x + q.x / s.boundary.length, y: a.y + q.y / s.boundary.length }), { x: 0, y: 0 })
+        const z = (s.z ?? 0) + 0.03
+        return <group key={s.id}>
+          {s.boundary.length >= 2 && line(s.boundary, z, true, '#d7a24a')}
+          {s.aisles.map((a) => <group key={a.id}>{line([a.a, a.b], z, false, '#d7a24a', true)}</group>)}
+          {s.count && <Html position={[c.x, c.y, z + 0.2]} center style={{ pointerEvents: 'none' }} zIndexRange={[20, 10]}>
+            <div className="section-tag"><b>{s.name}</b><span>{s.count.tables ? `${s.count.tables} tables · ` : ''}{s.count.chairs} chairs</span><span>{(s.spacingX * 1000).toFixed(0)} × {(s.spacingY * 1000).toFixed(0)} mm · {s.angle}°</span></div>
+          </Html>}
+        </group>
+      })}
+      {dp && dp.pts.length > 0 && <group>
+        {dp.pts.length >= 2 && line(dp.pts, 0.05, false, '#5aa0e6')}
+        {dp.pts.map((q, i) => <mesh key={i} position={[q.x, q.y, 0.05]}><sphereGeometry args={[i === 0 ? 0.18 : 0.1, 12, 8]} /><meshBasicMaterial color={i === 0 ? '#ffb020' : '#5aa0e6'} depthTest={false} /></mesh>)}
+      </group>}
+    </group>
+  )
+}
+
 function MeasureLayer() {
   const on = useStore((s) => s.measure)
   const pts = useMeasure((s) => s.pts)
@@ -732,6 +803,12 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
       if (obj) addCableWaypoint({ objectId: id, pos: { ...obj.pos } }, obj.name)
       return
     }
+    if (useStore.getState().drawPoly && e.button === 0) {
+      e.stopPropagation()
+      const sn = snap || 0.001
+      addPolyPoint({ x: Math.round(e.point.x / sn) * sn, y: Math.round(-e.point.z / sn) * sn })
+      return
+    }
     if (placing || e.button !== 0) return
     e.stopPropagation()
     if (useStore.getState().measure) {
@@ -805,6 +882,12 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
       e.stopPropagation()
       const sn = snap || 0.001
       addCableWaypoint({ pos: { x: Math.round(e.point.x / sn) * sn, y: Math.round(-e.point.z / sn) * sn, z: 0 } })
+      return
+    }
+    if (useStore.getState().drawPoly && e.button === 0) {
+      e.stopPropagation()
+      const sn = snap || 0.001
+      addPolyPoint({ x: Math.round(e.point.x / sn) * sn, y: Math.round(-e.point.z / sn) * sn })
       return
     }
     if (useStore.getState().measure && !placing && e.button === 0) {

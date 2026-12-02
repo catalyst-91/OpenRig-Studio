@@ -645,3 +645,6 @@ table.keys td:first-child { width: 150px; }
 .schematic .sch-note { font-size: 10px; fill: #5c626c; }
 .schematic .sch-box { fill: rgba(68,126,234,.15); stroke: #447eea; stroke-dasharray: 4 3; }
 .pop.schematic-pop .pop-panel { width: auto; max-width: min(600px, 90vw); }
+
+.section-tag { background: rgba(20,23,28,.92); border: 1px solid #d7a24a; border-radius: 3px; padding: 3px 7px; font-size: 11px; color: var(--text); white-space: nowrap; display: flex; flex-direction: column; line-height: 1.35; }
+.section-tag span { color: var(--text-dim); }

@@ -11,6 +11,7 @@ import { applyJoint, findJoints, type JointCandidate } from '../engine/joints'
 import { analyse } from '../engine/analysis'
 import { isLocked } from '../engine/classes'
 import { followTable } from '../engine/tableSeating'
+import { reflowSeating } from '../engine/seatingSections'
 import { applyResizes, followResizes, gapResizes, type TrussResize } from '../engine/trussResize'
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
@@ -129,6 +130,8 @@ interface State {
   hoverId?: string
   snapHint?: { pos: Vec3; label: string } | null
   measure: boolean
+  /** drawing a seating section boundary or an aisle on the plan */
+  drawPoly?: { mode: 'section' | 'aisle'; sectionId?: string; pts: { x: number; y: number }[] }
   showPalette: boolean
   showShortcuts: boolean
   frameReq: number
@@ -155,7 +158,7 @@ interface State {
   killShade?: Record<string, import('../engine/seatKills').SeatStatus>
   /** load-in step-through in 3D: the minute of the build being shown */
   buildMinute?: number
-  showTools: 'preflight' | 'revisions' | 'handover' | 'cables' | 'pick' | 'variants' | 'crew' | 'loadin' | 'field' | 'preview' | 'signals' | 'readings' | 'impact' | 'failure' | 'assemblies' | 'merge' | 'drafting' | 'drawings' | 'finder' | 'survey' | 'restore' | 'issue' | 'substitute' | 'align' | 'scale' | 'crew-planning' | 'spec-review' | 'linked-layout' | 'roof-options' | 'problem-snapshots' | 'show-day' | 'audio-patch' | 'venue-drawing' | 'sightlines' | 'timeline' | 'focus' | 'console-link' | 'generator' | 'tracking' | 'cameras' | 'forecast' | 'tech-spec' | 'sfx-safety' | 'egress' | 'field-viewer' | 'walkthrough' | 'load-cells' | 'motor-cues' | 'kinetics' | 'seat-kills' | 'noise' | 'engineer' | 'rig-changes' | null
+  showTools: 'preflight' | 'revisions' | 'handover' | 'cables' | 'pick' | 'variants' | 'crew' | 'loadin' | 'field' | 'preview' | 'signals' | 'readings' | 'impact' | 'failure' | 'assemblies' | 'merge' | 'drafting' | 'drawings' | 'finder' | 'survey' | 'restore' | 'issue' | 'substitute' | 'align' | 'scale' | 'crew-planning' | 'spec-review' | 'linked-layout' | 'roof-options' | 'problem-snapshots' | 'show-day' | 'audio-patch' | 'venue-drawing' | 'sightlines' | 'timeline' | 'focus' | 'console-link' | 'generator' | 'tracking' | 'cameras' | 'forecast' | 'tech-spec' | 'sfx-safety' | 'egress' | 'field-viewer' | 'walkthrough' | 'load-cells' | 'motor-cues' | 'kinetics' | 'seat-kills' | 'noise' | 'seating-sections' | 'engineer' | 'rig-changes' | null
   showVenueTemplates: boolean
   showConsoleCompare: boolean
   cableRoute: string | null
@@ -304,6 +307,7 @@ export const useStore = create<State>((set, get) => ({
     fn(next)
     pinEquipment(next, get().library.userSpeakers)
     syncChordMounts(next)
+    reflowSeating(next)
     set({ project: next, past: [...past.slice(-199), project], future: [], dirty: true })
   },
   updateObj: (id, patch) => {

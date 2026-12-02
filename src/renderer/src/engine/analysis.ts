@@ -401,7 +401,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
       const top = { ...o.pos, z: o.pos.z + o.size.z / 2 }
       const on = o.trussMount ? attachToTruss(o, top, o.weightKg, o.name) : attachToHoist(o, top, o.weightKg) ?? attachToTruss(o, top, o.weightKg, o.name)
       if (on) attached[o.id] = on
-      else if (o.pos.z - o.size.z / 2 < .3) groundKg += o.weightKg
+      else if (o.pos.z - o.size.z / 2 < .3) groundKg += o.weightKg || 0
       else missingPick(o, top, o.weightKg, `${o.name}: flown load has no truss or motor above it.`)
     } else if (o.kind === 'box' && o.role === 'screen' && o.projection?.screenMount &&
       SCREEN_ATTACHMENTS[o.projection.screenMount.attachment].kind === 'flown' && !o.projection.surface) {
@@ -442,7 +442,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
       }
       if (where.length) attached[o.id] = [...new Set(where)].join(', ')
     } else if (o.kind === 'box') {
-      groundKg += o.weightKg
+      groundKg += o.weightKg || 0
     }
   }
 
