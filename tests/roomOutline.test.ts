@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { detectRoom, polygonArea, regionAround, simplifyClosed, surroundingSpaces, type InkMask } from '../src/renderer/src/engine/roomOutline'
+import { detectRoom, eraseDiscs, polygonArea, regionAround, simplifyClosed, surroundingSpaces, type InkMask } from '../src/renderer/src/engine/roomOutline'
+import { outlineAt, squareRoom } from '../src/renderer/src/library/roomDetect'
 
 function canvas(w: number, h: number) {
   const data = new Uint8Array(w * h)
@@ -70,5 +71,58 @@ describe('room outline', () => {
     expect(s.bbox.x0).toBeLessThan(80)
     expect(s.bbox.x1).toBeGreaterThan(320)
     expect(s.areaPx).toBeGreaterThan(260 * 200 - 200 * 140 - 3000)
+  })
+})
+
+describe('clicked outlines on a plan (10 px per metre)', () => {
+  const sheet = { widthM: 40, heightM: 30 }
+  const local = (x: number, y: number) => ({ x: x / 10 - 20, y: 15 - y / 10 })
+  // a 2 x 4 block of 1 x 2 m deck panels at (60..80, 80..160); the top-right panel is open on its right side
+  const deck = () => {
+    const c = canvas(400, 300)
+    c.rect(5, 5, 394, 294) // sheet border
+    c.rect(40, 40, 360, 260, 2) // room walls
+    for (let col = 0; col < 2; col++) for (let row = 0; row < 4; row++) c.rect(60 + col * 10, 80 + row * 20, 70 + col * 10, 100 + row * 20)
+    c.clear(80, 82, 80, 98)
+    return c
+  }
+
+  it('traces the whole deck from any panel, including one left open on a side', () => {
+    const c = deck()
+    for (const [x, y] of [[65, 90], [75, 130], [75, 90], [65, 150]]) {
+      const o = outlineAt(c.mask, sheet, local(x, y), 'stage')
+      expect(o, `click at ${x},${y}`).toBeDefined()
+      expect(o!.outline).toHaveLength(4)
+      const xs = o!.outline.map((p) => p.x), ys = o!.outline.map((p) => p.y)
+      expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(2, 0)
+      expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(8, 0)
+    }
+  })
+
+  it('squares a ragged room trace to the wall lines, not the sheet border', () => {
+    const c = canvas(400, 300)
+    c.rect(5, 5, 394, 294) // sheet border
+    c.rect(40, 40, 360, 260, 2) // walls: inner faces at 42 and 358, 42 and 258
+    // the trace: the room less a stage bay on the left, plus a door swing poking out of the top wall
+    const fill = new Uint8Array(400 * 300)
+    for (let y = 42; y <= 258; y++) for (let x = 42; x <= 358; x++) if (!(x < 90 && y > 100 && y < 200)) fill[y * 400 + x] = 1
+    for (let y = 30; y < 42; y++) for (let x = 150; x <= 170; x++) fill[y * 400 + x] = 1
+    let area = 0
+    for (const v of fill) area += v
+    const r = squareRoom(c.mask, { outline: [], areaPx: area, fill, seed: { x: 200, y: 150 }, bbox: { x0: 42, y0: 30, x1: 358, y1: 258 } }, 10)
+    expect(r.outline).toHaveLength(4)
+    expect(Math.abs(r.bbox.x0 - 42)).toBeLessThan(3)
+    expect(Math.abs(r.bbox.x1 - 358)).toBeLessThan(3)
+    expect(Math.abs(r.bbox.y0 - 42)).toBeLessThan(3)
+    expect(Math.abs(r.bbox.y1 - 258)).toBeLessThan(3)
+  })
+
+  it('keeps long wall lines when clearing furniture', () => {
+    const c = canvas(200, 100)
+    c.fill(10, 50, 190, 51) // a wall
+    c.fill(95, 40, 105, 45) // a chair
+    const out = eraseDiscs(c.mask, [{ x: 100, y: 47 }], 8, 40)
+    expect(out.data[50 * 200 + 100]).toBe(1)
+    expect(out.data[42 * 200 + 100]).toBe(0)
   })
 })

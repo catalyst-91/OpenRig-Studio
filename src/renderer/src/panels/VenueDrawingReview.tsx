@@ -203,7 +203,8 @@ function Review({ sheet, update, align }: {
     setStatus('Tracing the outline…')
     try {
       if (maskRef.current?.id !== sheet.id) maskRef.current = { id: sheet.id, mask: await maskFromDataUrl(sheet.image) }
-      const found = outlineAt(maskRef.current.mask, { widthM: sheet.widthM, heightM: sheet.heightM }, at, kind)
+      const clear = kind === 'room' ? marks.filter(furniture).map((m) => ({ x: m.x, y: m.y, r: m.kind === 'table' ? (m.width ?? 1.8) / 2 + 1.2 : m.kind === 'long-table' ? Math.min(2.5, Math.max(m.width ?? 0, m.height ?? 0) / 2 + 0.8) : undefined })) : []
+      const found = outlineAt(maskRef.current.mask, { widthM: sheet.widthM, heightM: sheet.heightM }, at, kind, clear)
       if (!found) { setStatus(kind === 'room' ? 'No closed room outline around that point. Click further inside the room, or trace the walls by hand.' : 'No closed outline around that point. Click inside the stage outline.'); return }
       update((u) => { u.venueDrawing![kind] = { ...found, label: kind === 'stage' ? u.venueDrawing!.stage?.label : undefined } })
       setStatus(kind === 'room' ? 'Room outline traced. Check it on the sheet, then add the walls.' : 'Stage outline traced. Check it on the sheet, then add the stage.')

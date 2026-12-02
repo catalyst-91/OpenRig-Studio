@@ -80,7 +80,9 @@ export function classifyHoles(ink: Uint8Array, w: number, h: number, ppm: number
     const d = (s.bw + s.bh) / 2 / ppm // table numbers printed inside take area, not extent
     const ea = s.ea / ppm, eb = s.eb / ppm
     // slightly oval rounds (drafted squashed, or with a table number inside) count as tables too
-    const oval = !s.round && s.efill > 0.9 && s.efill < 1.08 && ea / eb < 1.7 && 2 * ea >= 1.2 && 2 * ea <= 3.6
+    // a rectangle has nearly the same moments as an ellipse: an upright one fills its bounding box (an ellipse ~π/4)
+    const boxFill = s.area / (s.bw * s.bh), upright = Math.abs(((s.angle % 90) + 90) % 90 - 45) > 40
+    const oval = !s.round && s.efill > 0.9 && s.efill < 1.08 && ea / eb < 1.7 && 2 * ea >= 1.2 && 2 * ea <= 3.6 && !(upright && boxFill > 0.88)
     let kind: HoleKind | undefined
     if (oval) { out.push({ kind: 'table', x: s.x, y: s.y, length: 2 * ea, width: 2 * eb, angle, area }); continue }
     if (s.round && d >= 0.45 && d <= 3.2) kind = 'table'
@@ -90,9 +92,14 @@ export function classifyHoles(ink: Uint8Array, w: number, h: number, ppm: number
     if (!kind) continue
     out.push({ kind, x: s.x, y: s.y, length: kind === 'table' ? d : L, width: kind === 'table' ? d : W, angle: kind === 'table' ? 0 : angle, area })
   }
+  // tables have chairs and a gangway between them; spaces packed edge to edge (stage deck panels, a riser grid,
+  // carpet tiles) are not tables
+  const tables = out.filter((o) => o.kind === 'table')
+  const packed = new Set(tables.filter((o) => tables.some((q) => q !== o && Math.hypot(q.x - o.x, q.y - o.y) / ppm < 1.15 * Math.max(o.length, o.width, q.length, q.width))))
+  const kept = out.filter((o) => !packed.has(o))
   // a lone small round is a column or a symbol; cocktail layouts repeat them
-  const small = out.filter((o) => o.kind === 'table' && o.length < 0.9)
-  return small.length >= 4 ? out : out.filter((o) => !small.includes(o))
+  const small = kept.filter((o) => o.kind === 'table' && o.length < 0.9)
+  return small.length >= 4 ? kept : kept.filter((o) => !small.includes(o))
 }
 
 export interface FurnitureScale { mPerUnit: number; tables: number; seatsPerTable?: number; tableUnits?: number; chairs: number; chairUnits?: number; strong: boolean; label: string }

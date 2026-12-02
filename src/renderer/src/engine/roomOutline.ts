@@ -74,6 +74,8 @@ function flood(free: (i: number) => boolean, w: number, h: number, seed: number,
     const x = i % w, y = (i - x) / w
     if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
     if (x === 0 || y === 0 || x === w - 1 || y === h - 1) return null
+    // already too big: stop early
+    if (x1 - x0 > w * maxFrac || y1 - y0 > h * maxFrac) return null
     const n = [i - 1, i + 1, i - w, i + w]
     for (const j of n) if (!region[j] && free(j)) { region[j] = 1; queue[tail++] = j }
   }
@@ -248,7 +250,11 @@ export function detectRoom(mask: InkMask, seeds: DrawingPoint[], audience: Drawi
   }
   if (!found.length) return null
   // the margin between the building and the sheet frame spans nearly the whole page: never the room
-  const framed = found.filter((r) => r.bbox.x1 - r.bbox.x0 < mask.w * 0.8 && r.bbox.y1 - r.bbox.y0 < mask.h * 0.8)
+  // (it only wraps the room as a hole). A room that fills most of the sheet still counts when its open floor
+  // itself holds the audience: the margin's flooded space never reaches the seats.
+  const coreHolds = (r: OutlineResult) => audience.filter((p) => { const x = Math.round(p.x), y = Math.round(p.y); return x >= 0 && y >= 0 && x < mask.w && y < mask.h && !!r.core?.[y * mask.w + x] }).length
+  const framed = found.filter((r) => (r.bbox.x1 - r.bbox.x0 < mask.w * 0.8 && r.bbox.y1 - r.bbox.y0 < mask.h * 0.8) ||
+    (audience.length >= 10 && r.bbox.x1 - r.bbox.x0 < mask.w * 0.97 && r.bbox.y1 - r.bbox.y0 < mask.h * 0.97 && coreHolds(r) >= audience.length * 0.5))
   const roomSized = framed.filter((r) => !opts.minAreaPx || r.areaPx >= opts.minAreaPx)
   const cands = roomSized.length ? roomSized : framed.length ? framed : found
   const holding = (r: OutlineResult) => audience.filter((p) => pointInPolygon(p, r.outline)).length
@@ -262,14 +268,36 @@ export function detectRoom(mask: InkMask, seeds: DrawingPoint[], audience: Drawi
 }
 
 /** A copy of the mask with discs cleared (furniture symbols, so seating reads as open floor). */
-export function eraseDiscs(mask: InkMask, centres: DrawingPoint[], radiusPx: number): InkMask {
+export function eraseDiscs(mask: InkMask, centres: DrawingPoint[], radiusPx: number, keepRunPx = 0): InkMask {
   const data = mask.data.slice(), { w, h } = mask, r = Math.max(1, radiusPx), r2 = r * r
+  // a wall is a long straight line: keep any pixel on a level or upright run of ink at least keepRunPx long
+  const keep = keepRunPx > 0 ? longRuns(mask, keepRunPx) : null
   for (const c of centres) {
     const x0 = Math.max(0, Math.floor(c.x - r)), x1 = Math.min(w - 1, Math.ceil(c.x + r))
     const y0 = Math.max(0, Math.floor(c.y - r)), y1 = Math.min(h - 1, Math.ceil(c.y + r))
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if ((x - c.x) ** 2 + (y - c.y) ** 2 <= r2) data[y * w + x] = 0
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if ((x - c.x) ** 2 + (y - c.y) ** 2 <= r2 && !keep?.[y * w + x]) data[y * w + x] = 0
   }
   return { w, h, data }
+}
+
+/** Pixels on a horizontal or vertical run of ink at least `minPx` long. */
+export function longRuns(mask: InkMask, minPx: number): Uint8Array {
+  const { w, h, data } = mask, out = new Uint8Array(w * h)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w;) {
+    if (!data[y * w + x]) { x++; continue }
+    let e = x
+    while (e < w && data[y * w + e]) e++
+    if (e - x >= minPx) out.fill(1, y * w + x, y * w + e)
+    x = e
+  }
+  for (let x = 0; x < w; x++) for (let y = 0; y < h;) {
+    if (!data[y * w + x]) { y++; continue }
+    let e = y
+    while (e < h && data[e * w + x]) e++
+    if (e - y >= minPx) for (let k = y; k < e; k++) out[k * w + x] = 1
+    y = e
+  }
+  return out
 }
 
 /** A copy of the mask without small ink islands (lettering, symbols, furniture), keeping wall linework. */

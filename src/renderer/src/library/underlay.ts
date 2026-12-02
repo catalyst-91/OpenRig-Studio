@@ -168,6 +168,17 @@ export async function pdfPageUnderlay(info: PdfInfo, index: number, scaleDenomin
         angle: kind !== 'chair' && hole.length - hole.width > 0.1 ? -hole.angle : undefined })
     }
   } catch { /* seating is optional */ }
+  // the title block's cells are oblong boxes too: nothing in the title strip (or column) is furniture
+  if (isPlan && titleBlock) {
+    const b = titleBlock.box, pad = 0.02 * Math.min(vp1.width, vp1.height)
+    const strip = b.x1 - b.x0 >= b.y1 - b.y0
+    // the cells reach a little past the printed labels; furniture beside a corner title block stays
+    const reachX = 0.25 * vp1.width, reachY = 0.25 * vp1.height
+    const inTitle = (m: DrawingPoint) => strip
+      ? b.y0 > vp1.height * 0.5 && m.y >= b.y0 - pad && m.x >= b.x0 - reachX && m.x <= b.x1 + reachX
+      : b.x0 > vp1.width * 0.5 && m.x >= b.x0 - pad && m.y >= b.y0 - reachY && m.y <= b.y1 + reachY
+    result.marks = result.marks.filter((m) => !(['chair', 'table', 'long-table'].includes(m.kind) && inTitle(m)))
+  }
   // ----- legend / symbol key: drop the sample symbols, then find every other copy of each keyed symbol -----
   let legend: SheetLegend | undefined
   if (treatAsDrawing) legend = findLegend(texts.map((t) => ({ text: t.text, x: t.cx, y: t.cy, h: t.h, w: t.dir === 'h' ? t.w : 0 })), true)
