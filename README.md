@@ -1,10 +1,5 @@
 <h1 align="center">OpenRig Studio</h1>
 
-Browse the Event Lighting, Show Technology Australia, Chauvet Professional, Martin, ACME and Astera catalogues in **Lighting → Catalogues**. **Find GDTF** searches for a downloadable fixture profile. The Truss step links to Global Truss and CLS product references and includes additional section profiles.
-
-The LED library includes Absen PL2.9 Pro V2 and Plus V2 half and full cabinets and Event Pixels models. The **Panels** tab can create triangle and circle outlines using whole cabinets, then regenerate data and power runs. Flexible cabinet profiles include Absen Flex and Saturn-C, ROE Ruby-C and INFiLED Xmk3. Set the bend per cabinet and enter the verified curved-mount data in Custom hardware.
-
-
 <p align="center">
   <b>Open-source stage rigging, lighting, PA and LED planning for Windows, macOS and Linux.</b><br>
   Plan the rig, check the structure, patch and power it, then export to your console and print the drawing set.
@@ -50,7 +45,7 @@ The step bar runs in the order a show is built:
 | 5 | **Audio / PA** | ~150 speakers and flying frames with frame limits, auto-splay, CoG-balanced picks, delays, octave-band audience SPL maps and stagebox output patching |
 | 6 | **LED Walls** | Flown wall support planning, wall rigging, processor and cabling setup |
 | 7 | **Projection** | Projector and lens library, throw and edge blends, mapping previews for walls, tables and set pieces |
-| 8 | **Structural Check** | Beam analysis of every truss, hoist loads × dynamic factor, 3D heat map, connection check |
+| 8 | **Structural Check** | Beam analysis of every truss, a whole-rig 3D frame check with wind, guys and motor failure, hoist loads × dynamic factor, 3D heat map |
 | 9 | **Patch & Power** | DMX auto-patch, automatic cable runs and a phase-ordered power plan across house circuits and 3-phase distros |
 | 10 | **Visualise & DMX** | Art-Net / sACN input and output, built-in faders, media on LED walls |
 | 11 | **Plot & Paperwork** | Plots, elevations, schedules, reports, attachment pages, preflight, revisions, crew labels and handover packages |
@@ -63,6 +58,10 @@ Across every step:
 - **Lighting looks:** gobos, iris, shutters, focus, CMY/RGB mixing and gels, pan/tilt movement effects, and a hover card with universe, address, fixture number, weight and circuit.
 - **Stage objects:** a library of over 150 detailed 3D models (tables, chairs, walls, instruments, backline, foldback, FOH, cameras, barriers, effects, decor and people), plus your own GLB/OBJ models.
 - **Interface:** collapsible, swappable panels, a configurable view bar, rebindable shortcuts and command search.
+
+Browse the Event Lighting, Show Technology Australia, Chauvet Professional, Martin, ACME and Astera catalogues in **Lighting → Catalogues**. **Find GDTF** searches for a downloadable fixture profile. The Truss step links to Global Truss and CLS product references and includes additional section profiles.
+
+The LED library includes Absen PL2.9 Pro V2 and Plus V2 half and full cabinets and Event Pixels models. The **Panels** tab can create triangle and circle outlines using whole cabinets, then regenerate data and power runs. Flexible cabinet profiles include Absen Flex and Saturn-C, ROE Ruby-C and INFiLED Xmk3. Set the bend per cabinet and enter the verified curved-mount data in Custom hardware.
 
 ![Split viewports](docs/images/split-views.jpg)
 
@@ -120,6 +119,31 @@ Open **Plot & Paperwork → Show paperwork → Production details** for individu
 - **Merge shows** reads another show copy. Include the common original for a three-way conflict check. Apply selected objects, house rig points and circuits by department.
 - **Stage previews** exports a rendered storyboard from saved shots with framing details and notes. Client reviewers can open a local walkthrough video and add time-stamped, object-linked comments.
 - **Signal schematics** supports arranged sheets with device blocks, rack groups and off-page connectors. Select **Signal Schematic** in the PDF pack to include all arranged sheets, each with its own title block.
+
+## Structure, power and site planning
+
+- **3D frame check:** the whole rig solved as one frame, so load shares through grids, joints and ground-support roofs. It covers motor and base reactions with uplift flagged, upright buckling, sag and sway, wind on truss, screens and roof canopies, tension-only guy wires with anchor ballast, and line loads along spans. Choose working loads, ANSI E1.21 or EN 13814. One-motor-failure and hoist out-of-level checks, a deflected shape in 3D, and hoist and load overview PDFs.
+- **Generator and distro:** sizes the generator for running load, switch-on steps, switch-mode harmonics and chain-hoist starts, with single, dual or N+1 sets. Fuel for the show and the day, feeder sizes and volt drop to the furthest load.
+- **Weather forecast:** hourly wind, gusts, direction and rain for the site on the show day (from Open-Meteo; only the coordinates and date are sent), checked against the wind plan. The worst show hour can feed the structural wind cases.
+- **Tech spec and rider:** the rig's equipment list and headline figures as a PDF, and an incoming rider checked line by line against the rig or a house stock list.
+
+## Console link, tracking and cameras
+
+- **Console link:** pull the patch from ETC Eos over OSC and compare it with the show, and send palette and patch commands to Eos or grandMA3. PosiStageNet trackers in and out, and CITP discovery of other visualisers and consoles.
+- **Focus palettes:** record, recall and update focus palettes, print focus charts with a plan, and generate grandMA3 or Eos palette commands.
+- **Tracking previz:** performers on timed paths, with fixtures that follow them in 3D. The coverage check shows where followers lose a performer through steep tilt, long throw, set in the way or pan speed.
+- **Broadcast cameras:** cameras with real sensors and lenses, frustums in 3D and a look-through view. Checks for LED moiré, refresh-rate banding, mains flicker and high-frame-rate PWM flicker.
+
+## Audience safety
+
+- **SFX safety zones:** every flame, spark, CO2 and confetti position checked for distance to the audience and a clear column overhead, and laser beam height over the audience. Zones show in 3D, with a PDF.
+- **Crowd egress:** capacity against exit width with the widest exit lost, clearing time per exit, and walking distance from every seat to an exit around the stage and set. Blocked exits are flagged. Includes a distance plan PDF.
+
+## Share it: phones, AR and VR
+
+- **Phone field viewer:** a read-only, searchable copy of the plots, fixtures, hoists, focus and power. Share it over the local Wi-Fi with a QR code and it updates on the phones as you edit, or save it as one offline HTML file. Nothing goes to the internet.
+- **AR:** save the show as USDZ for AR Quick Look on iPhone and iPad, full size on site or at tabletop scale, or as GLB for Android, Meta Quest and Blender.
+- **VR:** with a PC VR headset connected, stand in the front row, at FOH, at the back of the house, on stage or at a show camera.
 
 ## Screenshots
 
@@ -199,8 +223,8 @@ npm run dist:win   # .exe installer (Windows, or from a Mac)
 `.github/workflows/release.yml` builds Windows, macOS and Linux installers on GitHub's runners and publishes a GitHub Release whenever a version tag is pushed:
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.4.0
+git push origin v0.4.0
 ```
 
 Installed copies check for new releases on launch and every 4 hours. Builds that support in-app installation download in the background and offer **Restart to update** once the update is ready. Ad-hoc-signed Mac builds show **Download Mac installer**. Quit OpenRig, open the downloaded DMG and replace the existing app in Applications.
