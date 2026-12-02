@@ -18,6 +18,7 @@ This guide is for people using the app. For the illustrated, clickable version, 
 8. [Render modes](#render-modes)
 9. [Views, layers and drawing tools](#views-layers-and-drawing-tools)
 10. [Beams and lighting looks](#beams-and-lighting-looks)
+11. [Show timeline and renders](#show-timeline-and-renders)
 11. [Stage objects library](#stage-objects-library)
 12. [Keyboard](#keyboard)
 13. [Files, autosave and other apps](#files-autosave-and-other-apps)
@@ -153,6 +154,14 @@ In the projection Inspector, open **Calibration & masks** for numbered test patt
   - Clicking a chair shows which table it belongs to.
 - Printed heights (ceiling, grid, stage, screen) and loads (*SWL 1t*, *500 kg each*) fill the matching fields. A legend or symbol key on the sheet teaches the importer what each symbol means. For a DWG, export it to DXF first. A DXF with layers for walls, doors, seats and the stage is read layer by layer.
 
+### What the importer reads from a sheet
+
+- **Title block**: client, event, venue, room, seating style, PAX, designer, crew chief, drawn by, dates, sheet number, paper size and printed scale. It is shown in **Interpret venue drawings**, and **Use for this project's title block** copies it into the project (existing entries are kept). Labels drawn as outlines are read with on-device text recognition on macOS.
+- **Scale**: dimension lines (each dimension stops at its arrowheads), scale bars, ratios (*1:200 @ A3*), US architectural scales (*1/4" = 1'-0"*), and the title block's SCALE value. Numbers in the title block (PAX, job numbers, dates) are never read as dimensions. When nothing is printed, banquet rounds with a ring of chairs give the scale (10 seats means a 1.8 m round). Rows of chairs give it too, if the title block says it is a seating layout.
+- **PAX check**: the chairs found are compared with the PAX in the title block.
+- **Rigging point schedules**: tables headed POINT NAME / X DIM / Y DIM / LOAD are read into named points with offsets in metres and loads in kg (pounds are converted).
+- **Image sheets**: JPG and PNG drawings can be imported too. Their text is read in tiles at high accuracy (macOS).
+
 ## Venue templates, imported paperwork and crew check-offs
 
 - In **Venue & Stage**, save a venue template with its drawings, rig points, stage pieces, access notes and reviewed date. When adding it to a show, choose whether to apply its house circuits and voltage, then confirm the venue details for the new show.
@@ -225,6 +234,18 @@ In **Venue & Stage**, **Choose set picture** uses the same picker to make a cut-
 
 On first launch the app profiles the CPU, memory and GPU and picks a quality tier. While you work it watches the frame rate, stepping quality down or back up to stay smooth.
 
+## Upright stability, ballast and ground support roofs
+
+- Select an upright (a ground-support tower or a goalpost leg) to see **Stability** in the Inspector. It finds the direction the upright would tip in and shows the factor against overturning (1.5 is needed). It counts cantilevered arms on the head, a 2.5 % notional sideways load and, outdoors, wind on the upright, its beams and any screens.
+- When the factor is too low, it offers fixes worked out from the shortfall:
+  - Ballast on the base plate.
+  - An outrigger or rear truss with ballast tied off at its end, on the side away from the tip. This is only offered when the floor behind is clear, so a wall close behind rules out a big rear structure.
+  - A tie-back to the wall at height, with the horizontal pull it must take.
+  - A wider base.
+- **Place it** adds the ballast and outrigger on the **Ballast** layer. Placed ballast counts in the check straight away.
+- **Layout Assistant → Hoists → Supported by → Ground support roof** builds towers to the floor on base plates, with a corner block on each head. The truss lines become roof beams between the blocks, side beams tie the heads together, and there is an optional roof canopy. Check every tower's stability, and outdoors use the supplier's wind and ballast tables.
+- These figures are planning guidance. Have the final structure checked by a competent person.
+
 ## Views, layers and drawing tools
 
 ![Split viewports](images/split-views.jpg)
@@ -240,6 +261,34 @@ On first launch the app profiles the CPU, memory and GPU and picks a quality tie
 - **Interface:** Settings → Interface & shortcuts swaps or collapses the side panels (`[` and `]`), picks the view-bar buttons and rebinds keys.
 
 ![Layers and classes](images/layers-classes.jpg)
+
+## Show timeline and renders
+
+Click **Timeline** above the 3D view to open the show timeline under it.
+
+1. **Load audio…** puts the music on the top track with its waveform. It is saved inside the project file. Set the tempo under the show settings (click an empty part of the editor) to snap to beats.
+2. Set the fixtures' looks in the Inspector or Programmer, then click **+ Cue** to record the selected fixtures (or all of them) at the playhead. Drag the cue's grip to set its fade.
+3. **+ Effect** adds a waveform effect on the selected fixtures. Choose the parameter (intensity, pan, tilt, colour or zoom), shape, speed, size, spread and order. Draw on the graph to make your own shape.
+4. **+ Camera** keys the current perspective view; the camera glides between keys while playing and in renders.
+5. **+ Move** keys the selected truss or set piece where it stands. Move it, go later in the show and key it again. Select a key and click **Check the move** for loads, clamps and clearances along the way.
+6. **+ Trigger** fires the selected effect units (lasers, sparks, CO2, flames, low fog, confetti) for a set time. **+ Firework** and **+ Drones** add shells and drone formations, edited on the right.
+7. **Space** plays and pauses. **Preview** shows the timeline in the scene; **Edit** shows the fixtures' own settings for programming. The radio button chases MIDI timecode.
+
+**Render video** renders the timeline one frame at a time at up to 4K and saves an MP4 with the show audio. It is slower than real time but never drops frames. **Still** (above the 3D view) saves the view at up to 8K; give it an exposure time to streak moving light like a long camera exposure.
+
+### Light levels and reflections
+
+Under **Visualise → Light levels**, tick **Show the lux map** to colour the stage floor (or a vertical plane at face height) by illuminance. Load each fixture type's IES file from the Inspector (**Photometrics → Load IES…**) for real photometrics; without one, OpenRig uses the beam angle and an estimated output. The map is direct light only: it does not account for shadows or bounce light.
+
+Tick **Mirror surface** on any set piece to reflect beams from its largest faces: laser beams bounce up to 8 times, spot beams once.
+
+### Outdoor shows
+
+Under **Venue & Stage → Outdoor event**, tick **Real sun for the site and date** and enter the latitude, longitude, date, UTC offset and the compass direction the audience faces. You get a warning when a low sun sits behind the stage. **Surroundings** adds terrain to the horizon and a panorama or HDRI sky.
+
+### 3D models
+
+Import GLB, OBJ, FBX, COLLADA (.dae), 3DS or STL models from **My 3D models**. Files drawn in centimetres or millimetres are scaled to metres; check the size in the Inspector.
 
 ## Beams and lighting looks
 

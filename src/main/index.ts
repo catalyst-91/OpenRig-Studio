@@ -139,7 +139,7 @@ ipcMain.handle('drawing:convert-rodeo', async (_e, path: unknown) => {
   finally { rodeoBusy = false }
 })
 
-ipcMain.handle('drawing:recognise', (_e, image: unknown) => recogniseDrawingText(image))
+ipcMain.handle('drawing:recognise', (_e, image: unknown, accurate?: unknown) => recogniseDrawingText(image, accurate === true))
 
 ipcMain.handle('drawing:open-source', async (_e, path: unknown) => {
   if (typeof path !== 'string' || !recentNativeDrawings.has(path)) throw new Error('Choose the source drawing again.')
@@ -167,7 +167,9 @@ ipcMain.handle('drawing:read-companion', async (_e, source: unknown, name: unkno
 })
 
 ipcMain.handle('file:save', async (_e, opts: { defaultName: string; filters: Electron.FileFilter[]; data: Uint8Array | string }) => {
-  const r = await dialog.showSaveDialog(win!, { defaultPath: opts.defaultName, filters: opts.filters })
+  // smoke tests save straight into their output folder
+  const smoke = process.env.OPENRIG_SMOKE
+  const r = smoke ? { canceled: false, filePath: join(smoke, basename(opts.defaultName)) } : await dialog.showSaveDialog(win!, { defaultPath: opts.defaultName, filters: opts.filters })
   if (r.canceled || !r.filePath) return null
   await fs.writeFile(r.filePath, typeof opts.data === 'string' ? opts.data : Buffer.from(opts.data))
   return r.filePath
@@ -501,6 +503,9 @@ function smokeTest(w: BrowserWindow) {
       await fs.mkdir(out, { recursive: true })
       await wait(2500)
       await shot('01-empty')
+      // the opening splash is in 01-empty; close it before the scripted steps
+      await w.webContents.executeJavaScript("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))")
+      await wait(400)
       const steps = (process.env.OPENRIG_SMOKE_STEPS || '').split('|').filter(Boolean)
       let i = 2
       for (const js of steps) {

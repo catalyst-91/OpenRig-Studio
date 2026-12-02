@@ -1,9 +1,16 @@
 import { Box3, Group, Vector3 } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
+import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js'
+import { ColladaLoader } from 'three/examples/jsm/loaders/ColladaLoader.js'
+import { TDSLoader } from 'three/examples/jsm/loaders/TDSLoader.js'
+import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
+import { Mesh, MeshStandardMaterial, type Object3D } from 'three'
 import type { Vec3 } from '../lib/types'
 
-export interface ModelAsset { id: string; name: string; format: 'glb' | 'obj'; data: string; size: Vec3 }
+export type ModelFormat = 'glb' | 'obj' | 'fbx' | 'dae' | '3ds' | 'stl'
+export const MODEL_EXTENSIONS: ModelFormat[] = ['glb', 'obj', 'fbx', 'dae', '3ds', 'stl']
+export interface ModelAsset { id: string; name: string; format: ModelFormat; data: string; size: Vec3 }
 export interface ModelPlacement { asset: ModelAsset; origin?: Vec3; attachments?: { name: string; offset: Vec3 }[] }
 
 function validateGlb(data: Uint8Array) {
@@ -18,13 +25,31 @@ function validateGlb(data: Uint8Array) {
 
 async function decodeModel(format: ModelAsset['format'], data: Uint8Array) {
   const root = new Group()
-  const content = format === 'obj' ? new OBJLoader().parse(new TextDecoder().decode(data))
-    : (validateGlb(data), (await new GLTFLoader().parseAsync(data.slice().buffer as ArrayBuffer, '')).scene)
-  root.rotation.x = Math.PI / 2
+  const buf = () => data.slice().buffer as ArrayBuffer
+  let content: Object3D
+  switch (format) {
+    case 'obj': content = new OBJLoader().parse(new TextDecoder().decode(data)); break
+    case 'fbx': content = new FBXLoader().parse(buf(), ''); break
+    // Collada converts its own units and up axis to metres, Y up
+    case 'dae': { const r = new ColladaLoader().parse(new TextDecoder().decode(data), ''); if (!r) throw new Error('That COLLADA file could not be read.'); content = r.scene; break }
+    case '3ds': content = new TDSLoader().parse(buf(), ''); break
+    case 'stl': content = new Mesh(new STLLoader().parse(buf()), new MeshStandardMaterial({ color: '#9aa0a8', roughness: 0.6 })); break
+    default: validateGlb(data); content = (await new GLTFLoader().parseAsync(buf(), '')).scene
+  }
+  // GLB, OBJ, FBX and COLLADA are Y up; 3DS and STL are usually drawn Z up already
+  if (format !== '3ds' && format !== 'stl') root.rotation.x = Math.PI / 2
   root.add(content)
   root.updateMatrixWorld(true)
-  const bounds = new Box3().setFromObject(root)
+  let bounds = new Box3().setFromObject(root)
   if (bounds.isEmpty()) throw new Error('The model does not contain renderable geometry.')
+  // files drawn in centimetres or millimetres (common for FBX, 3DS and STL): bring them to metres
+  const big = Math.max(...bounds.getSize(new Vector3()).toArray())
+  if (format !== 'dae' && big > 150) {
+    const k = format === 'stl' || big > 15000 ? 0.001 : 0.01
+    root.scale.setScalar(k)
+    root.updateMatrixWorld(true)
+    bounds = new Box3().setFromObject(root)
+  }
   const dimensions = bounds.getSize(new Vector3())
   if (![dimensions.x, dimensions.y, dimensions.z].every(Number.isFinite)) throw new Error('The model dimensions are invalid.')
   const pivot = new Group()
@@ -49,9 +74,9 @@ export function loadModel(asset: ModelAsset) {
 }
 
 export async function importModel(file: { name: string; data: Uint8Array }, id: string): Promise<ModelAsset> {
-  if (file.data.length < 1 || file.data.length > 24_000_000) throw new Error('Choose a GLB or OBJ up to 24 MB.')
-  const ext = file.name.split('.').at(-1)?.toLowerCase()
-  if (ext !== 'glb' && ext !== 'obj') throw new Error('Choose a GLB or OBJ model.')
+  if (file.data.length < 1 || file.data.length > 48_000_000) throw new Error('Choose a 3D model up to 48 MB.')
+  const ext = file.name.split('.').at(-1)?.toLowerCase() as ModelFormat
+  if (!MODEL_EXTENSIONS.includes(ext)) throw new Error('Choose a GLB, OBJ, FBX, COLLADA (.dae), 3DS or STL model.')
   const decoded = await decodeModel(ext, file.data)
   const chunks: string[] = []
   for (let i = 0; i < file.data.length; i += 8192) chunks.push(String.fromCharCode(...file.data.subarray(i, i + 8192)))

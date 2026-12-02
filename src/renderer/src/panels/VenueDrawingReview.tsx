@@ -253,6 +253,7 @@ function Review({ sheet, update, align }: {
     <ScaleCheck sheet={sheet} imported={imported} peek={peek} setPeek={setPeek} onDone={(msg) => { setTape([]); setMode('pick'); setStatus(msg) }} update={update} />
     {!elevation && <RoomCheck sheet={sheet} update={update} pickMode={(m) => { setMode(m); setStatus(m === 'room' ? 'Click inside the room on the sheet.' : 'Click inside the stage outline on the sheet.') }} onDone={setStatus} />}
     {!elevation && <SeatingCheck sheet={sheet} update={update} onDone={setStatus} />}
+    <TitleCheck sheet={sheet} onDone={setStatus} />
     <SheetNotesCheck sheet={sheet} />
     <ShareScale sheet={sheet} onDone={setStatus} />
     <p>{data?.scaleConfirmed ? `Drawing scale confirmed${data.scale ? ` (1:${Math.round(data.scale.ratio)})` : ''}.` : 'Confirm the scale before adding locations.'} {marks.length} candidates · {width.toFixed(2)} × {pageHeight.toFixed(2)} m sheet.</p>
@@ -381,7 +382,7 @@ function Review({ sheet, update, align }: {
 }
 
 
-const METHOD: Record<string, string> = { dimension: 'dimension', 'scale-bar': 'scale bar', ratio: 'printed ratio' }
+const METHOD: Record<string, string> = { dimension: 'dimension', 'scale-bar': 'scale bar', ratio: 'printed ratio', furniture: 'furniture sizes' }
 /** Shows the scale found on import and lets the user confirm it, pick another reading, or measure by hand. */
 function ScaleCheck({ sheet, imported, peek, setPeek, onDone, update }: {
   sheet: Underlay; imported: boolean; peek: number; setPeek: (i: number) => void; onDone: (msg: string) => void
@@ -714,6 +715,43 @@ function SheetNotesCheck({ sheet }: { sheet: Underlay }) {
     {legend && <>
       <p className="hint">Legend “{legend.heading}” (grey box on the sheet): {legend.entries.map((e) => `${e.text} → ${e.kind === 'ignore' ? 'not used' : venueMarkKinds[e.kind]}${e.symbol ? e.found != null ? ` (${e.found} more found)` : ' (symbol matched)' : ''}`).join('; ')}.</p>
       <p className="hint">Symbols inside the legend are not added to the plan.</p>
+    </>}
+  </div>
+}
+
+const TITLE_LABEL: Record<string, string> = { client: 'Client', event: 'Event', venue: 'Venue', room: 'Room', seating: 'Seating', pax: 'PAX', eventDate: 'Event date',
+  designer: 'Designer', production: 'Production', drawnBy: 'Drawn by', drawnDate: 'Drawn', title: 'Drawing', sheet: 'Sheet', scale: 'Scale', paper: 'Paper', version: 'Version', job: 'Job / event ID' }
+
+/** What the title block says, a PAX-against-seats check, and any printed rigging point schedule. */
+function TitleCheck({ sheet, onDone }: { sheet: Underlay; onDone: (msg: string) => void }) {
+  const commit = useStore((s) => s.commit)
+  const title = sheet.venueDrawing?.title, schedule = sheet.venueDrawing?.schedule
+  if (!title && !schedule) return null
+  const marks = sheet.venueDrawing?.marks ?? []
+  const chairs = marks.filter((m) => m.kind === 'chair').length
+  const pax = title?.pax
+  const f = title?.fields ?? {}
+  const fill = () => commit((p) => {
+    const v = p.titleBlock.values, put = (k: keyof typeof v, value?: string) => { if (value && !v[k]) v[k] = value }
+    put('venue', [f.venue, f.room].filter(Boolean).join(', ')); put('client', f.client); put('show', f.event); put('designer', f.designer)
+    put('production', f.production); put('drawnBy', f.drawnBy)
+    if (!p.venue && f.venue) p.venue = [f.venue, f.room].filter(Boolean).join(', ')
+  })
+  const loaded = schedule?.points.filter((q) => q.loadKg != null) ?? []
+  const heaviest = [...loaded].sort((a, b) => (b.loadKg ?? 0) - (a.loadKg ?? 0))[0]
+  return <div className="scale-check" style={{ borderColor: '#3c8dbc' }}>
+    {title && <>
+      <p><b>Title block</b></p>
+      <p className="hint">{Object.entries(f).filter(([k]) => TITLE_LABEL[k]).map(([k, v]) => <span key={k} style={{ marginRight: 10, display: 'inline-block' }}>{TITLE_LABEL[k]}: <b>{v}</b></span>)}</p>
+      {pax != null && <p className="hint" style={{ color: chairs && Math.abs(chairs - pax) > pax * 0.1 ? '#e0b12c' : undefined }}>
+        PAX {pax}: {chairs ? `${chairs} chairs found on the sheet${Math.abs(chairs - pax) > pax * 0.1 ? '. Check the seating before building it.' : ', which matches.'}` : 'no chairs found yet.'}</p>}
+      <div className="btns"><button className="btn small" onClick={() => { fill(); onDone('Venue, client and event copied into the project title block (existing entries kept).') }}>Use for this project's title block</button></div>
+    </>}
+    {schedule && <>
+      <p><b>Rigging point schedule</b></p>
+      <p className="hint">{schedule.points.length} points read{loaded.length ? `, ${schedule.totalKg.toLocaleString()} kg in total` : ''}{schedule.unit === 'lb' ? ' (converted from lb)' : ''}{heaviest ? `. Heaviest: ${heaviest.name} at ${heaviest.loadKg} kg` : ''}. Offsets are from the drawing's origin.</p>
+      <ul className="timeline-checks">{schedule.points.slice(0, 6).map((q, i) => <li key={i} className="info">{q.name}{q.motor ? ` (${q.motor})` : ''}: {q.x?.toFixed(2) ?? '?'}, {q.y?.toFixed(2) ?? '?'} m{q.loadKg != null ? `, ${q.loadKg} kg` : ''}</li>)}
+        {schedule.points.length > 6 && <li className="info">+{schedule.points.length - 6} more</li>}</ul>
     </>}
   </div>
 }

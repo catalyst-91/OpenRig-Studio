@@ -15,7 +15,7 @@ import { GENERIC_FIXTURES, HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES, findSpeaker,
 import { HITCHES, SLING_MATERIALS, apexFromLegs, legTensionFactor, modeFactor, solveBridle, steelMakeUp } from '../engine/rigmath'
 import { SPAN_CASES, SPAN_SUPPORTS, aluminiumEI, allowableForSpan, solveBeam, type SpanLoadCase, type SpanSupport } from '../engine/beam'
 import { TIERS, type MachineProfile } from '../engine/perf'
-import { openPdf, pdfPageUnderlay, parseDxf, dxfUnderlay, type PdfInfo, type DxfInfo } from '../library/underlay'
+import { openPdf, pdfPageUnderlay, parseDxf, dxfUnderlay, imageSheetUnderlay, type PdfInfo, type DxfInfo } from '../library/underlay'
 import { dxfLayerRole, dxfVenueDrawing, looksLikeVenuePlan } from '../library/dxfVenue'
 import { autoSplay } from '../engine/acoustics'
 import { arrayPickPoints, balancedPickOffset } from '../engine/analysis'
@@ -271,7 +271,7 @@ export function AssistantModal() {
   const [c, setC] = useState({
     stageW: 12, stageD: 8, stageH: 1.2, trim: 7,
     trussType: 'prolyte-h30v', lines: 3, lineLen: 12, sideTrusses: false,
-    hoistType: 'h500-d8p', maxSpacing: 0, ground: false,
+    hoistType: 'h500-d8p', maxSpacing: 0, ground: false, gsRoof: false, towerType: 'prolyte-s52v', canopy: true,
     fixtureType: gdtfFixtures[0]?.id ?? 'generic:spot', perBar: 6, washType: gdtfFixtures[0] ? '' : 'generic:washmh', washPerBar: 4, frontLight: true,
     pa: true, paType: 'la-k2', paCount: 10, paTrim: 9, subs: true, subType: 'la-ks28', subCount: 4,
     screen: false
@@ -307,7 +307,59 @@ export function AssistantModal() {
     const ys = c.lines === 1 ? [c.stageD / 2] : Array.from({ length: c.lines }, (_, i) => (i === 0 ? -0.5 : (c.stageD - 0.5) * (i / (c.lines - 1))))
     let hn = 1, fid = 101
     const names = c.lines === 1 ? ['LX1'] : ys.map((_, i) => (i === 0 ? 'FOH truss' : `LX${i}`))
+    if (c.gsRoof) {
+      // ground support roof: towers to the floor at both ends of every line (and along long lines), a corner block on
+      // each tower head, the lines as roof beams between blocks, and side beams tying the heads together
+      const d = tt.depth, W = c.lineLen
+      const nT = Math.max(2, Math.ceil(W / spacing) + 1)
+      const xs = Array.from({ length: nT }, (_, i) => -W / 2 + (W * i) / (nT - 1))
+      let tn = 1
+      const heads: { x: number; y: number }[] = []
+      ys.forEach((y, li) => {
+        xs.forEach((x) => {
+          const tower = makeTruss(c.towerType, { x, y, z: 0 }, c.trim - d / 2, `GS tower ${tn}`)
+          tower.rot = { x: 0, y: -90, z: 0 }
+          const plate = makeBox(`Base plate ${tn}`, { x, y, z: 0.01 }, { x: 0.8, y: 0.8, z: 0.02 }, 'set', '#6b7078')
+          plate.weightKg = 0
+          const cube = makeTruss(c.trussType, { x: x - d / 2, y, z: c.trim }, d, `Block ${tn}`)
+          cube.piece = 'cube'
+          objs.push(tower, plate, cube)
+          heads.push({ x, y }); tn++
+        })
+        for (let i = 0; i < nT - 1; i++) {
+          const t = makeTruss(c.trussType, { x: xs[i] + d / 2, y, z: c.trim }, xs[i + 1] - xs[i] - d, nT > 2 ? `${names[li]} ${i + 1}` : names[li])
+          objs.push(t)
+        }
+      })
+      // side beams along the outer towers (and every tower column when there are several lines)
+      if (ys.length > 1) for (const x of xs) for (let i = 0; i < ys.length - 1; i++) {
+        const t = makeTruss(c.trussType, { x, y: ys[i] + d / 2, z: c.trim }, ys[i + 1] - ys[i] - d, `Roof side ${x < 0 ? 'SR' : x > 0 ? 'SL' : 'C'} ${i + 1}`)
+        t.rot = { x: 0, y: 0, z: 90 }
+        objs.push(t)
+      }
+      if (c.canopy) {
+        const y0 = Math.min(...ys), y1 = Math.max(...ys)
+        const roof = makeBox('Roof canopy', { x: 0, y: (y0 + y1) / 2, z: c.trim + d / 2 + 0.6 }, { x: W + 1, y: y1 - y0 + 1, z: 0.04 }, 'set', '#1d2026')
+        roof.weightKg = Math.round((W + 1) * (y1 - y0 + 1) * 0.6) // PVC roof skin, about 0.6 kg/m²
+        roof.material = 'stage-black'
+        objs.push(roof)
+      }
+    }
     ys.forEach((y, li) => {
+      if (c.gsRoof) {
+        // fixtures only: the beams were built above
+        const place = (typeId: string, n: number, offset: number) => {
+          for (let i = 0; i < n; i++) {
+            const x = -c.lineLen / 2 + ((i + 0.5 + offset) * c.lineLen) / n
+            const f = makeFixture(p, typeId, { x: Math.max(-c.lineLen / 2 + 0.6, Math.min(c.lineLen / 2 - 0.6, x)), y, z: c.trim - tt.depth / 2 }, { fid: fid++, position: names[li], unit: i + 1 })
+            if (li === 0 && c.frontLight) f.tilt = 35
+            objs.push(f); p.objects.push(f)
+          }
+        }
+        if (mainFixture && perBar) place(mainType ?? mainFixture.id, perBar, 0)
+        if (secondFixture && secondPerBar) place(secondType ?? secondFixture.id, secondPerBar, 0.25)
+        return
+      }
       const t = makeTruss(c.trussType, { x: -c.lineLen / 2, y, z: c.trim }, c.lineLen, names[li])
       objs.push(t)
       const nH = Math.max(2, Math.ceil(c.lineLen / spacing) + 1)
@@ -398,10 +450,19 @@ export function AssistantModal() {
       {step === 2 && (
         <>
           <p className="hint">Each line gets hoists spaced so the truss passes the span check with the fixtures from the next step. Suggested spacing for {tt.model}: <b>{mmTxt(suggested)}</b>.</p>
-          <label className="chk"><input type="checkbox" checked={c.ground} onChange={(e) => setC({ ...c, ground: e.target.checked })} /> Ground support towers instead of chain hoists</label>
-          {!c.ground && <Field label="Hoist"><select value={c.hoistType} onChange={(e) => setC({ ...c, hoistType: e.target.value })}>{HOIST_TYPES.filter((h) => h.id !== 'tower-gs').map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}</select></Field>}
-          <Field label="Max spacing"><MM value={spacing} onChange={(maxSpacing) => setC({ ...c, maxSpacing })} /></Field>
-          <div className="kv"><span>Hoists per line</span><span>{Math.max(2, Math.ceil(c.lineLen / spacing) + 1)}</span></div>
+          <Field label="Supported by"><select value={c.gsRoof ? 'roof' : c.ground ? 'towers' : 'hoists'} onChange={(e) => setC({ ...c, gsRoof: e.target.value === 'roof', ground: e.target.value === 'towers' })}>
+            <option value="hoists">Chain hoists from the venue roof</option>
+            <option value="roof">Ground support roof (towers, roof beams and canopy)</option>
+            <option value="towers">Ground support tower markers only</option>
+          </select></Field>
+          {c.gsRoof && <>
+            <Field label="Tower truss"><select value={c.towerType} onChange={(e) => setC({ ...c, towerType: e.target.value })}>{TRUSS_TYPES.filter((t) => !t.layoutOnly && t.shape === 'box').map((t) => <option key={t.id} value={t.id}>{t.maker} {t.model}</option>)}</select></Field>
+            <label className="chk"><input type="checkbox" checked={c.canopy} onChange={(e) => setC({ ...c, canopy: e.target.checked })} /> Roof canopy over the grid</label>
+            <p className="hint">Builds {c.lines * Math.max(2, Math.ceil(c.lineLen / spacing) + 1)} towers ({c.lines} line{c.lines === 1 ? '' : 's'} × {Math.max(2, Math.ceil(c.lineLen / spacing) + 1)}) on 800 mm base plates, a corner block on each tower head, the lines as roof beams between them and side beams tying the heads together. Each tower's Inspector shows whether it needs ballast, an outrigger or a tie-back. Outdoors, set the wind in Outdoor event: a canopy catches the wind, so check the supplier's wind limits and ballast tables.</p>
+          </>}
+          {!c.ground && !c.gsRoof && <Field label="Hoist"><select value={c.hoistType} onChange={(e) => setC({ ...c, hoistType: e.target.value })}>{HOIST_TYPES.filter((h) => h.id !== 'tower-gs').map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}</select></Field>}
+          <Field label={c.gsRoof ? 'Max tower spacing' : 'Max spacing'}><MM value={spacing} onChange={(maxSpacing) => setC({ ...c, maxSpacing })} /></Field>
+          <div className="kv"><span>{c.gsRoof ? 'Towers per line' : 'Hoists per line'}</span><span>{Math.max(2, Math.ceil(c.lineLen / spacing) + 1)}</span></div>
         </>
       )}
       {step === 3 && (
@@ -531,7 +592,8 @@ export function UnderlayImportModal() {
   const [showLidar, setShowLidar] = useState(false)
   const [native, setNative] = useState<{ name: string; path: string; kind: NativeDrawingKind; companions: string[] }>()
   const [nativeNotice, setNativeNotice] = useState('')
-  const [file, setFile] = useState<{ name: string; kind: 'pdf' | 'dxf' } | null>(null)
+  const [file, setFile] = useState<{ name: string; kind: 'pdf' | 'dxf' | 'image' } | null>(null)
+  const [sheetImage, setSheetImage] = useState('')
   const [pdfs, setPdfs] = useState<{ name: string; data: PdfInfo }[]>([])
   const [dxf, setDxf] = useState<DxfInfo | null>(null)
   const [pages, setPages] = useState<Set<string>>(new Set())
@@ -559,6 +621,13 @@ export function UnderlayImportModal() {
       setFile({ name: input.name, kind: 'pdf' })
       return
     }
+    if (ext === 'jpg' || ext === 'jpeg' || ext === 'png') {
+      const mime = ext === 'png' ? 'image/png' : 'image/jpeg'
+      const url = await new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.readAsDataURL(new Blob([input.data as BlobPart], { type: mime })) })
+      setSheetImage(url)
+      setFile({ name: input.name, kind: 'image' })
+      return
+    }
     if (ext === 'mvr') {
       const original = useStore.getState().project
       const result = await importMVR(input.data, original)
@@ -580,7 +649,7 @@ export function UnderlayImportModal() {
       set({ showUnderlay: false, importVivien: false, status: 'Imported ' + result.objects.length + ' objects from ' + input.name })
       return
     }
-    if (ext !== 'dxf') throw new Error('Choose an ASCII DXF, PDF or MVR export.')
+    if (ext !== 'dxf') throw new Error('Choose an ASCII DXF, PDF, MVR export or a JPG/PNG sheet.')
     const info = parseDxf(new TextDecoder().decode(input.data), vivien === true || fromNative === 'vvn')
     if (!info.layers.length) throw new Error('No supported linework or rig points were found in this ASCII DXF.')
     setDxf(info); setCentreDxf(true); setUnitScale(info.unitScale); setLayers(new Set(info.layers.map((l) => l.name)))
@@ -594,7 +663,7 @@ export function UnderlayImportModal() {
   }
   const pick = () => read(async () => {
     const [input] = await window.api.openFiles(vivien ? [{ name: 'Vivien project or DXF', extensions: ['vvn', 'dxf'] }]
-      : [{ name: 'Drawings', extensions: ['pdf', 'dxf', 'vwx', 'vvn'] }])
+      : [{ name: 'Drawings', extensions: ['pdf', 'dxf', 'vwx', 'vvn', 'jpg', 'jpeg', 'png'] }])
     if (!input) return
     setNative(undefined)
     setFile(null)
@@ -626,6 +695,10 @@ export function UnderlayImportModal() {
           setProgress('Reading sheet ' + (out.length + 1) + ' of ' + pages.size + ' · ' + document.name)
           out.push(await pdfPageUnderlay(document.data, page.index, scale, document.name))
         }
+      }
+      if (file?.kind === 'image' && sheetImage) {
+        setProgress('Reading the sheet text (title block, scale, schedules)…')
+        out.push(await imageSheetUnderlay(sheetImage, file.name, scale))
       }
       if (file?.kind === 'dxf' && dxf) {
         const u = dxfUnderlay(dxf, file.name, [...layers], unitScale, centreDxf)
@@ -676,7 +749,7 @@ export function UnderlayImportModal() {
       title={vivien ? "Import CAST Vivien drawing" : "Import drawing as underlay"}
       wide
       onClose={close}
-      footer={<><span className="hint" style={{ margin: 0 }}>{file?.name ?? 'PDF pages or DXF layers'}</span><div className="row" style={{ flex: 'none' }}><button className="btn" onClick={close}>Cancel</button><button className="btn primary" disabled={!file || busy || (file.kind === 'dxf' ? !layers.size : !pages.size)} onClick={doImport}>{busy ? 'Working…' : 'Import'}</button></div></>}
+      footer={<><span className="hint" style={{ margin: 0 }}>{file?.name ?? 'PDF pages or DXF layers'}</span><div className="row" style={{ flex: 'none' }}><button className="btn" onClick={close}>Cancel</button><button className="btn primary" disabled={!file || busy || (file.kind === 'dxf' ? !layers.size : file.kind === 'pdf' ? !pages.size : !sheetImage)} onClick={doImport}>{busy ? 'Working…' : 'Import'}</button></div></>}
     >
       {vivien && <p className="hint">Export the desired scene or layers from Vivien as ASCII DXF. Supported linework and face edges appear as a layered reference with their original elevations. Use it to trace and position OpenRig objects.</p>}
       <div className="btns"><button className="btn primary" onClick={pick} disabled={busy}>{vivien ? 'Choose VVN or DXF…' : 'Choose drawing…'}</button>
@@ -722,6 +795,11 @@ export function UnderlayImportModal() {
         {nativeNotice && <p role="status">{nativeNotice}</p>}
         <a href={nativeDrawingSources[native.kind].guide} target="_blank" rel="noreferrer">{nativeDrawingSources[native.kind].app} export guide</a>
       </section>}
+      {file?.kind === 'image' && sheetImage && <>
+        <Field label="Drawing scale"><div className="row"><span style={{ flex: 'none' }}>1 :</span><Num value={scale} min={1} onChange={setScale} /></div></Field>
+        <img src={sheetImage} style={{ width: '100%', maxHeight: 320, objectFit: 'contain', background: '#fff' }} />
+        <p className="hint">Image sheets are read with on-device text recognition (macOS). The scale comes from the title block, a scale bar or furniture sizes where the sheet gives one; otherwise the scale above is used. Confirm it with a known distance in Interpret venue drawings.</p>
+      </>}
       {file?.kind === 'pdf' && pdfs.length > 0 && (
         <>
           <Field label="Drawing scale"><div className="row"><span style={{ flex: 'none' }}>1 :</span><Num value={scale} min={1} onChange={setScale} /></div></Field>

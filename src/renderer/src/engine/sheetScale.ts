@@ -5,7 +5,7 @@ import type { DrawingPoint, PdfPlanShape } from './venueDrawing'
 
 /** Text on the sheet in page points (y down). dir: reading direction, h = horizontal, v = vertical. */
 export interface SheetText { text: string; cx: number; cy: number; w: number; h: number; dir: 'h' | 'v'; source: 'pdf' | 'ocr'; /** set when the text is not axis-aligned (degrees, y down) */ angle?: number }
-export type ScaleMethod = 'dimension' | 'scale-bar' | 'ratio'
+export type ScaleMethod = 'dimension' | 'scale-bar' | 'ratio' | 'furniture'
 export interface ScaleCandidate {
   method: ScaleMethod
   label: string
@@ -40,14 +40,31 @@ export function parseLength(raw: string): number | null {
   return null
 }
 
-const PAPER: Record<string, number> = { A0: 1189, A1: 841, A2: 594, A3: 420, A4: 297 } // long edge, mm
+export const PAPER_MM: Record<string, number> = { A0: 1189, A1: 841, A2: 594, A3: 420, A4: 297, 'ARCH A': 305, 'ARCH B': 457, 'ARCH C': 610, 'ARCH D': 914, 'ARCH E': 1219, ANSI_B: 432, ANSI_D: 864 } // long edge, mm
 /** "1:200", "SCALE 1 : 100 @ A1" → ratio and optional paper size. */
 export function parseRatio(raw: string): { n: number; paper?: string } | null {
   const m = /\b1\s*:\s*(\d{1,5})\b(?:\s*@\s*(A[0-4]))?/i.exec(raw)
+  if (m) {
+    const n = parseInt(m[1], 10)
+    return n >= 1 && n <= 5000 ? { n, paper: m[2]?.toUpperCase() } : null
+  }
+  return parseImperialScale(raw)
+}
+
+/**
+ * US architectural and engineering scales: 1/4" = 1'-0" (1:48), 0'-3/8"=1'-0" (1:32), 1 1/2" = 1'-0" (1:8),
+ * 1" = 20' (1:240). Curly and doubled quotes from OCR are accepted.
+ */
+export function parseImperialScale(raw: string): { n: number; paper?: string } | null {
+  const t = raw.replace(/[″“”]/g, '"').replace(/[′‘’`]/g, "'").replace(/''/g, '"')
+  const m = /(?:0\s*'\s*-?\s*)?(?:(\d+)\s*[- ]\s*)?(\d+)(?:\s*\/\s*(\d+))?\s*"\s*=\s*(\d+)\s*'\s*(?:-?\s*0\s*"?)?/.exec(t)
   if (!m) return null
-  const n = parseInt(m[1], 10)
-  if (n < 1 || n > 5000) return null
-  return { n, paper: m[2]?.toUpperCase() }
+  const whole = m[1] ? parseInt(m[1], 10) : 0
+  const inches = m[3] ? whole + parseInt(m[2], 10) / parseInt(m[3], 10) : whole + parseInt(m[2], 10)
+  const feet = parseInt(m[4], 10)
+  if (!(inches > 0) || !(feet > 0)) return null
+  const n = Math.round((feet * 12 / inches) * 100) / 100
+  return n >= 1 && n <= 5000 ? { n } : null
 }
 
 interface Seg { u0: number; u1: number; v: number }
@@ -86,11 +103,16 @@ function chain(segs: Seg[], v: number, lo: number, hi: number, gap: number) {
 }
 
 /** Dimension lines: a printed length sitting in a gap of, or just beside, a straight line along its reading direction. */
-export function dimensionCandidates(shapes: PdfPlanShape[], texts: SheetText[]): ScaleCandidate[] {
+export function dimensionCandidates(shapes: PdfPlanShape[], texts: SheetText[], exclude?: Set<SheetText>): ScaleCandidate[] {
   const out: ScaleCandidate[] = []
   const byDir = { h: segments(shapes, 'h'), v: segments(shapes, 'v') }
+  const marks = shapes.filter((s) => s.fill && !/^#?f{6}$/i.test(s.fill.replace('#', '').padStart(6, 'f')) && s.fill.toLowerCase() !== '#ffffff' && !s.endpoints && s.w > 0.8 && s.h > 0.8 && s.w < 14 && s.h < 14)
+  const heads = {
+    h: marks.map((m) => ({ u0: m.x, u1: m.x + m.w, v: m.y + m.h / 2, size: Math.max(m.w, m.h) })),
+    v: marks.map((m) => ({ u0: m.y, u1: m.y + m.h, v: m.x + m.w / 2, size: Math.max(m.w, m.h) }))
+  }
   for (const t of texts) {
-    if (t.angle !== undefined) continue
+    if (t.angle !== undefined || exclude?.has(t)) continue
     const lengthM = parseLength(t.text)
     if (!lengthM || lengthM < 0.2 || lengthM > 2000) continue
     const segs = byDir[t.dir]
@@ -120,6 +142,12 @@ export function dimensionCandidates(shapes: PdfPlanShape[], texts: SheetText[]):
       if (through) { span = chain(segs, through.v, through.u0, through.u1, gap); at = through.v }
     }
     if (!span) continue
+    // arrowheads (small filled marks on the line) end a dimension: a row of bars dimensioned one by one
+    // must not chain into one long line
+    const arrows = heads[t.dir].filter((a) => Math.abs(a.v - at) <= Math.max(1.2, a.size * 0.7) && a.u1 >= span![0] - 1 && a.u0 <= span![1] + 1)
+    const leftA = arrows.filter((a) => a.u1 <= u - half * 0.5).sort((a, b) => b.u1 - a.u1)[0]
+    const rightA = arrows.filter((a) => a.u0 >= u + half * 0.5).sort((a, b) => a.u0 - b.u0)[0]
+    if (leftA && rightA) span = [leftA.u0, rightA.u1]
     const len = span[1] - span[0]
     if (len < Math.max(20, t.w * 1.6)) continue
     const mPerPt = lengthM / len
@@ -134,11 +162,11 @@ export function dimensionCandidates(shapes: PdfPlanShape[], texts: SheetText[]):
 
 const NUM_FIX: Record<string, string> = { S: '5', s: '5', O: '0', o: '0', l: '1', I: '1', '|': '1', Z: '2', B: '8' }
 /** Numbered scale bars: tick labels in a row whose positions fit a straight line against their values. */
-export function scaleBarCandidates(texts: SheetText[]): ScaleCandidate[] {
+export function scaleBarCandidates(texts: SheetText[], exclude?: Set<SheetText>): ScaleCandidate[] {
   // explode merged OCR runs ("0 1 2 3 4 S") into evenly spaced tokens
   const tokens: { v: number; x: number; y: number; h: number; src: SheetText }[] = []
   for (const t of texts) {
-    if (t.dir !== 'h' || t.angle !== undefined) continue
+    if (t.dir !== 'h' || t.angle !== undefined || exclude?.has(t)) continue
     const parts = t.text.trim().split(/\s+/)
     if (!parts.length || parts.length > 14) continue
     const vals = parts.map((p) => { const f = p.split('').map((c) => NUM_FIX[c] ?? c).join(''); return /^\d+(\.\d+)?$/.test(f) ? parseFloat(f) : NaN })
@@ -185,25 +213,34 @@ export function scaleBarCandidates(texts: SheetText[]): ScaleCandidate[] {
 }
 
 /** Printed ratio, adjusted when the sheet was drawn for a different paper size than the PDF page. */
+/** The scale printed in a title block as a bare number ("SCALE: 100 @ ISO A3"): weak evidence on its own. */
+export function titleScaleCandidate(n: number, paper: string | undefined, label: string, pageWpt: number, pageHpt: number): ScaleCandidate {
+  const pageLongMM = Math.max(pageWpt, pageHpt) * 25.4 / 72
+  const k = paper && PAPER_MM[paper] ? PAPER_MM[paper] / pageLongMM : 1
+  return { method: 'ratio', label, mPerPt: PT * n * k, weight: 0.5 }
+}
+
 export function ratioCandidates(texts: SheetText[], pageWpt: number, pageHpt: number): ScaleCandidate[] {
   const out: ScaleCandidate[] = []
   for (const t of texts) {
     const r = parseRatio(t.text)
     if (!r) continue
     const pageLongMM = (Math.max(pageWpt, pageHpt) * 25.4) / 72
-    const k = r.paper ? PAPER[r.paper] / pageLongMM : 1
+    const k = r.paper ? PAPER_MM[r.paper] / pageLongMM : 1
     out.push({ method: 'ratio', label: `1:${r.n}${r.paper ? ' @ ' + r.paper : ''}`, mPerPt: PT * r.n * k, weight: r.paper ? 0.8 : 0.6 })
   }
   return out
 }
 
 /** Combine all evidence; candidates within 3 % of each other support one another. */
-export function detectScale(shapes: PdfPlanShape[], texts: SheetText[], pageWpt: number, pageHpt: number): ScaleResult {
-  const candidates = [...dimensionCandidates(shapes, texts), ...scaleBarCandidates(texts), ...ratioCandidates(texts, pageWpt, pageHpt)]
+export function detectScale(shapes: PdfPlanShape[], texts: SheetText[], pageWpt: number, pageHpt: number, opts: { exclude?: Set<SheetText>; extra?: ScaleCandidate[] } = {}): ScaleResult {
+  const candidates = [...dimensionCandidates(shapes, texts, opts.exclude), ...scaleBarCandidates(texts, opts.exclude), ...ratioCandidates(texts, pageWpt, pageHpt), ...(opts.extra ?? [])]
   if (!candidates.length) return { candidates, agreeing: [], confidence: 'none' }
+  // furniture sizes vary by a few per cent from the drafted sizes; printed evidence must agree closely
+  const tol = (a: ScaleCandidate, b: ScaleCandidate) => (a.method === 'furniture' || b.method === 'furniture' ? 0.12 : 0.03)
   let best: { group: ScaleCandidate[]; score: number } | undefined
   for (const c of candidates) {
-    const group = candidates.filter((o) => Math.abs(o.mPerPt / c.mPerPt - 1) < 0.03)
+    const group = candidates.filter((o) => Math.abs(o.mPerPt / c.mPerPt - 1) < tol(o, c))
     const score = group.reduce((s, o) => s + o.weight, 0)
     if (!best || score > best.score + 1e-9) best = { group, score }
   }
@@ -214,7 +251,7 @@ export function detectScale(shapes: PdfPlanShape[], texts: SheetText[], pageWpt:
   const confidence = group.length >= 3 || (group.length >= 2 && methods >= 2) ? 'high' : best!.score >= 0.85 && group.length >= 2 ? 'high' : best!.score >= 0.8 ? 'medium' : 'low'
   return { best: rep, agreeing: group, candidates, confidence }
 }
-const rank = (c: ScaleCandidate) => (c.method === 'dimension' ? 2 : c.method === 'scale-bar' ? 1 : 0) * 1e6 + (c.from && c.to ? Math.hypot(c.to.x - c.from.x, c.to.y - c.from.y) : 0) + c.weight
+const rank = (c: ScaleCandidate) => (c.method === 'dimension' ? 2 : c.method === 'scale-bar' ? 1 : c.method === 'furniture' ? -1 : 0) * 1e6 + (c.from && c.to ? Math.hypot(c.to.x - c.from.x, c.to.y - c.from.y) : 0) + c.weight
 
 /** Convert normalised OCR boxes (0..1 of the rendered page, y down) into sheet text. rotated = read from a copy turned 90° clockwise. */
 export function ocrToSheetText(rows: { text: string; x: number; y: number; w: number; h: number }[], pageWpt: number, pageHpt: number, rotated = false): SheetText[] {

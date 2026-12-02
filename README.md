@@ -100,6 +100,18 @@ Open **Plot & Paperwork → Show paperwork → Production details** for individu
 - Open **Plot & Paperwork → Show paperwork tools** for signal schematics and measurement imports. Signal and broadcast camera plans can be selected in the PDF pack. Measurement points appear in 3D and on the audio plan.
 - Export an offline client HTML with simplified 3D geometry, saved views, design variants and object comments. Import the returned JSON under **Production details → Crew markups**.
 
+## Show programming and renders
+
+- **Show timeline** (Timeline button above the 3D view): load the music, then record lighting cues with fades, add waveform effects (sine, square, saw, pulse, random or a shape you draw) on fixture groups, key camera moves, moving scenery, special-effect triggers, fireworks and drone formations, and drop markers. SMPTE timecode at 24, 25 or 30 fps with a start offset, beat snapping from the tempo, and MIDI timecode chase from a console.
+- **Moving scenery**: key a truss or set piece at two or more positions. Fixtures clamped to a moving truss travel with it, and **Check the move** runs the load, clamp and clearance checks at every key and in between.
+- **Video export** renders the timeline frame by frame at up to 4K and saves MP4 (H.264 with the show audio). **Still** renders the view at up to 8K, with an optional long exposure that streaks beams, fireworks and drones.
+- **Effects**: flames, low fog and confetti join lasers, cold sparks and CO2. Lasers bounce off mirror surfaces up to 8 times; spot beams reflect once.
+- **Light levels**: a false-colour lux map on the stage floor or on faces, from each fixture's IES file (load it in the Inspector) or its beam angle and estimated output.
+- **3D models**: import GLB, OBJ, FBX, COLLADA (.dae), 3DS and STL. Centimetre and millimetre files are scaled to metres.
+- **Outdoor shows**: the real sun for the site, date and time, terrain to the horizon, and panorama or HDRI skies.
+- **Fixture schematic**: every fixture from above in its live colour; drag to select a group for cues and effects.
+- **Audience**: fill the seats with people for renders.
+
 ## Show operations
 
 - **Change impact** previews a selection move or compares an alternate design. Review affected rigging, circuits, routes, broadcast shots, and paperwork before applying a move. The equipment substitution tool shows the same impact review.

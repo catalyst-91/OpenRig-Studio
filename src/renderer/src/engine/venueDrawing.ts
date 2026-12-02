@@ -29,7 +29,7 @@ export interface SheetScaleInfo {
   fromSheet?: string
   entered: number
   ocr?: boolean
-  candidates: { method: 'dimension' | 'scale-bar' | 'ratio'; label: string; ratio: number; lengthM?: number; from?: DrawingPoint; to?: DrawingPoint; agrees: boolean }[]
+  candidates: { method: 'dimension' | 'scale-bar' | 'ratio' | 'furniture'; label: string; ratio: number; lengthM?: number; from?: DrawingPoint; to?: DrawingPoint; agrees: boolean }[]
 }
 /** A room or stage outline in underlay-local metres. */
 export interface DrawingOutline { outline: DrawingPoint[]; source: 'detected' | 'clicked' | 'label'; label?: string; added?: boolean }
@@ -49,6 +49,10 @@ export interface VenueDrawingReview {
   legend?: import('./sheetLegend').SheetLegend
   /** drawing source, when not a PDF page */
   source?: 'dxf'
+  /** what the sheet's title block says: venue, room, seating style, PAX, who drew it */
+  title?: { fields: Partial<Record<import('./titleBlock').TitleField, string>>; pax?: number }
+  /** a printed rigging point schedule: names, offsets from the drawing origin (m) and loads */
+  schedule?: { points: import('./pointSchedule').SchedulePoint[]; totalKg: number; unit: 'kg' | 'lb' }
 }
 export interface PdfPlanShape {
   x: number; y: number; w: number; h: number

@@ -18,6 +18,11 @@ export interface FixtureType {
   dims: { w: number; d: number; h: number } // metres
   modes: { name: string; footprint: number; channels?: string[] }[]
   beamAngle?: number // degrees
+  /** output, lumens (for light levels when there is no IES file) */
+  lumens?: number
+  /** IES LM-63 photometric file, as text */
+  ies?: string
+  iesName?: string
   gdtfGuid?: string
   gdtfPath?: string // local cache file
   gdtfRid?: number
@@ -128,6 +133,8 @@ export interface TrussObj extends BaseObj {
   piece?: 'cube' | 'ring'
   ledWallId?: string // dedicated LED support
   ringDiameter?: number // centreline diameter in metres // corner cube / junction block (length = section depth)
+  /** an outrigger laid on the floor to steady this upright (its id): not a span */
+  ballastFor?: string
 }
 
 export interface Leg {
@@ -235,6 +242,10 @@ export interface BoxObj extends BaseObj {
   effectId?: string
   /** previz for lasers, cold sparks and CO2 */
   sfx?: import('../engine/sfx').SfxSettings
+  /** reflects laser and spot beams from its largest faces */
+  mirror?: boolean
+  /** ballast tied to this upright (its id), on its plate or at the end of its outrigger */
+  ballastFor?: string
   drapeFullness?: number
   seatingGroup?: string
   seatingSection?: string
@@ -393,6 +404,8 @@ export interface Project {
   crewCalls?: import('../engine/loadInTimeline').CrewCall[]
   loadInStart?: number // minutes from midnight
   weather?: import('../engine/weather').Weather
+  audience?: import('../views/Audience').AudienceSettings
+  show?: import('../engine/showTimeline').ShowData
   paperwork?: import('../lib/paperwork').PaperworkAttachment[]
   venueReference?: import('../engine/venueTemplates').VenueReference
   settings: {

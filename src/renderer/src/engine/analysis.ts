@@ -169,7 +169,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
       warnings.push({ id: t.id, level: 'error', text: `${t.name}: layout geometry only. Weight and load paths are excluded from structural totals.` })
     }
   }
-  const trusses = allTruss.filter((t) => isBeam(t) && !findTruss(t.typeId).layoutOnly) // spans analysed as beams; towers & cubes handled below
+  const trusses = allTruss.filter((t) => isBeam(t) && !findTruss(t.typeId).layoutOnly && !t.ballastFor) // outriggers lie on the floor // spans analysed as beams; towers & cubes handled below
   const hoists = p.objects.filter((o): o is HoistObj => o.kind === 'hoist')
   const trussLoads: Record<string, TrussResult['loads']> = Object.fromEntries(trusses.map((t) => [t.id, []]))
   const trussSupports: Record<string, { s: number; id: string }[]> = Object.fromEntries(trusses.map((t) => [t.id, []]))

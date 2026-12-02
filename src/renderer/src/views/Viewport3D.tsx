@@ -29,6 +29,10 @@ import { isBeam } from '../engine/joints'
 import { SplOverlay, SplLegend } from '../panels/AudioTools'
 import { SIGHT_COLOURS } from '../engine/sightlines'
 import { VenueInstances } from './VenueInstances'
+import { AudienceLayer } from './Audience'
+import { ShowDriver } from './ShowDriver'
+import { ShowFx } from './ShowFx'
+import { BeamReflections, LuxOverlay } from './LightLevels'
 import { BuildBar, useBuildState } from '../panels/LoadInTimeline'
 import { WeatherParticles, WeatherSky } from './WeatherLayer'
 
@@ -72,6 +76,41 @@ export function captureShot(shot: Shot): string | undefined {
   }
   ctx.putImageData(image, 0, 0)
   return canvas.toDataURL('image/jpeg', .9)
+}
+
+/** Render the live scene off screen at any size, returning top-down RGBA pixels. Without a view
+ *  the current camera is used (perspective only, re-aspected to fit). */
+export function renderPixels(width: number, height: number, view?: { eye: Vec3; target: Vec3; focalMm: number }): Uint8Array | undefined {
+  if (!glRef || !sceneRef || !camRef) return
+  const gl = glRef, scene = sceneRef
+  let camera: THREE.Camera
+  if (view) {
+    const c = new THREE.PerspectiveCamera(verticalFov({ focalMm: view.focalMm, sensorMm: 36 } as Shot, width / height), width / height, .05, 2000)
+    c.position.set(view.eye.x, view.eye.z, -view.eye.y)
+    c.lookAt(view.target.x, view.target.z, -view.target.y)
+    camera = c
+  } else {
+    const c = camRef.clone() as THREE.Camera
+    if (c instanceof THREE.PerspectiveCamera) { c.aspect = width / height; c.far = Math.max(c.far, 2000); c.updateProjectionMatrix() }
+    camera = c
+  }
+  camera.updateMatrixWorld()
+  const max = gl.capabilities.maxTextureSize
+  if (width > max || height > max) throw new Error(`This graphics card renders at most ${max} pixels across.`)
+  const target = new THREE.WebGLRenderTarget(width, height, { colorSpace: THREE.SRGBColorSpace, samples: Math.min(4, gl.capabilities.maxSamples) })
+  const before = gl.getRenderTarget()
+  const pixels = new Uint8Array(width * height * 4)
+  try {
+    gl.setRenderTarget(target)
+    gl.render(scene, camera)
+    gl.readRenderTargetPixels(target, 0, 0, width, height, pixels)
+  } finally {
+    gl.setRenderTarget(before)
+    target.dispose()
+  }
+  const out = new Uint8Array(pixels.length), row = width * 4
+  for (let y = 0; y < height; y++) out.set(pixels.subarray((height - 1 - y) * row, (height - y) * row), y * row)
+  return out
 }
 
 function Capture() {
@@ -812,7 +851,12 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
         <mesh raycast={() => {}}><sphereGeometry args={[.09, 8, 6]} /><meshBasicMaterial color="#55c5de" /></mesh>
         {showLabels && <Html distanceFactor={22} style={{ pointerEvents: 'none' }}><span className="label3d">{reading.name} · {reading.spl ?? '—'} dB · {reading.delayMs ?? '—'} ms</span></Html>}
       </group>)}
+      {primary && <ShowDriver project={project} refs={refs} />}
       <VenueInstances objects={instanced} lowered={build?.lowered} onPick={onPick} />
+      <AudienceLayer project={project} settings={project.audience} />
+      <ShowFx project={project} />
+      {primary && <LuxOverlay project={project} />}
+      <BeamReflections project={project} />
       {project.objects.map((o) => {
         if (isolated ? !isolated.has(o.id) : layerVis[o.layer] === false || !classVisible(project, o)) return null
         if (build?.hidden.has(o.id)) return null

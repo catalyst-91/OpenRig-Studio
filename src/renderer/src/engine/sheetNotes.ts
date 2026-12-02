@@ -34,7 +34,7 @@ function heightValue(t: string): number | undefined {
   return undefined
 }
 
-const LOAD = /(?:\bS\.?W\.?L\b|\bW\.?L\.?L\b|safe\s+working\s+load|working\s+load(?:\s+limit)?|max(?:imum)?\.?\s*(?:point\s+)?(?:load|capacity)?|\brated(?:\s+at)?\b|\bcapacity\b|\bcap\.?)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*(kg|kgs|t|tonnes?|kn|lbs?)\b/i
+const LOAD = /(?:\bS\.?W\.?L\b|allowable\s+(?:weight|load)|\bW\.?L\.?L\b|safe\s+working\s+load|working\s+load(?:\s+limit)?|max(?:imum)?\.?\s*(?:point\s+)?(?:load|capacity)?|\brated(?:\s+at)?\b|\bcapacity\b|\bcap\.?)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*(kg|kgs|t|tonnes?|kn|lbs?)\b/i
 const LOAD_AFTER = /(\d+(?:[.,]\d+)?)\s*(kg|kgs|t|tonnes?|kn|lbs?)\s*(?:S\.?W\.?L|W\.?L\.?L|max(?:imum)?|per\s+point|point\s+load|capacity|rated)\b/i
 const BARE_LOAD = /^\s*(?:@\s*)?(\d+(?:[.,]\d+)?)\s*(kg|kgs|t|kn)\s*$/i
 const TYPICAL = /\b(?:all|each|every|typical|typ\.?|per\s+point|u\.?n\.?o\.?|unless\s+(?:otherwise\s+)?noted)\b/i

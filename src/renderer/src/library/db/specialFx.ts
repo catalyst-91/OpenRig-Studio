@@ -1,6 +1,6 @@
 import type { Vec3 } from '../../lib/types'
 
-export type EffectType = 'Haze' | 'Fog' | 'Snow & bubbles' | 'Laser' | 'Cold spark' | 'CO2' | 'Pyrotechnic marker'
+export type EffectType = 'Haze' | 'Fog' | 'Snow & bubbles' | 'Laser' | 'Cold spark' | 'CO2' | 'Flame' | 'Low fog' | 'Confetti' | 'Pyrotechnic marker'
 export interface SpecialEffect { id: string; name: string; kind: EffectType; source?: string; watts?: number; kg?: number; size?: Vec3 }
 
 const antari = 'https://www.antari.com/ProductGuide/2026/2026ProductGuide.pdf'
@@ -32,6 +32,12 @@ export const SPECIAL_EFFECTS: SpecialEffect[] = [
   { id: 'spark-machine-tilt', name: 'Cold-spark machine, tilted jet', kind: 'Cold spark', size: { x: 0.3, y: 0.3, z: 0.32 } },
   { id: 'co2-jet', name: 'CO2 jet', kind: 'CO2', size: { x: 0.25, y: 0.25, z: 0.45 } },
   { id: 'co2-cannon', name: 'CO2 cryo cannon (moving head)', kind: 'CO2', size: { x: 0.4, y: 0.4, z: 0.55 } },
+  { id: 'flame-projector', name: 'Flame projector (vertical)', kind: 'Flame', size: { x: 0.35, y: 0.35, z: 0.45 } },
+  { id: 'flame-projector-tilt', name: 'Flame projector (tilting head)', kind: 'Flame', size: { x: 0.4, y: 0.4, z: 0.5 } },
+  { id: 'low-fog', name: 'Low fog machine (chilled)', kind: 'Low fog', size: { x: 0.6, y: 0.4, z: 0.4 } },
+  { id: 'dry-ice', name: 'Dry-ice fog machine', kind: 'Low fog', size: { x: 0.5, y: 0.5, z: 0.6 } },
+  { id: 'confetti-cannon', name: 'Confetti cannon (electric)', kind: 'Confetti', size: { x: 0.3, y: 0.3, z: 0.5 } },
+  { id: 'confetti-blower', name: 'Confetti blower / streamer cannon', kind: 'Confetti', size: { x: 0.5, y: 0.4, z: 0.45 } },
   { id: 'pyro-stage', name: 'Stage pyrotechnic location', kind: 'Pyrotechnic marker' },
   { id: 'pyro-aerial', name: 'Aerial effect location', kind: 'Pyrotechnic marker' },
   { id: 'pyro-custom', name: 'Custom pyrotechnic location', kind: 'Pyrotechnic marker' }

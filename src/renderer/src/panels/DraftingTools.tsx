@@ -195,7 +195,7 @@ function ModelTools() {
     <button className="btn" disabled={busy} onClick={async () => {
       setBusy(true); setError('')
       try {
-        const files = await window.api.openFiles([{ name: '3D model', extensions: ['glb', 'obj'] }])
+        const files = await window.api.openFiles([{ name: '3D model', extensions: ['glb', 'obj', 'fbx', 'dae', '3ds', 'stl'] }])
         if (!files?.[0]) return
         const asset = await importModel(files[0], uid())
         const next = [...models, asset]

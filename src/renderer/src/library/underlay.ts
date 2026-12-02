@@ -10,11 +10,13 @@ import type { HouseRigPoint, Underlay } from '../lib/types'
 import { uid } from '../lib/store'
 import { findLegend, inBox, legendSymbols, type SheetLegend } from '../engine/sheetLegend'
 import { pointNotes, readSheetNotes } from '../engine/sheetNotes'
-import { classifyHoles, darkInk, type Hole } from '../engine/seatDetect'
+import { classifyHoles, darkInk, furnitureScale, measureSpaces, type FurnitureScale, type Hole, type Space } from '../engine/seatDetect'
+import { readPointSchedule } from '../engine/pointSchedule'
+import { isSeatingLayout, readTitleBlock, titlePaper, titlePax, titleScale } from '../engine/titleBlock'
 import { pointInPolygon } from '../engine/roomOutline'
 import { distToOutline as distToPoly } from '../engine/rigChanges'
 import { inferVenueMarks, venueMarkKinds, type DrawingOutline, type PdfPlanShape, type DrawingPoint, type VenueDrawingMark, type SheetScaleInfo, type VenueMarkKind } from '../engine/venueDrawing'
-import { detectScale, ocrToSheetText, type SheetText } from '../engine/sheetScale'
+import { detectScale, ocrToSheetText, PAPER_MM, titleScaleCandidate, type ScaleCandidate, type SheetText } from '../engine/sheetScale'
 import { rigPointLabel, rigPointLayer } from '../engine/houseRigging'
 import { findOutlines, maskFromSource } from './roomDetect'
 import { areaMarks } from '../engine/venueAreas'
@@ -100,17 +102,49 @@ export async function pdfPageUnderlay(info: PdfInfo, index: number, scaleDenomin
   // ----- automatic scale: dimension lines, scale bars and printed ratios; outlined text is read locally on macOS -----
   const PT = 0.0254 / 72
   let texts = sheetTexts(text.items, vp1)
-  let found = isPlan ? detectScale(shapes, texts, vp1.width, vp1.height) : undefined
+  // the title block's numbers (PAX, job and sheet numbers, dates) are not dimensions
+  let titleBlock = readTitleBlock(texts)
+  // a rigging point schedule (POINT NAME / X DIM / Y DIM / LOAD) is a table of offsets, not dimension lines
+  let schedule = treatAsDrawing ? readPointSchedule(texts) : undefined
+  const inSchedule = (t: SheetText) => !!schedule && t.cx >= schedule.box.x0 && t.cx <= schedule.box.x1 && t.cy >= schedule.box.y0 && t.cy <= schedule.box.y1
+  const scaleOpts = () => {
+    const extra: ScaleCandidate[] = []
+    const ts = titleScale(titleBlock)
+    if (ts) extra.push(titleScaleCandidate(ts.n, ts.paper ?? titlePaper(titleBlock), `title block "SCALE ${titleBlock!.fields.scale}"`, vp1.width, vp1.height))
+    const exclude = new Set<SheetText>(titleBlock?.members as Set<SheetText> | undefined)
+    for (const t of texts) if (inSchedule(t)) exclude.add(t)
+    return { exclude, extra }
+  }
+  let found = isPlan ? detectScale(shapes, texts, vp1.width, vp1.height, scaleOpts()) : undefined
   let ocr = false
-  if (isPlan && found && !found.candidates.some((c) => c.method !== 'ratio') && typeof window !== 'undefined' && window.api?.platform === 'darwin') {
+  // outlined (vector) text is invisible to the PDF text layer: read it when there is no measured evidence or no title block
+  if (isPlan && found && (!found.candidates.some((c) => c.method !== 'ratio') || !titleBlock) && typeof window !== 'undefined' && window.api?.platform === 'darwin') {
     try {
       const upright = await window.api.recogniseDrawingText(image)
       const turned = await window.api.recogniseDrawingText(await rotateDataUrl(image))
       texts = [...texts, ...ocrToSheetText(upright, vp1.width, vp1.height), ...ocrToSheetText(turned, vp1.width, vp1.height, true)]
-      found = detectScale(shapes, texts, vp1.width, vp1.height)
+      titleBlock = readTitleBlock(texts) ?? titleBlock
+      schedule = schedule ?? readPointSchedule(texts)
+      found = detectScale(shapes, texts, vp1.width, vp1.height, scaleOpts())
       ocr = true
     } catch { /* text recognition is optional */ }
   }
+  // ----- nothing printed to scale by: repeated furniture (banquet rounds, chair rows) gives the scale -----
+  let furniture: FurnitureScale | undefined
+  if (isPlan && found && found.confidence !== 'high') try {
+    furniture = furnitureScale(await pageSpaces(page))
+    // weak furniture readings (rows of squares on a rigging plot) are not evidence at all
+    if (furniture && furnitureWeight(furniture, titleBlock) >= 0.8) {
+      const fc: ScaleCandidate = { method: 'furniture', label: furniture.label, mPerPt: furniture.mPerUnit, weight: furnitureWeight(furniture, titleBlock) }
+      const opts = scaleOpts()
+      found = detectScale(shapes, texts, vp1.width, vp1.height, { ...opts, extra: [...opts.extra, fc] })
+      // one stray dimension reading that disagrees with the furniture by over 25 % is a misread
+      const g = found.agreeing
+      if (fc.weight >= 0.8 && !g.includes(fc) && g.length === 1 && Math.abs(g[0].mPerPt / fc.mPerPt - 1) > 0.25)
+        found = { ...found, best: fc, agreeing: [fc], confidence: 'medium' }
+      else if (g.includes(fc) && g.length >= 2 && found.confidence !== 'high') found = { ...found, confidence: 'high' }
+    }
+  } catch { /* furniture scale is optional */ }
   const useDetected = !!found?.best && (found.confidence === 'high' || found.confidence === 'medium')
   const mPerPt = useDetected ? found!.best!.mPerPt : PT * scaleDenominator
   const local = (point: DrawingPoint) => ({ x: (point.x - vp1.width / 2) * mPerPt, y: (vp1.height / 2 - point.y) * mPerPt })
@@ -196,7 +230,11 @@ export async function pdfPageUnderlay(info: PdfInfo, index: number, scaleDenomin
   if (outlines?.room) {
     const zones = [outlines.room, outlines.stage, ...(outlines.secondary ?? [])].filter((o): o is DrawingOutline => !!o).map((o) => o.outline)
     const inZone = (q: DrawingPoint) => zones.some((z) => pointInPolygon(q, z) || distToPoly(q, z) < 0.5)
-    result.marks = result.marks.filter((m) => !['chair', 'table', 'long-table'].includes(m.kind) || inZone(local(m)))
+    const seats = result.marks.filter((m) => ['chair', 'table', 'long-table'].includes(m.kind))
+    const inside = seats.filter((m) => inZone(local(m))).length
+    // a traced "room" that holds only a sliver of the furniture is a wrong trace (a lectern, a bar, a side room), not the room
+    if (seats.length >= 40 && inside < seats.length * 0.3) { (outlines as { room?: DrawingOutline }).room = undefined }
+    else result.marks = result.marks.filter((m) => !['chair', 'table', 'long-table'].includes(m.kind) || inZone(local(m)))
     // long curved risers (choir steps) on or behind the stage read as long tables
     const stageZone = outlines.stage?.outline
     if (stageZone) result.marks = result.marks.filter((m) => !(m.kind === 'long-table' && (m.width ?? 0) * mPerPt > 4.5 && (pointInPolygon(local(m), stageZone) || distToPoly(local(m), stageZone) < 6)))
@@ -226,7 +264,9 @@ export async function pdfPageUnderlay(info: PdfInfo, index: number, scaleDenomin
       marks: localMarks,
       notes,
       legend: localLegend,
-      bar: bar && { ...bar, from: local(bar.from), to: local(bar.to) }
+      bar: bar && { ...bar, from: local(bar.from), to: local(bar.to) },
+      title: titleBlock && { fields: titleBlock.fields, pax: titlePax(titleBlock) },
+      schedule: schedule && { points: schedule.points, totalKg: schedule.totalKg, unit: schedule.unit }
     },
     widthM: vp1.width * mPerPt,
     heightM: vp1.height * mPerPt,
@@ -239,10 +279,149 @@ export async function pdfPageUnderlay(info: PdfInfo, index: number, scaleDenomin
   }
 }
 
+/**
+ * Read text from an image in overlapping tiles, enlarged so small title-block and schedule text is legible
+ * (one pass over a whole sheet misses most of it). Rows are returned in 0..1 page coordinates.
+ */
+export async function recogniseTiled(url: string, cols = 3, rows = 2) {
+  const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url })
+  const W = img.naturalWidth, H = img.naturalHeight
+  const tw = W / cols, th = H / rows, pad = Math.min(tw, th) * 0.12
+  const zoom = Math.max(1, Math.min(3, 1800 / Math.max(tw + 2 * pad, th + 2 * pad)))
+  const out: { text: string; x: number; y: number; w: number; h: number }[] = []
+  const c = document.createElement('canvas'), g = c.getContext('2d')!
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const x0 = Math.max(0, i * tw - pad), y0 = Math.max(0, j * th - pad), x1 = Math.min(W, (i + 1) * tw + pad), y1 = Math.min(H, (j + 1) * th + pad)
+    c.width = Math.round((x1 - x0) * zoom); c.height = Math.round((y1 - y0) * zoom)
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height)
+    g.imageSmoothingQuality = 'high'
+    g.drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height)
+    const found = await window.api.recogniseDrawingText(c.toDataURL('image/jpeg', 0.92), true)
+    for (const r of found) {
+      const q = { text: r.text, x: (x0 + r.x * (x1 - x0)) / W, y: (y0 + r.y * (y1 - y0)) / H, w: r.w * (x1 - x0) / W, h: r.h * (y1 - y0) / H }
+      // the same words read again in a tile overlap
+      if (out.some((o) => o.text === q.text && Math.abs(o.x - q.x) < q.w * 0.5 + 0.002 && Math.abs(o.y - q.y) < q.h + 0.002)) continue
+      out.push(q)
+    }
+  }
+  c.width = c.height = 0
+  return { rows: out, width: W, height: H }
+}
+
+/**
+ * A venue or rigging sheet supplied as an image (JPG, PNG, a photo of a print): text is read locally on macOS,
+ * then the title block, printed scale, scale bars, point schedule, notes, legend and furniture are read as for a PDF.
+ * The page size comes from the title block ("SCALE@ A3", "ARCH D"), else A3 is assumed and the scale must be confirmed.
+ */
+export async function imageSheetUnderlay(url: string, name: string, scaleDenominator: number): Promise<Underlay> {
+  const { rows, width: W, height: H } = await recogniseTiled(url)
+  // first in pixel units, to find the paper size
+  let texts = ocrToSheetText(rows, W, H)
+  let titleBlock = readTitleBlock(texts)
+  const paper = titlePaper(titleBlock)
+  const longMM = (paper && PAPER_MM[paper]) || 420
+  const ptPerPx = longMM / Math.max(W, H) * 72 / 25.4
+  const wPt = W * ptPerPx, hPt = H * ptPerPx
+  texts = ocrToSheetText(rows, wPt, hPt)
+  titleBlock = readTitleBlock(texts)
+  const schedule = readPointSchedule(texts)
+  const inSchedule = (t: SheetText) => !!schedule && t.cx >= schedule.box.x0 && t.cx <= schedule.box.x1 && t.cy >= schedule.box.y0 && t.cy <= schedule.box.y1
+  const exclude = new Set<SheetText>(titleBlock?.members as Set<SheetText> | undefined)
+  for (const t of texts) if (inSchedule(t)) exclude.add(t)
+  const extra: ScaleCandidate[] = []
+  const ts = titleScale(titleBlock)
+  if (ts) extra.push(titleScaleCandidate(ts.n, ts.paper ?? paper, `title block "SCALE ${titleBlock!.fields.scale}"`, wPt, hPt))
+  // pixels: ink for furniture
+  const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url })
+  const c = document.createElement('canvas'); c.width = W; c.height = H
+  const g = c.getContext('2d', { willReadFrequently: true })!
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.drawImage(img, 0, 0)
+  const ink = darkInk(g.getImageData(0, 0, W, H).data, W, H)
+  c.width = c.height = 0
+  let furniture: FurnitureScale | undefined
+  try {
+    const spaces = measureSpaces(ink, W, H, 20, W * H / 20).map((s) => ({ ...s, x: s.x * ptPerPx, y: s.y * ptPerPx, L: s.L * ptPerPx, W: s.W * ptPerPx, area: s.area * ptPerPx * ptPerPx, bw: s.bw * ptPerPx, bh: s.bh * ptPerPx, ea: s.ea * ptPerPx, eb: s.eb * ptPerPx }))
+    furniture = furnitureScale(spaces)
+    if (furniture && furnitureWeight(furniture, titleBlock) >= 0.8) extra.push({ method: 'furniture', label: furniture.label, mPerPt: furniture.mPerUnit, weight: furnitureWeight(furniture, titleBlock) })
+  } catch { /* furniture is optional */ }
+  const found = detectScale([], texts, wPt, hPt, { exclude, extra })
+  const PT = 0.0254 / 72
+  // a printed ratio on an image is only as good as the assumed paper size: without a named paper, a lone ratio is a hint
+  const useDetected = !!found.best && (found.confidence === 'high' || found.confidence === 'medium')
+  const mPerPt = useDetected ? found.best!.mPerPt : PT * (ts && paper ? ts.n : scaleDenominator)
+  const local = (point: DrawingPoint) => ({ x: (point.x - wPt / 2) * mPerPt, y: (hPt / 2 - point.y) * mPerPt })
+  const marks: VenueDrawingMark[] = []
+  const ppm = 1 / (ptPerPx * mPerPt)
+  // seats only on a seating layout (rounds with chairs, or the title says so): fixtures and motor symbols on a rigging plot are not chairs
+  const seating = isSeatingLayout(titleBlock) || !!furniture?.seatsPerTable
+  if (seating && ppm >= 12) for (const h of classifyHoles(ink, W, H, ppm)) {
+    const at = { x: h.x * ptPerPx, y: h.y * ptPerPx }
+    if (titleBlock && at.x >= titleBlock.box.x0 && at.x <= titleBlock.box.x1 && at.y >= titleBlock.box.y0 && at.y <= titleBlock.box.y1) continue
+    const count = marks.filter((m) => m.kind === h.kind).length + 1
+    marks.push({ id: uid(), kind: h.kind, label: venueMarkLabel(h.kind) + ' ' + count, source: 'symbol', ...local(at),
+      width: h.kind === 'chair' ? undefined : h.length, height: h.kind !== 'chair' && h.length - h.width > 0.1 ? h.width : undefined,
+      angle: h.kind !== 'chair' && h.length - h.width > 0.1 ? -h.angle : undefined })
+  }
+  const rawNotes = readSheetNotes(texts.filter((t) => !exclude.has(t)).map((t) => ({ text: t.text, x: t.cx, y: t.cy })))
+  const notes = rawNotes.heights.length || rawNotes.loads.length ? { ...rawNotes, heights: rawNotes.heights.map((h) => ({ ...h, ...local(h) })), loads: rawNotes.loads.map((l) => ({ ...l, ...local(l) })) } : undefined
+  const legend = findLegend(texts.map((t) => ({ text: t.text, x: t.cx, y: t.cy, h: t.h, w: t.dir === 'h' ? t.w : 0 })), true)
+  const localLegend = legend && { ...legend, box: (() => { const a = local({ x: legend.box.x0, y: legend.box.y0 }), b = local({ x: legend.box.x1, y: legend.box.y1 }); return { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) } })(),
+    entries: legend.entries.map((e) => ({ ...e, ...local(e), h: e.h * mPerPt, w: e.w == null ? undefined : e.w * mPerPt })) }
+  const evidence = parseVenueEvidence(name, rows, true)
+  return {
+    id: uid(), name, kind: 'image', image: url,
+    venueEvidence: evidence,
+    venueDrawing: {
+      scale: { confidence: found.confidence, ratio: mPerPt / PT, applied: useDetected ? 'detected' : 'entered', entered: scaleDenominator, ocr: true,
+        candidates: found.candidates.map((cd) => ({ method: cd.method, label: cd.label, ratio: cd.mPerPt / PT, lengthM: cd.lengthM, from: cd.from && local(cd.from), to: cd.to && local(cd.to), agrees: found.agreeing.includes(cd) })) },
+      marks, notes, legend: localLegend,
+      title: titleBlock && { fields: titleBlock.fields, pax: titlePax(titleBlock) },
+      schedule: schedule && { points: schedule.points, totalKg: schedule.totalKg, unit: schedule.unit }
+    },
+    widthM: wPt * mPerPt, heightM: hPt * mPerPt,
+    offset: { x: 0, y: 0 }, rotation: 0, z: 0.002, opacity: 0.6, visible: true, color: '#ffffff'
+  }
+}
+
 const venueMarkLabel = (k: VenueMarkKind) => venueMarkKinds[k]
 
+/** Rounds set with a full ring of chairs are good evidence; rows of seat-sized squares only on a sheet titled as a seating layout. */
+function furnitureWeight(f: FurnitureScale, tb: ReturnType<typeof readTitleBlock>) {
+  if (!f.strong) return 0.5
+  return f.seatsPerTable || isSeatingLayout(tb) ? 0.8 : 0.5
+}
+
 /** Chairs and tables found in the enclosed spaces of the plan, rendered in overlapping tiles at ~40 px/m (positions in page points). */
-async function seatingHoles(page: pdfjs.PDFPageProxy, mPerPt: number) {
+/** Every enclosed space on the page, measured in page points (for the furniture scale). */
+export async function pageSpaces(page: pdfjs.PDFPageProxy): Promise<Space[]> {
+  const vp1 = page.getViewport({ scale: 1 })
+  const pxPerPt = Math.min(4, 9000 / Math.max(vp1.width, vp1.height))
+  const W = Math.ceil(vp1.width * pxPerPt), H = Math.ceil(vp1.height * pxPerPt)
+  const T = 2600, overlap = 400
+  const out: Space[] = []
+  const seen = new Set<string>() // spaces in the tile overlaps are measured twice
+  const canvas = document.createElement('canvas')
+  canvas.width = T; canvas.height = T
+  const g = canvas.getContext('2d', { willReadFrequently: true })!
+  for (let ty = 0; ty < H; ty += T - overlap) for (let tx = 0; tx < W; tx += T - overlap) {
+    const tw = Math.min(T, W - tx), th = Math.min(T, H - ty)
+    if (tw < overlap / 2 || th < overlap / 2) continue
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#fff'; g.fillRect(0, 0, T, T)
+    await page.render({ canvas, canvasContext: g, viewport: page.getViewport({ scale: pxPerPt, offsetX: -tx, offsetY: -ty }) }).promise
+    for (const s of measureSpaces(darkInk(g.getImageData(0, 0, tw, th).data, tw, th), tw, th, 40, 250000)) {
+      const k = 1 / pxPerPt
+      const p = { ...s, x: (s.x + tx) * k, y: (s.y + ty) * k, L: s.L * k, W: s.W * k, area: s.area * k * k, bw: s.bw * k, bh: s.bh * k, ea: s.ea * k, eb: s.eb * k }
+      const key = `${Math.round(p.x / 2)},${Math.round(p.y / 2)},${Math.round(p.area)}`
+      if (seen.has(key)) continue
+      seen.add(key); out.push(p)
+    }
+    if (out.length > 30000) break
+  }
+  canvas.width = canvas.height = 0
+  return out
+}
+
+export async function seatingHoles(page: pdfjs.PDFPageProxy, mPerPt: number) {
   const vp1 = page.getViewport({ scale: 1 })
   const pxPerPt = Math.min(40 * mPerPt, 9000 / Math.max(vp1.width, vp1.height))
   const ppm = pxPerPt / mPerPt
@@ -544,7 +723,7 @@ export function dxfUnderlay(info: DxfInfo, name: string, layers: string[], unitS
 
 
 /** PDF text items as sheet text with reading direction, in viewport points. */
-function sheetTexts(items: Awaited<ReturnType<pdfjs.PDFPageProxy['getTextContent']>>['items'], vp: pdfjs.PageViewport): SheetText[] {
+export function sheetTexts(items: Awaited<ReturnType<pdfjs.PDFPageProxy['getTextContent']>>['items'], vp: pdfjs.PageViewport): SheetText[] {
   const out: SheetText[] = []
   for (const item of items) {
     if (!('str' in item) || !item.str.trim()) continue

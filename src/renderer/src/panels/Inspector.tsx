@@ -6,13 +6,16 @@ import { footprintOf } from '../engine/patchcheck'
 import { ProjectionFields } from './Projection'
 import { offerLedSupport } from './VenueRigging'
 import { housePoints, reviewedHousePoint } from '../engine/houseRigging'
-import { Fragment, useMemo } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useStore } from '../lib/store'
 import { SPEAKER_ROLES } from '../lib/types'
 import type { FixtureObj, HoistObj, SceneObj, SlingMaterial, SpeakerArrayObj, TrussObj, Vec3, BoxObj } from '../lib/types'
-import { HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES, findSpeaker, findTruss, bumpersFor } from '../library/builtin'
+import { HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES, findSpeaker, findTruss, bumpersFor, GENERIC_FIXTURES } from '../library/builtin'
+import { hangAlong, hangStations, type HangOptions } from '../engine/hangTools'
+import { trussChords } from '../engine/trussChords'
 import { arrayGeometry, arrayPickPoints, suggestFramePicks, type Analysis } from '../engine/analysis'
 import { cubeKg, isVertical } from '../engine/joints'
+import { UprightStabilityCard } from './UprightStability'
 import { Globe } from 'lucide-react'
 import { LED_PANELS, specSearchUrl } from '../library/power'
 import { ledBuild, elecOf } from '../engine/led'
@@ -24,6 +27,7 @@ import { Field, MM, Num, Txt, Util, UtilBar, mmTxt } from './ui'
 import { chairCapacity, seatsTable, setTableChairs, stageCentre, tableChairs } from '../engine/tableSeating'
 import { uid } from '../lib/store'
 import { SFX_DEFAULTS, SFX_NOTES, type SfxSettings } from '../engine/sfx'
+import { estimatedLumens, iesOf, parseIes } from '../engine/photometrics'
 import { DECK_KINDS, DECK_MODULES, deckParts, deckSystemOf, hollowDeck, type DeckSystem } from '../engine/deckSystem'
 
 export function Inspector({ analysis }: { analysis: Analysis }) {
@@ -164,6 +168,7 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
           {tt.layoutOnly ? <><span>Structural rating</span><span>Layout only</span></> : <><span>Allow. moment / shear</span><span>{tt.allowMoment} kNm / {tt.allowShear} kN</span></>}
           {analysis.towers[o.id] && <><span>Load from spans</span><span>{analysis.towers[o.id].loadKg.toFixed(1)} kg</span><span>Total to floor</span><span>{(analysis.towers[o.id].loadKg + analysis.towers[o.id].selfKg).toFixed(1)} kg</span></>}
         </div>
+        {isVertical(o) && analysis.towers[o.id] && <UprightStabilityCard id={o.id} analysis={analysis} />}
         </>}
       </div>
       {r && (
@@ -189,7 +194,49 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
           {r.beam.ok && <MomentDiagram r={r} />}
         </div>
       )}
+      {o.piece !== 'cube' && <HangTool o={o} />}
     </>
+  )
+}
+
+/** Hang a run of fixtures along this truss (and any other selected trusses) in one action. */
+function HangTool({ o }: { o: TrussObj }) {
+  const { project, selection, addObjects, addFixtureType, set } = useStore()
+  const types = useMemo(() => {
+    const own = Object.values(project.fixtureTypes)
+    return [...own, ...GENERIC_FIXTURES.filter((g) => !own.some((t) => t.id === g.id))]
+  }, [project.fixtureTypes])
+  const [opts, setOpts] = useState<HangOptions>({ typeId: types[0]?.id ?? '', mode: 'even', count: 6, pitch: 0.5, margin: 0.25, alternate: false, avoid: 0.2 })
+  const targets = project.objects.filter((t): t is TrussObj => t.kind === 'truss' && t.piece !== 'cube' && (t.id === o.id || (selection.includes(o.id) && selection.includes(t.id))))
+  const chords = trussChords(o)
+  const preview = targets.reduce((n, t) => n + hangStations(t, opts).length, 0)
+  const u = (patch: Partial<HangOptions>) => setOpts((v) => ({ ...v, ...patch }))
+  const hang = () => {
+    let typeId = opts.typeId
+    const generic = GENERIC_FIXTURES.find((g) => g.id === typeId)
+    if (generic && !project.fixtureTypes[typeId]) typeId = addFixtureType(generic)
+    const fixtures = hangAlong(useStore.getState().project, targets, { ...opts, typeId })
+    if (!fixtures.length) { set({ status: 'No free positions on the truss for those settings.' }); return }
+    addObjects(fixtures)
+    set({ status: `Hung ${fixtures.length} fixtures on ${targets.length === 1 ? o.name : targets.length + ' trusses'}. Patch them in the Patch step.` })
+  }
+  return (
+    <div className="section">
+      <h4>Hang fixtures</h4>
+      <Field label="Fixture"><select value={opts.typeId} onChange={(e) => u({ typeId: e.target.value })}>
+        {types.map((t) => <option key={t.id} value={t.id}>{t.manufacturer ? t.manufacturer + ' ' : ''}{t.name}</option>)}</select></Field>
+      <Field label="Spacing"><select value={opts.mode} onChange={(e) => u({ mode: e.target.value as HangOptions['mode'] })}>
+        <option value="even">Spread a number evenly</option><option value="pitch">One every…</option></select></Field>
+      {opts.mode === 'even' ? <Field label="How many"><Num value={opts.count} min={1} max={200} onChange={(count) => u({ count })} /></Field>
+        : <Field label="Pitch" unit="mm"><MM value={opts.pitch} onChange={(pitch) => u({ pitch })} /></Field>}
+      <Field label="End margin" unit="mm"><MM value={opts.margin} onChange={(margin) => u({ margin })} /></Field>
+      {!opts.alternate && chords.length > 1 && <Field label="Chord"><select value={opts.chord ?? ''} onChange={(e) => u({ chord: e.target.value || undefined })}>
+        <option value="">Default (bottom)</option>{chords.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></Field>}
+      {chords.length > 1 && <Field label="Front and back"><input type="checkbox" checked={!!opts.alternate} onChange={(e) => u({ alternate: e.target.checked })} /></Field>}
+      <Field label="Skip occupied"><input type="checkbox" checked={!!opts.avoid} onChange={(e) => u({ avoid: e.target.checked ? 0.2 : 0 })} /></Field>
+      <div className="btns"><button className="btn primary" disabled={!opts.typeId || !preview} onClick={hang}>Hang {preview} fixture{preview === 1 ? '' : 's'}{targets.length > 1 ? ` on ${targets.length} trusses` : ''}</button></div>
+      <p className="hint">Select several trusses first to hang the same run on each. Fixtures clamp to the chord and move with the truss; weights go into the load checks.</p>
+    </div>
   )
 }
 
@@ -463,6 +510,7 @@ function FixtureFields({ o, analysis }: { o: FixtureObj; analysis: Analysis }) {
         <div className="kv" style={{ marginBottom: 6 }}>
           <span>Type</span><span>{ft ? `${ft.manufacturer} ${ft.shortName || ft.name}` : o.typeId}</span>
           <span>Weight</span><span>{ft?.weightKg ?? '?'} kg + {o.clampKg} kg clamp</span>
+          <span>Photometrics</span><span><Photometrics typeId={o.typeId} /></span>
           <span>Hangs on</span><span>{analysis.attached[o.id] ? useStore.getState().project.objects.find((x) => x.id === analysis.attached[o.id])?.name ?? analysis.attached[o.id] : <span className="warn">nothing</span>}</span>
         </div>
         <Field label="Fixture ID"><Num value={o.fid} onChange={(fid) => u({ fid })} /></Field>
@@ -708,6 +756,7 @@ function BoxFields({ o }: { o: BoxObj }) {
       </Field>
       <Field label="Weight"><Num value={o.weightKg} unit="kg" onChange={(weightKg) => update(o.id, { weightKg })} /></Field>
       <Field label="Colour"><input type="color" value={o.color} onChange={(e) => update(o.id, { color: e.target.value })} /></Field>
+      {o.role !== 'deck' && <label className="chk" title="Laser beams bounce off it (up to 8 times) and spot beams reflect once, from its two largest faces"><input type="checkbox" checked={!!o.mirror} onChange={(e) => update(o.id, { mirror: e.target.checked || undefined })} /> Mirror surface (reflects beams)</label>}
       {o.role === 'screen' && !o.projection && <ObjectArtwork object={o} kind="media" />}
       {o.role !== 'screen' && <SetFields o={o} />}
       {o.projection ? <ProjectionFields screen={o} /> : o.role === 'screen' ? <LedWallFields o={o} /> : <PowerField o={o} />}
@@ -730,10 +779,14 @@ function SfxFields({ o }: { o: BoxObj }) {
       <Field label="Tilt up"><Num value={fx.tilt!} unit="°" min={-30} max={80} onChange={(tilt) => set({ tilt })} /></Field>
       <Field label="Reach"><Num value={fx.reach!} unit="m" min={2} max={200} onChange={(reach) => set({ reach })} /></Field>
       <Field label="Speed"><Num value={fx.speed!} min={0} max={5} step={0.1} onChange={(speed) => set({ speed })} /></Field>
+    </> : fx.kind === 'fog' ? <>
+      <Field label="Spread"><Num value={fx.reach2 ?? 6} unit="m" min={1} max={30} step={0.5} onChange={(reach2) => set({ reach2 })} /></Field>
+      <Field label="Depth"><Num value={fx.height ?? 0.4} unit="m" min={0.1} max={1.5} step={0.1} onChange={(height) => set({ height })} /></Field>
     </> : <>
-      <Field label="Height"><Num value={fx.height!} unit="m" min={0.5} max={15} step={0.5} onChange={(height) => set({ height })} /></Field>
+      <Field label="Height"><Num value={fx.height!} unit="m" min={0.5} max={fx.kind === 'confetti' ? 30 : 15} step={0.5} onChange={(height) => set({ height })} /></Field>
       <Field label="Tilt"><Num value={fx.tilt ?? 0} unit="°" min={-60} max={60} onChange={(tilt) => set({ tilt })} /></Field>
-      {fx.kind === 'co2' && <Field label="Burst"><Num value={fx.burst!} unit="s" min={0} max={10} step={0.5} onChange={(burst) => set({ burst })} /></Field>}
+      {(fx.kind === 'co2' || fx.kind === 'flame') && <Field label="Burst"><Num value={fx.burst!} unit="s" min={0} max={10} step={0.25} onChange={(burst) => set({ burst })} /></Field>}
+      {fx.kind === 'confetti' && <Field label="Second colour"><input type="color" value={fx.colour2 ?? '#ffd34d'} onChange={(e) => set({ colour2: e.target.value })} /></Field>}
     </>}
     <p className="hint">{SFX_NOTES[fx.kind]}</p>
   </>
@@ -934,4 +987,28 @@ function MultiInspector({ objs }: { objs: SceneObj[] }) {
       {fixtures.length > 1 && <BeamFields o={fixtures[0]} ids={fixtures.map((f) => f.id)} />}
     </div>
   )
+}
+
+/** IES file (or an output figure) for a fixture type: drives the lux map. */
+function Photometrics({ typeId }: { typeId: string }) {
+  const ft = useStore((s) => s.project.fixtureTypes[typeId])
+  const commit = useStore((s) => s.commit)
+  const setStatus = useStore((s) => s.setStatus)
+  const ies = iesOf(ft)
+  const load = async () => {
+    const [f] = await window.api.openFiles([{ name: 'IES photometric file', extensions: ['ies', 'IES'] }])
+    if (!f) return
+    const text = new TextDecoder().decode(f.data)
+    try {
+      const d = parseIes(text)
+      commit((p) => { const t = p.fixtureTypes[typeId]; if (t) { t.ies = text; t.iesName = f.name; if (!t.beamAngle) t.beamAngle = Math.round(d.beam) } }, 'Load IES file')
+      setStatus(`${f.name}: ${Math.round(d.lumens).toLocaleString()} lm, beam ${d.beam.toFixed(1)}°, field ${d.field.toFixed(1)}°, peak ${Math.round(d.peak).toLocaleString()} cd. Applies to every ${ft?.shortName || ft?.name || 'fixture'} in the show.`)
+    } catch (e) { setStatus(String((e as Error).message)) }
+  }
+  if (!ft) return <>—</>
+  return <span className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
+    {ies ? <span title={ft.iesName}>IES · {Math.round(ies.lumens).toLocaleString()} lm · {ies.beam.toFixed(0)}°</span> : <span title="Estimated from the type's power and beam angle">≈ {estimatedLumens(ft).toLocaleString()} lm</span>}
+    <button className="btn small" onClick={() => void load()}>{ies ? 'Replace IES' : 'Load IES…'}</button>
+    {ies && <button className="btn small" onClick={() => commit((p) => { const t = p.fixtureTypes[typeId]; if (t) { delete t.ies; delete t.iesName } }, 'Remove IES file')}>Remove</button>}
+  </span>
 }

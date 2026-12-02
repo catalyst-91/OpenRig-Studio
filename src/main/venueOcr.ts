@@ -10,7 +10,7 @@ ObjC.import('Foundation');
 ObjC.import('Vision');
 function run(argv) {
   const request = $.VNRecognizeTextRequest.alloc.init;
-  request.recognitionLevel = 1;
+  request.recognitionLevel = argv[1] === 'accurate' ? 0 : 1;
   request.usesLanguageCorrection = false;
   const handler = $.VNImageRequestHandler.alloc.initWithURLOptions($.NSURL.fileURLWithPath(argv[0]), $({}));
   const error = Ref();
@@ -27,7 +27,7 @@ function run(argv) {
 }
 `
 
-export async function recogniseDrawingText(image: unknown) {
+export async function recogniseDrawingText(image: unknown, accurate = false) {
   if (process.platform !== 'darwin') throw new Error('Local image text recognition is available on macOS. Use a searchable PDF for automatic table reading on this platform.')
   if (typeof image !== 'string' || image.length > 18_000_000 || !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(image))
     throw new Error('Choose a rendered PDF sheet for text recognition.')
@@ -36,7 +36,7 @@ export async function recogniseDrawingText(image: unknown) {
     const script = join(dir, 'recognise.js')
     const file = join(dir, image.startsWith('data:image/png') ? 'sheet.png' : 'sheet.jpg')
     await Promise.all([fs.writeFile(script, vision), fs.writeFile(file, Buffer.from(image.slice(image.indexOf(',') + 1), 'base64'))])
-    const { stdout } = await execute('/usr/bin/osascript', ['-l', 'JavaScript', script, file], { timeout: 30000, maxBuffer: 3_000_000 })
+    const { stdout } = await execute('/usr/bin/osascript', ['-l', 'JavaScript', script, file, accurate ? 'accurate' : 'fast'], { timeout: 60000, maxBuffer: 3_000_000 })
     return JSON.parse(stdout)
   } catch {
     throw new Error('macOS could not read text from this sheet. Try a searchable PDF or check the source drawing manually.')

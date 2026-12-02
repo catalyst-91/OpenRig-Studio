@@ -1,10 +1,13 @@
 // Configurable toolbar above the 3D view.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Camera, Columns2, Copy, Layers, LayoutGrid, Magnet, MoreHorizontal, Move3d, Rows2, Ruler, RotateCw, Scan, Square, Trash2, Wrench } from 'lucide-react'
+import { Clapperboard, Camera, Columns2, Copy, Layers, LayoutGrid, Magnet, MoreHorizontal, Move3d, Rows2, Ruler, RotateCw, Scan, Square, Trash2, Wrench } from 'lucide-react'
 import { useStore, type CamView, type ViewLayout } from '../lib/store'
 import { useMeasure } from '../views/Viewport3D'
 import { WalkthroughControls } from './PreviewTools'
 import { LayersPanel, restoreView } from './LayersPanel'
+import { useTimelineUi } from './ShowTimeline'
+import { StillRender } from './StillRender'
+import { FixtureSchematic } from './FixtureSchematic'
 
 const I = { size: 14, strokeWidth: 1.7 }
 const VIEWS: { id: CamView; label: string; key: string }[] = [
@@ -24,7 +27,7 @@ export const VIEWBAR_ITEMS: { id: string; label: string; right?: boolean }[] = [
   { id: 'layers', label: 'Layers & classes' }, { id: 'gizmo', label: 'Move / Rotate' }, { id: 'tools', label: 'Transform tools' },
   { id: 'labels', label: 'Labels' }, { id: 'beams', label: 'Beams' }, { id: 'hover', label: 'Hover info' }, { id: 'symbols', label: '2D symbols' },
   { id: 'heat', label: 'Heat map' }, { id: 'atmos', label: 'Haze / house' }, { id: 'drag', label: 'Drag objects' }, { id: 'cables', label: 'Cables' },
-  { id: 'previews', label: 'Stage previews' }, { id: 'walk', label: 'Walkthrough' }, { id: 'drafting', label: 'Drafting' }, { id: 'find', label: 'Find' },
+  { id: 'previews', label: 'Stage previews' }, { id: 'walk', label: 'Walkthrough' }, { id: 'timeline', label: 'Show timeline' }, { id: 'still', label: 'High-res still' }, { id: 'schematic', label: 'Fixture schematic' }, { id: 'drafting', label: 'Drafting' }, { id: 'find', label: 'Find' },
   { id: 'autohang', label: 'Auto-hang' }, { id: 'measure', label: 'Measure' }, { id: 'frame', label: 'Frame' },
   { id: 'snap', label: 'Snapping', right: true }, { id: 'duplicate', label: 'Duplicate', right: true }, { id: 'delete', label: 'Delete', right: true }
 ]
@@ -94,6 +97,9 @@ export function Viewbar() {
       case 'cables': return <label key={id}><input type="checkbox" checked={s.showCables} onChange={(e) => s.set({ showCables: e.target.checked })} /> Cables</label>
       case 'previews': return <button key={id} className="btn small" onClick={() => s.set({ showTools: 'preview' })}>Stage previews</button>
       case 'walk': return <WalkthroughControls key={id} />
+      case 'timeline': return <TimelineButton key={id} />
+      case 'still': return <StillRender key={id} />
+      case 'schematic': return <FixtureSchematic key={id} />
       case 'drafting': return <button key={id} className="btn small" onClick={() => s.set({ showTools: 'drafting' })}>Drafting</button>
       case 'find': return <button key={id} className="btn small" onClick={() => s.set({ showTools: 'finder' })}>Find</button>
       case 'autohang': return <label key={id}><input type="checkbox" checked={s.autoHang} onChange={(e) => s.set({ autoHang: e.target.checked })} /> Auto-hang</label>
@@ -132,4 +138,9 @@ export function Viewbar() {
       </Popover>
     </div>
   )
+}
+
+function TimelineButton() {
+  const open = useTimelineUi((u) => u.open)
+  return <button className={'btn small' + (open ? ' primary' : '')} title="Show timeline: cues, effects, camera moves, scenery, fireworks and drones to music" onClick={() => useTimelineUi.setState({ open: !open })}><Clapperboard {...I} /><span className="tl">Timeline</span></button>
 }

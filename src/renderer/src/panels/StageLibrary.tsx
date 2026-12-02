@@ -119,11 +119,11 @@ function MyModels() {
   return (
     <div className="lib-mine">
       <div className="lib-mine-head">
-        <span>My 3D models <small>GLB or OBJ, kept on this computer</small></span>
+        <span>My 3D models <small>GLB, OBJ, FBX, DAE, 3DS or STL, kept on this computer</small></span>
         <button className="btn small" disabled={busy} onClick={async () => {
           setBusy(true); setError('')
           try {
-            const files = await window.api.openFiles([{ name: '3D model', extensions: ['glb', 'obj'] }], true)
+            const files = await window.api.openFiles([{ name: '3D model', extensions: ['glb', 'obj', 'fbx', 'dae', '3ds', 'stl'] }], true)
             const added: ModelAsset[] = []
             for (const f of files ?? []) added.push(await importModel(f, uid()))
             if (added.length) await save([...models, ...added])

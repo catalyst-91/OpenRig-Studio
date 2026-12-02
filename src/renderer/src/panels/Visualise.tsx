@@ -1,3 +1,5 @@
+import { useLux } from '../views/LightLevels'
+import { LUX_STOPS } from '../engine/photometrics'
 import { ObjectArtwork } from './ImagePicker'
 import { useEffect, useState, useMemo } from 'react'
 import { useStore } from '../lib/store'
@@ -9,6 +11,8 @@ import { Field, Num } from './ui'
 export function VisualiseSide() {
   return (
     <>
+      <AudienceSetup />
+      <LightLevelSetup />
       <DmxInput />
       <Programmer />
       <DmxOutput />
@@ -208,6 +212,46 @@ function ScreenSetup() {
         </>
       )}
       {m.kind !== 'none' && <Field label="Brightness"><Num value={m.brightness} step={0.1} min={0} max={3} onChange={(brightness) => setM({ brightness })} /></Field>}
+    </div>
+  )
+}
+
+/** Fill the seats: a seated person in a share of the chairs, guests round cocktail tables. */
+function AudienceSetup() {
+  const project = useStore((s) => s.project)
+  const commit = useStore((s) => s.commit)
+  const a = project.audience ?? { on: false, fill: 0.85, standing: true }
+  const chairs = project.objects.filter((o) => o.kind === 'box' && (o.venueModel?.kind === 'banquet-chair' || (!!o.furnitureParts && /chair|seat/i.test(o.name)))).length
+  const u = (patch: Partial<typeof a>) => commit((p) => { p.audience = { ...a, ...patch } })
+  return (
+    <div className="section">
+      <h4>Audience</h4>
+      <label className="chk"><input type="checkbox" checked={a.on} onChange={(e) => u({ on: e.target.checked })} /> Fill the room with people</label>
+      <Field label="Seats filled" unit="%"><Num value={Math.round(a.fill * 100)} min={0} max={100} onChange={(v) => u({ fill: Math.max(0, Math.min(1, v / 100)) })} /></Field>
+      <label className="chk"><input type="checkbox" checked={a.standing} onChange={(e) => u({ standing: e.target.checked })} /> Guests standing round cocktail tables</label>
+      <div className="btns"><button className="btn small" disabled={!a.on} onClick={() => u({ seed: Math.floor(Math.random() * 1e6) })}>Shuffle who sits where</button></div>
+      <p className="hint">{chairs ? `${chairs.toLocaleString()} chairs in the scene; about ${Math.round(chairs * a.fill).toLocaleString()} people seated.` : 'Add chairs (or build seating from a venue drawing) to seat an audience.'} People are for renders and videos only: they add no weight and are not saved as objects.</p>
+    </div>
+  )
+}
+
+/** Light levels: a false-colour lux map from the rig's photometrics. */
+function LightLevelSetup() {
+  const lux = useLux()
+  const ftypes = useStore((s) => s.project.fixtureTypes)
+  const objects = useStore((s) => s.project.objects)
+  const used = [...new Set(objects.filter((o) => o.kind === 'fixture').map((o) => (o as FixtureObj).typeId))]
+  const withIes = used.filter((id) => ftypes[id]?.ies).length
+  return (
+    <div className="section">
+      <h4>Light levels</h4>
+      <label className="chk"><input type="checkbox" checked={lux.on} onChange={(e) => useLux.setState({ on: e.target.checked })} /> Show the lux map</label>
+      <Field label="Measure"><select value={lux.plane} onChange={(e) => useLux.setState({ plane: e.target.value as 'stage' | 'faces' })}>
+        <option value="stage">On the stage floor</option><option value="faces">On faces (vertical, towards the audience)</option></select></Field>
+      <Field label="Grid" unit="m"><Num value={lux.step} min={0.1} max={2} step={0.05} onChange={(v) => useLux.setState({ step: Math.max(0.1, v) })} /></Field>
+      {lux.on && <div className="kv"><span>Peak</span><span>{lux.peak.toLocaleString()} lx</span><span>Average</span><span>{lux.mean.toLocaleString()} lx</span><span>Lowest</span><span>{lux.min.toLocaleString()} lx</span><span>Area</span><span>{lux.area}</span></div>}
+      <div className="lux-legend">{LUX_STOPS.map(([v, c]) => <span key={v} style={{ background: c }} title={v + ' lx'}>{v >= 1000 ? v / 1000 + 'k' : v}</span>)}</div>
+      <p className="hint">Direct light only (no shadows or bounce), from {withIes ? `IES files for ${withIes} of ${used.length} fixture types and ` : ''}beam angles and estimated output{withIes ? ' for the rest' : ''}. Load a fixture's IES file in the Inspector for real photometrics. Follows the timeline while it plays. Typical targets: 500–1000 lx for broadcast, 200–500 lx for faces in a theatre.</p>
     </div>
   )
 }

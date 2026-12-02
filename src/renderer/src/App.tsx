@@ -31,7 +31,9 @@ import { LedSetupModal } from './panels/LedSetup'
 import { CommandPalette, JoinPrompt, ResizePrompt, ShortcutsModal, Welcome, pushRecent } from './panels/Extras'
 import { useMeasure } from './views/Viewport3D'
 import { CAT, Glyph, type Cat } from './panels/icons'
-import { Box, Cable, Calculator, ChevronRight, Copy, FilePlus2, FileText, FolderOpen, Grid3x3, HelpCircle, Import, Keyboard, LayoutTemplate, Lightbulb, Move3d, Projector, Redo2, RotateCw, Ruler, Save, Scan, Search, Send, Settings, ShieldCheck, SlidersHorizontal, Sun, Trash2, Undo2, BoxSelect } from 'lucide-react'
+import { Splash } from './panels/Splash'
+import { ShowTimelineDock, useTimelineUi } from './panels/ShowTimeline'
+import { Box, Cable, Calculator, ChevronRight, Copy, FilePlus2, FileText, FolderOpen, Grid3x3, HelpCircle, Info, Import, Keyboard, LayoutTemplate, Lightbulb, Move3d, Projector, Redo2, RotateCw, Ruler, Save, Scan, Search, Send, Settings, ShieldCheck, SlidersHorizontal, Sun, Trash2, Undo2, BoxSelect } from 'lucide-react'
 
 const STEP_ICON: Record<string, () => React.ReactElement> = {
   venue: () => <Glyph.deck size={15} />,
@@ -53,6 +55,8 @@ const I = { size: 14, strokeWidth: 1.7 }
 const HELP_SECTION: Record<string, string> = { venue: 'venue', rigging: 'rigging', truss: 'truss', lighting: 'lighting', audio: 'audio', led: 'led', projection: 'projection', structural: 'structural', patch: 'patch', visualise: 'visualise', plot: 'plot', export: 'export' }
 
 export function App() {
+  const [splash, setSplash] = useState<false | 'launch' | 'about'>('launch')
+  const timelineOpen = useTimelineUi((u) => u.open)
   const s = useStore()
   const { widths, resize } = usePaneWidths()
   const project = s.project
@@ -255,6 +259,7 @@ export function App() {
 
   return (
     <div className="app">
+      {splash && <Splash about={splash === 'about'} onClose={() => setSplash(false)} />}
       <div className="topbar">
         <span className="brand">{project.name}{s.dirty ? ' •' : ''}</span>
         <button className="tbtn" onClick={newProj} title="Start a new project"><FilePlus2 {...I} /><span className="tl">New</span></button>
@@ -281,6 +286,7 @@ export function App() {
         <button className="tbtn" title="Settings" onClick={() => s.set({ showSettings: true })}><Settings {...I} /><span className="tl">Settings</span></button>
         <button className="tbtn" onClick={() => s.set({ showShortcuts: true })} title="Keyboard shortcuts (?)"><Keyboard {...I} /></button>
         <button className="tbtn" onClick={() => void window.api.openHelp(HELP_SECTION[s.step])} title="Help for this step (F1)"><HelpCircle {...I} /></button>
+        <button className="tbtn" onClick={() => setSplash('about')} title="About OpenRig Studio – version, licences and notices"><Info {...I} /></button>
       </div>
 
       <div className="steps">
@@ -327,6 +333,7 @@ export function App() {
               analysis.standalonePicks[s.selection[0]] && <StandaloneHoist key={s.selection[0]} id={s.selection[0]} picks={analysis.standalonePicks[s.selection[0]]} />}
             {center === '3d' && <Welcome open={open} importMvr={importMvrFile} />}
           </div>
+          {center === '3d' && timelineOpen && <Boundary name="Show timeline"><ShowTimelineDock /></Boundary>}
         </div>
         {!s.ui.rightCollapsed && <PaneResize side="right" flip={s.ui.swapPanels} value={widths.right} resize={(value) => resize('right', value)} />}{s.ui.rightCollapsed && <span />}
         <div className="right">

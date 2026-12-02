@@ -20,6 +20,7 @@ import type { LiveLook } from '../lib/dmx'
 import { ProjectionMesh } from './ProjectionMesh'
 import { ScreenFace } from './media'
 import { SfxMesh } from './sfxMeshes'
+import { fxClock, useShowFrame } from '../lib/showPlayback'
 
 const D2R = Math.PI / 180
 const SEL = '#f0a020'
@@ -234,7 +235,9 @@ function ZipTies({ o, width }: { o: FixtureObj; width: number }) {
 export function FixtureMesh({ o: base, ft, selected, tier, beams, realLight, focus, look }: {
   o: FixtureObj; ft?: FixtureType; selected: boolean; tier: TierSettings; beams: boolean; realLight: boolean; focus?: FocusObj; look?: LiveLook | null
 }) {
-  const o = look ? { ...base, intensity: look.intensity, beamColor: look.color, pan: look.pan, tilt: look.tilt, zoom: look.zoom ?? base.zoom } : base
+  const cue = useShowFrame((s) => s.looks?.get(base.id))
+  if (!look && cue) look = cue
+  const o = look ? { ...base, intensity: look.intensity, beamColor: look.color, pan: look.pan, tilt: look.tilt, zoom: look.zoom ?? base.zoom, ...(cue && look === cue ? { gobo: cue.gobo } : {}) } : base
   const w = ft?.dims.w ?? 0.35, d = ft?.dims.d ?? 0.3, h = ft?.dims.h ?? 0.45
   const cls = ft?.cls ?? 'other'
   const body = selected ? mats.sel : mats.black
@@ -258,7 +261,7 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, realLight, foc
   const tiltRef = useRef<THREE.Group>(null)
   useFrame(({ clock }) => {
     if (!panRef.current || !tiltRef.current) return
-    const [dp, dt] = look ? [0, 0] : fxOffset(o.fx, clock.elapsedTime, o.unit ?? o.fid)
+    const [dp, dt] = look ? [0, 0] : fxOffset(o.fx, fxClock(clock.elapsedTime), o.unit ?? o.fid)
     panRef.current.rotation.z = (pan + dp) * D2R
     tiltRef.current.rotation.x = (tilt + dt) * D2R
   })
@@ -376,7 +379,7 @@ export function BoxMesh({ o, selected }: { o: BoxObj; selected: boolean }) {
   if (o.venueModel) return <VenueModelMesh o={o} selected={selected} selColor={SEL} />
   if (o.role !== 'screen') {
     const mat = o.material ?? (realistic && o.role === 'deck' ? 'marley-black' : undefined)
-    return <>{o.sfx?.on && <SfxMesh o={o} />}<SetPieceMesh o={{ ...o, material: mat }} selected={selected} realistic={realistic} selColor={SEL} /></>
+    return <>{o.sfx && <SfxMesh o={o} />}<SetPieceMesh o={{ ...o, material: mat }} selected={selected} realistic={realistic} selColor={SEL} /></>
   }
   return (
     <group>
