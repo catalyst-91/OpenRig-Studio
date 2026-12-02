@@ -430,3 +430,58 @@ Structural Check → **3D frame check** solves the whole rig as one 3D frame: ev
 - **Hoists out of level.** Trims each motor high by the tolerance (50 mm by default) in turn and shows how much load it picks up from its neighbours, and the worst motor and truss that results.
 
 The engineer's summary PDF includes the frame results and the motor-failure table. The **Hoist overview** and **Load overview** buttons in the engineer's summary save separate PDFs: every motor with its position, what it holds, hook load, frame load, rating and use, and every load on every truss. These are working-load checks against manufacturer tables. They support the structural engineer; they don't replace them.
+
+## Show tools: console, power, safety and sharing
+
+All of these open from **Show paperwork**.
+
+### Focus palettes
+
+Point the fixtures where you want them (by hand, or at focus points), then **Record palette**. Each palette stores every fixture's pan, tilt and zoom, and the focus point it aims at if there is one. *Apply* puts the rig back into that palette. The focus chart lists each fixture's target, pan, tilt, zoom and throw as a PDF with a plan, and **Console commands** gives grandMA3 (`Store Preset 2.N`) or Eos (`Record Focus Palette N`) lines to paste, or to send with the console link.
+
+### Console link
+
+- **Eos (OSC).** Enter the console's IP and OSC ports and connect. *Pull patch* reads the console's patch and compares it with the show (missing, extra, address or type differences). Palette and patch commands can be sent straight to the command line.
+- **grandMA3 (OSC).** Sends command lines to the console's OSC input (set an OSC prefix on the console to match).
+- **PosiStageNet.** Receives trackers from a media server or tracking system and draws them in 3D. It can also send performer positions (from Tracking previz) to a console or media server.
+- **CITP.** Announces OpenRig on the network and lists other CITP visualisers and consoles. The visualiser layers are closed formats, so the two-way link is OSC.
+
+### Generator and distro
+
+Sizes the generator from the patched load: running kVA at the power factor, the largest switch-on step, switch-mode (harmonic) share, chain-hoist starts at load-in, and single, dual or N+1 sets. It gives fuel for the show and the day, then sizes each distro's feeder and checks volt drop to the furthest load. Move the generator position to see the feeders change.
+
+### Tracking previz
+
+Add performers with a path over time (draw your own or use a circle, line or figure-eight). Set any fixture to *follow* a performer and it tracks them in 3D as the show clock plays. The coverage check shows where on stage the followers lose them: steep tilt, long throw, a set piece in the way, or pan faster than the fixture can move.
+
+### Broadcast cameras
+
+Place cameras with a sensor and focal length. The view shows each camera's frustum, and *Look through* shows its shot. The checks flag LED walls that will moiré at that distance and lens, LED refresh rates that band at the shutter speed, mains flicker at the frame rate, and high-frame-rate PWM flicker on fixtures.
+
+### Weather forecast
+
+Set the site's latitude and longitude, the show date and which way the audience faces, then **Get forecast**. Only those coordinates and the date are sent, to Open-Meteo. Hourly wind, gusts, direction (as compass and stage side), rain and temperature are checked against the secure and stop limits of your wind plan. *Use the worst show hour* carries that wind into the structural wind cases.
+
+### Tech spec and rider
+
+The tech spec lists the rig by department (lighting, audio, rigging, video, staging) with the headline figures, as a PDF with a plan. Paste a rider's equipment list and each line is matched against the rig, or against a house stock list: OK, short, missing, or check the substitute.
+
+### SFX safety
+
+Every laser, spark, CO2, flame and confetti position is checked for its distance to the nearest seat or audience area, and for a clear column above it: nothing within the clear radius up to the clear height. Lasers are checked for how low their beams come over the audience (3 m minimum unless assessed). Defaults scale with the effect height. Change them to the supplier's figures. While the tab is open, the zones show in 3D, red where they fail. The SFX safety PDF includes the notes for each effect type. These are planning distances: the supplier and the local authority set the real ones.
+
+### Crowd egress
+
+Add the venue's exits with their clear width (doors placed from a venue drawing count automatically). Capacity comes from the seats, or the standing area at your density, or a figure you enter. The check uses the exit width left when the widest exit is lost, against the flow rate and evacuation time. It also gives how long each exit takes to clear the people nearest to it, and the walking distance from every seat or standing spot to an exit. That distance goes round the stage, FOH, towers and set, so a riser that blocks an aisle or a door shows up. The PDF includes a walking-distance plan. The venue's fire strategy and licence govern.
+
+### Phone field viewer
+
+A read-only copy of the show for phones and tablets: lighting and rigging plots, fixtures with address and circuit, hoists with loads and trims, focus palettes and power, all searchable.
+
+- **Share on Wi-Fi** serves it from this computer with a QR code. Phones on the same network scan it and open the page, and it updates on the phones a moment after each edit. The link has a private code, and nothing goes to the internet. If a phone can't connect, allow OpenRig Studio through the firewall for private networks, and check guest Wi-Fi isn't isolating devices.
+- **Save as HTML** makes one file that works offline, to send round.
+
+### VR and AR walk-throughs
+
+- **AR.** *Save for iPhone / iPad AR* writes a USDZ at full size or tabletop scale (1:25, 1:50, 1:100). Open it on the device from Files, Mail or AirDrop, then tap AR to stand the show on a table, or full size on the venue floor. *Save GLB* gives the same model for Android Scene Viewer, Meta Quest and Blender. Beams, labels and grids are left out.
+- **VR.** With a PC VR headset connected (SteamVR, or Meta Quest with Quest Link), **Enter VR** puts you in the show. You can stand in the front row, at FOH, at the back of the house, centre stage looking out, or at any show camera, and change position while inside. Without a headset, *Preview on screen* shows each standing point at eye height.
