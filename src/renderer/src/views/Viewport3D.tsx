@@ -21,6 +21,7 @@ import { TIERS, stepTier } from '../engine/perf'
 import { BoxMesh, BridleLines, FixtureMesh, FocusMesh, HoistMesh, SpeakerMesh, TrussMesh, eulerOf } from './meshes'
 import { findSpeaker, findTruss } from '../library/builtin'
 import { solveFrame } from '../engine/frame3d'
+import { useLive } from '../lib/live'
 import { trussEnds3 } from '../engine/joints'
 import { stationOnTruss, rotZ, trussEnds, type Analysis } from '../engine/analysis'
 import { useDmx, lookFromDmx } from '../lib/dmx'
@@ -261,6 +262,14 @@ function HoverCard() {
 }
 
 /** Brief marker where the last object snap landed. */
+function LiveTrackers() {
+  const trackers = useLive((s) => s.trackers)
+  return <>{trackers.map((t) => <group key={t.id} position={[t.pos.x, t.pos.y, t.pos.z]}>
+    <mesh><sphereGeometry args={[0.12, 16, 12]} /><meshBasicMaterial color="#35c4e8" /></mesh>
+    <Html center position={[0, 0, 0.3]} style={{ pointerEvents: 'none' }}><span className="label3d">{t.name}</span></Html>
+  </group>)}</>
+}
+
 function GuyLines() {
   const objects = useStore((s) => s.project.objects)
   const lines: { key: string; pts: [number, number, number][] }[] = []
@@ -1000,6 +1009,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
       {primary && <SnapMarker />}
       {primary && <DeflectedShape analysis={analysis} />}
       <GuyLines />
+      <LiveTrackers />
       {primary && <HoverCard />}
       {project.objects.map((o) => (o.kind === 'hoist' && !build?.hidden.has(o.id) ? <BridleLines key={'b' + o.id} o={o} /> : null))}
       {showTransform && !directDrag && target && (centrePivot > 0 ? <primitive object={pivot} /> : null)}

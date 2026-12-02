@@ -1,3 +1,4 @@
+import { ConsoleLinkPanel } from './ConsoleLink'
 import { FocusPalettes } from './FocusPalettes'
 import { RigChanges } from './RigChanges'
 import { EngineerSummary } from './EngineerSummary'
@@ -188,6 +189,7 @@ export function ShowTools() {
     {tab === 'timeline' && <LoadInTimeline />}
     {tab === 'engineer' && <EngineerSummary />}
     {tab === 'rig-changes' && <RigChanges />}
+    {tab === 'console-link' && <ConsoleLinkPanel />}
     {tab === 'focus' && <FocusPalettes />}
     {tab === 'audio-patch' && <AudioPatch />}
     {tab === 'show-day' && <ShowDayDesk />}

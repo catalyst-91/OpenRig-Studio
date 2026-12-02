@@ -3,6 +3,7 @@ import { convertRodeoDrawing } from './rodeo'
 import { app, autoUpdater as nativeUpdater, BrowserWindow, desktopCapturer, dialog, ipcMain, safeStorage, session, shell, systemPreferences } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { DmxEngine } from './dmx'
+import { ConsoleLink } from './consoleLink'
 import { join, basename, extname, dirname } from 'node:path'
 import { promises as fs, constants, existsSync } from 'node:fs'
 import os from 'node:os'
@@ -13,6 +14,7 @@ const GDTF_API = 'https://gdtf-share.com/apis/public'
 let win: BrowserWindow | null = null
 let gdtfCookie = ''
 const dmx = new DmxEngine(() => win)
+const link = new ConsoleLink(() => win)
 
 const userDir = (...p: string[]) => join(app.getPath('userData'), ...p)
 
@@ -383,6 +385,17 @@ ipcMain.handle('dmx:joinSacn', (_e, u: number) => dmx.joinSacn(u))
 ipcMain.on('dmx:local', (_e, u: number, values: { ch: number; v: number }[]) => dmx.setLocal(u, values))
 ipcMain.on('dmx:sendArtnet', (_e, target: string, u: number, values: Uint8Array) => dmx.sendArtnet(target, u, values))
 
+// ---------- console link: Eos / grandMA3 OSC, PosiStageNet, CITP ----------
+ipcMain.handle('link:eosConnect', (_e, host: string, tx: number, rx: number) => link.eosConnect(host, tx, rx))
+ipcMain.handle('link:eosPatch', () => link.eosPullPatch())
+ipcMain.handle('link:commands', (_e, kind: 'eos' | 'ma3', lines: string[], host?: string, port?: number, prefix?: string) => link.sendCommands(kind, lines, host, port, prefix))
+ipcMain.handle('link:psnStart', (_e, opts) => link.psnStart(opts))
+ipcMain.handle('link:psnStop', () => link.psnStop())
+ipcMain.on('link:psnSend', (_e, trackers) => link.psnSend(trackers))
+ipcMain.handle('link:citpStart', () => link.citpStart())
+ipcMain.handle('link:citpStop', () => link.citpStop())
+ipcMain.handle('link:status', () => link.status())
+
 // ---------- media capture (screens: window capture, virtual webcams for NDI / Syphon) ----------
 ipcMain.handle('media:sources', async () => {
   const s = await desktopCapturer.getSources({ types: ['window', 'screen'], thumbnailSize: { width: 160, height: 90 } })
@@ -476,6 +489,7 @@ app.whenReady().then(() => {
 })
 app.on('window-all-closed', () => {
   dmx.stop()
+  link.stopAll()
   if (process.platform !== 'darwin') app.quit()
 })
 

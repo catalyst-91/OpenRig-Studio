@@ -47,6 +47,20 @@ const api = {
       ipcRenderer.removeListener('dmx:frame', h)
     }
   },
+  linkEosConnect: (host: string, tx: number, rx: number): Promise<boolean> => ipcRenderer.invoke('link:eosConnect', host, tx, rx),
+  linkEosPatch: (): Promise<{ channel: number; part: number; label: string; manufacturer: string; model: string; address: number }[]> => ipcRenderer.invoke('link:eosPatch'),
+  linkCommands: (kind: 'eos' | 'ma3', lines: string[], host?: string, port?: number, prefix?: string): Promise<number> => ipcRenderer.invoke('link:commands', kind, lines, host, port, prefix),
+  linkPsnStart: (opts: { send: boolean; receive: boolean; iface?: string; system?: string }) => ipcRenderer.invoke('link:psnStart', opts),
+  linkPsnStop: () => ipcRenderer.invoke('link:psnStop'),
+  linkPsnSend: (trackers: { id: number; name?: string; pos: [number, number, number]; speed?: [number, number, number] }[]) => ipcRenderer.send('link:psnSend', trackers),
+  linkCitpStart: () => ipcRenderer.invoke('link:citpStart'),
+  linkCitpStop: () => ipcRenderer.invoke('link:citpStop'),
+  linkStatus: (): Promise<{ eos: boolean; eosHost?: string; eosReplying: boolean; psnSending: boolean; psnReceiving: boolean; citp: boolean; peers: { name: string; type: string; state: string; host: string; tcpPort: number; ageS: number }[] }> => ipcRenderer.invoke('link:status'),
+  onPsnTrackers: (cb: (t: { id: number; name?: string; pos: [number, number, number] }[]) => void) => {
+    const h = (_e: unknown, t: { id: number; name?: string; pos: [number, number, number] }[]) => cb(t)
+    ipcRenderer.on('psn:trackers', h)
+    return () => { ipcRenderer.removeListener('psn:trackers', h) }
+  },
   mediaSources: () => ipcRenderer.invoke('media:sources'),
   askCamera: () => ipcRenderer.invoke('media:askCamera'),
   updateCheck: () => ipcRenderer.invoke('update:check'),
