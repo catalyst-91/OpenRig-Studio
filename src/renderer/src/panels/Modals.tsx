@@ -342,6 +342,7 @@ export function AssistantModal() {
         const roof = makeBox('Roof canopy', { x: 0, y: (y0 + y1) / 2, z: c.trim + d / 2 + 0.6 }, { x: W + 1, y: y1 - y0 + 1, z: 0.04 }, 'set', '#1d2026')
         roof.weightKg = Math.round((W + 1) * (y1 - y0 + 1) * 0.6) // PVC roof skin, about 0.6 kg/m²
         roof.material = 'stage-black'
+        roof.canopy = true
         objs.push(roof)
       }
     }

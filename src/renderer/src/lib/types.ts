@@ -135,7 +135,13 @@ export interface TrussObj extends BaseObj {
   ringDiameter?: number // centreline diameter in metres // corner cube / junction block (length = section depth)
   /** an outrigger laid on the floor to steady this upright (its id): not a span */
   ballastFor?: string
+  /** distributed loads along part of a span: cable looms, drape, a pipe of lamps (kg per metre from → to, metres from the start) */
+  lineLoads?: LineLoad[]
+  /** guy wires from an upright's head (or a point along it) down to a ground anchor */
+  guys?: Guy[]
 }
+export interface LineLoad { from: number; to: number; kgPerM: number; label: string }
+export interface Guy { anchor: Vec3; atM?: number; wllKg: number; label?: string }
 
 export interface Leg {
   anchor: Vec3 // rig point / beam anchor
@@ -264,6 +270,8 @@ export interface BoxObj extends BaseObj {
   color: string
   weightKg: number
   role: 'deck' | 'set' | 'screen' | 'load'
+  /** a roof skin over a grid: its weight and wind (uplift, drag) go into the truss under it */
+  canopy?: boolean
   media?: ScreenMedia
   artworkSourceId?: string
   imageFit?: import('../engine/artworkMapping').ImageFit
@@ -413,6 +421,10 @@ export interface Project {
     deflectionLimit: number // span / N
     defaultDynamicFactor: number
     cableKgPerFixture: number
+    /** how the 3D frame check combines load cases: working loads against the truss tables, ANSI E1.21 (ASD) or EN 13814 / EN 1990 partial factors */
+    designCode?: 'working' | 'ansi-e121' | 'en13814'
+    /** hoist trim tolerance for the out-of-level check, metres */
+    levelToleranceM?: number
     audio?: AudioSettings
   }
   power?: Partial<import('../engine/power').PowerSettings>

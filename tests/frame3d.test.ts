@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { analyse } from '../src/renderer/src/engine/analysis'
-import { motorFailure, solveFrame } from '../src/renderer/src/engine/frame3d'
+import { motorFailure, outOfLevel, solveFrame } from '../src/renderer/src/engine/frame3d'
 import { solveChains } from '../src/renderer/src/engine/structural'
-import { makeHoist, makeTruss, newProject } from '../src/renderer/src/lib/store'
+import { makeBox, makeHoist, makeTruss, newProject } from '../src/renderer/src/lib/store'
 
 function run(spans: number, motors: number[]) {
   const p = newProject()
@@ -87,5 +87,90 @@ describe('3D frame solver', () => {
     // wind from upstage pushes the roof downstage: the bases resist with a horizontal force towards +Y
     expect(bases.reduce((s, b) => s + b.byCase.GW0.fy, 0)).toBeGreaterThan(0)
     expect(f.members.filter((m) => m.role === 'upright')).toHaveLength(4)
+  })
+
+  it('line loads go onto the span and the motors', () => {
+    const p = run(1, [0, 3])
+    const t = p.objects[0] as import('../src/renderer/src/lib/types').TrussObj
+    t.lineLoads = [{ from: 0, to: 2, kgPerM: 10, label: 'Loom' }]
+    const a = analyse(p)
+    expect(a.trusses[t.id].loads.reduce((s, l) => s + l.kg, 0)).toBeCloseTo(20, 5)
+    const f = solveFrame(p, a)
+    const [m1, m2] = f.reactions.sort((x, y) => x.name.localeCompare(y.name)).map((r) => r.byCase.GQ.fz)
+    expect(m1).toBeGreaterThan(m2) // the loom sits nearer M1
+  })
+
+  function mastInWind(guys: boolean) {
+    const p = newProject()
+    const up = makeTruss('prolyte-h30v', { x: 0, y: 0, z: 0 }, 6, 'Mast')
+    up.rot = { x: 0, y: -90, z: 0 }
+    if (guys) up.guys = [{ x: 0, y: 5 }, { x: 0, y: -5 }, { x: 5, y: 0 }, { x: -5, y: 0 }].map((a) => ({ anchor: { ...a, z: 0 }, wllKg: 500 }))
+    const screen = makeBox('Banner', { x: 0, y: 0, z: 4 }, { x: 0.05, y: 0.05, z: 0.05 }, 'set', '#888', 'Set')
+    p.objects.push(up, screen)
+    p.weather = { ...(p.weather ?? {}), on: true, windMs: 15, gustMs: 20, windFrom: 0 } as typeof p.weather
+    return { p, up }
+  }
+  it('guy wires are tension-only, cut the head sway and the base moment', () => {
+    const free = mastInWind(false), guyed = mastInWind(true)
+    const ff = solveFrame(free.p, analyse(free.p)), fg = solveFrame(guyed.p, analyse(guyed.p))
+    expect(fg.guys).toHaveLength(4)
+    // wind from upstage (+Y) pushes downstage: the upstage guy (anchor at +Y) pulls, the downstage one goes slack
+    const up = fg.guys.find((gy) => gy.anchor.y > 0)!, down = fg.guys.find((gy) => gy.anchor.y < 0)!
+    expect(up.byCase.GW0).toBeGreaterThan(1)
+    expect(down.byCase.GW0).toBeLessThan(1)
+    expect(up.anchorKg).toBeGreaterThan(0)
+    const mf = ff.reactions.find((r) => r.kind === 'base')!.byCase.GW0.m!, mg = fg.reactions.find((r) => r.kind === 'base')!.byCase.GW0.m!
+    expect(mg).toBeLessThan(mf * 0.5)
+    const allowF = ff.members[0].allowAxialKN!, allowG = fg.members[0].allowAxialKN!
+    expect(allowG).toBeGreaterThan(allowF) // pinned at the head: shorter buckling length
+  })
+
+  it('design codes: EN adds factored cases, ANSI the 0.6 D + W uplift case', () => {
+    const { p } = mastInWind(false)
+    p.settings.designCode = 'en13814'
+    const en = solveFrame(p, analyse(p))
+    expect(en.cases.some((c) => c.id === 'U1' && c.ult)).toBe(true)
+    p.settings.designCode = 'ansi-e121'
+    const ansi = solveFrame(p, analyse(p))
+    expect(ansi.cases.find((c) => c.id === 'GW0')!.g).toBe(0.6)
+  })
+
+  it('a canopy lifts a ground-support roof in wind', () => {
+    const p = newProject()
+    const d = 0.29, trim = 6
+    for (const x of [-4, 4]) for (const y of [0, 6]) {
+      const t = makeTruss('prolyte-h30v', { x, y, z: 0 }, trim, 'T'); t.rot = { x: 0, y: -90, z: 0 }; p.objects.push(t)
+    }
+    for (const y of [0, 6]) p.objects.push(makeTruss('prolyte-h30v', { x: -4, y, z: trim }, 8, 'Beam'))
+    for (const x of [-4, 4]) { const t = makeTruss('prolyte-h30v', { x, y: 0, z: trim }, 6, 'Side'); t.rot = { x: 0, y: 0, z: 90 }; p.objects.push(t) }
+    const roof = makeBox('Roof', { x: 0, y: 3, z: trim + d / 2 + 0.1 }, { x: 9, y: 7, z: 0.04 }, 'set', '#222', 'Set')
+    roof.weightKg = 38; roof.canopy = true
+    p.objects.push(roof)
+    p.weather = { ...(p.weather ?? {}), on: true, windMs: 18, gustMs: 25, windFrom: 0 } as typeof p.weather
+    const f = solveFrame(p, analyse(p))
+    expect(f.error).toBeUndefined()
+    const bases = f.reactions.filter((r) => r.kind === 'base')
+    const gq = bases.reduce((s, b) => s + b.byCase.GQ.fz, 0), gw = bases.reduce((s, b) => s + b.byCase.GW0.fz, 0)
+    expect(gw).toBeLessThan(gq) // suction under the canopy takes load off the bases
+    expect(bases.some((b) => b.uplift)).toBe(true) // 25 m/s over 63 m² lifts a light roof
+  })
+
+  it('a motor trimmed high picks up load from its neighbours', () => {
+    const p = run(3, [0, 3, 6, 9])
+    const r = outOfLevel(p, analyse(p), 0.05)
+    expect(r).toHaveLength(4)
+    const m2 = r.find((x) => x.name === 'M2')!
+    expect(m2.raisedKg).toBeGreaterThan(m2.baseKg)
+  })
+
+  it('hoist and load overviews list every motor and every load', async () => {
+    const { hoistOverviewPages, loadOverviewPages } = await import('../src/renderer/src/export/overviews')
+    const p = run(2, [0, 3, 6])
+    ;(p.objects[0] as import('../src/renderer/src/lib/types').TrussObj).lineLoads = [{ from: 0, to: 3, kgPerM: 4, label: 'Drape' }]
+    const a = analyse(p)
+    const h = hoistOverviewPages(p, a)[1].body
+    for (const n of ['M1', 'M2', 'M3']) expect(h).toContain(n)
+    const l = loadOverviewPages(p, a)[1].body
+    expect(l).toContain('Drape'); expect(l).toContain('4 kg/m')
   })
 })

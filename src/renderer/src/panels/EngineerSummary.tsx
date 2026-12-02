@@ -4,6 +4,7 @@ import { analyse } from '../engine/analysis'
 import { motorFailure, solveFrame } from '../engine/frame3d'
 import { assumptions, bridleChecks, solveChains } from '../engine/structural'
 import { escField, fieldPdf, table } from '../export/fieldReports'
+import { hoistOverviewPages, loadOverviewPages } from '../export/overviews'
 import { plotSvg } from '../export/plot'
 import { useStore } from '../lib/store'
 
@@ -55,11 +56,18 @@ export function EngineerSummary() {
       if (file) setStatus('Saved ' + file)
     } catch (e) { setStatus((e as Error).message) }
   }
+  const saveOverview = async (kind: 'hoist' | 'load') => {
+    try {
+      const pages = kind === 'hoist' ? hoistOverviewPages(project, a) : loadOverviewPages(project, a)
+      const file = await window.api.savePdf(`${project.name} - ${kind === 'hoist' ? 'Hoist' : 'Load'} overview.pdf`, fieldPdf(project, pages), true, 'A3')
+      if (file) setStatus('Saved ' + file)
+    } catch (e) { setStatus((e as Error).message) }
+  }
   const Table = ({ head, rows }: { head: string[]; rows: (string | number)[][] }) => <div className="production-table"><table className="grid-table"><thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
     <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody></table></div>
   return <section className="section"><h4>Engineer's summary</h4>
     <p className="hint">Motor and truss figures, continuous truss runs, bridle geometry and every assumption behind them, ready to send to the structural engineer or rigging supervisor.</p>
-    <div className="btns"><button className="btn primary" onClick={() => void save()}>Save engineer's summary PDF…</button></div>
+    <div className="btns"><button className="btn primary" onClick={() => void save()}>Save engineer's summary PDF…</button><button className="btn" onClick={() => void saveOverview('hoist')}>Hoist overview PDF…</button><button className="btn" onClick={() => void saveOverview('load')}>Load overview PDF…</button></div>
     {status && <p role="status">{status}</p>}
     <h4>Items to resolve ({issues.length})</h4>
     {issues.length ? <ul className="timeline-checks">{issues.slice(0, 40).map((x, i) => <li key={i} className="warn">{x}</li>)}</ul> : <p className="hint">No errors or warnings.</p>}

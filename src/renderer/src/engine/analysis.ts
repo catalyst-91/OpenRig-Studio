@@ -445,6 +445,12 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
   const trussRes: Record<string, TrussResult> = {}
   const hoistFromTruss: Record<string, { from: string; kg: number }[]> = {}
   for (const t of trusses) {
+    // line loads become point loads every 250 mm along their length
+    for (const ll of t.lineLoads ?? []) {
+      const a0 = Math.max(0, Math.min(t.length, Math.min(ll.from, ll.to))), a1 = Math.max(0, Math.min(t.length, Math.max(ll.from, ll.to)))
+      const n = Math.max(1, Math.round((a1 - a0) / 0.25))
+      for (let i = 0; i < n; i++) trussLoads[t.id].push({ id: t.id + ':ll', s: a0 + (a1 - a0) * (i + 0.5) / n, kg: ll.kgPerM * (a1 - a0) / n, label: ll.label || 'Line load' })
+    }
     const tt = findTruss(t.typeId)
     const chords = tt.shape === 'box' ? 4 : tt.shape === 'tri' ? 3 : 2
     const EI = aluminiumEI(tt.chordD, tt.chordT, tt.chordSpacing, chords, tt.E)

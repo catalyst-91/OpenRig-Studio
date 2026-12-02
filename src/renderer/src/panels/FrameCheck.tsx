@@ -2,9 +2,9 @@
 // case, the deflected shape in 3D, and a one-motor-failure check.
 import { useMemo, useState } from 'react'
 import type { Analysis } from '../engine/analysis'
-import { motorFailure, solveFrame, type FrameResult, type MotorFailure } from '../engine/frame3d'
+import { DESIGN_CODES, motorFailure, outOfLevel, solveFrame, type FrameResult, type MotorFailure, type OutOfLevel } from '../engine/frame3d'
 import { useStore } from '../lib/store'
-import { Util, UtilBar } from './ui'
+import { Field, Num, Util, UtilBar } from './ui'
 
 const kg = (v: number) => `${Math.round(v).toLocaleString('en-GB')} kg`
 
@@ -13,6 +13,8 @@ export function FrameCheck({ analysis }: { analysis: Analysis }) {
   const select = useStore((s) => s.select)
   const showDeflected = useStore((s) => s.showDeflected)
   const set = useStore((s) => s.set)
+  const commit = useStore((s) => s.commit)
+  const [level, setLevel] = useState<OutOfLevel[] | null>(null)
   const res: FrameResult = useMemo(() => solveFrame(project, analysis), [project, analysis])
   const [failures, setFailures] = useState<MotorFailure[] | null>(null)
   const [caseId, setCaseId] = useState('worst')
@@ -22,6 +24,10 @@ export function FrameCheck({ analysis }: { analysis: Analysis }) {
     <div className="section">
       <h4>3D frame check</h4>
       <p className="hint">Every truss, upright and joint solved together as one frame, so load shares through grids, joints and roofs, and sideways loads reach the bases. Uprights are also checked for buckling.</p>
+      <Field label="Design code"><select value={project.settings.designCode ?? 'working'} onChange={(e) => commit((p) => { p.settings.designCode = e.target.value as keyof typeof DESIGN_CODES })}>
+        {Object.entries(DESIGN_CODES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+      </select></Field>
+      <p className="hint">{res.code === 'working' ? 'Unfactored loads against the manufacturer tables.' : res.code === 'ansi-e121' ? 'Allowable stress combinations: D + L, D + W, D + 0.75 L + 0.75 W and 0.6 D + W for uplift, against the working tables.' : 'Factored cases (1.35 G + 1.5 Q, 1.35 G + 1.05 Q + 1.5 W, 1.0 G + 1.5 W) against 1.5 × the working tables. Motors and deflection use the unfactored cases.'}</p>
       {res.error ? <p className="hint" style={{ color: 'var(--warn)' }}>{res.error}</p> : <>
         <label className="chk"><input type="checkbox" checked={showDeflected} onChange={(e) => set({ showDeflected: e.target.checked })} /> Show deflected shape in 3D (exaggerated)</label>
         <p className="hint">{res.nodes} nodes · {res.cases.length} load case{res.cases.length === 1 ? '' : 's'}: {res.cases.map((c) => c.name).join(', ')}{res.cases.length === 1 ? '. Turn on weather for wind cases.' : ''}</p>
@@ -65,6 +71,31 @@ export function FrameCheck({ analysis }: { analysis: Analysis }) {
             )
           })}</tbody>
         </table></div>
+        {res.guys.length > 0 && <><h4>Guy wires</h4>
+          <div className="production-table"><table className="grid-table">
+            <thead><tr><th>Guy</th><th>Tension</th><th>WLL</th><th>Anchor needs</th><th>Slack in</th></tr></thead>
+            <tbody>{res.guys.map((gy) => (
+              <tr key={gy.id} onClick={() => select([gy.upright])} style={{ cursor: 'pointer', color: gy.worstKg > gy.wllKg ? 'var(--bad)' : undefined }}>
+                <td>{gy.name}</td><td>{kg(caseId === 'worst' ? gy.worstKg : gy.byCase[caseId] ?? 0)}</td><td>{kg(gy.wllKg)}</td>
+                <td title="Ballast or ground anchor to hold the pull, with a 1.5 margin and 0.5 friction">{kg(gy.anchorKg)}</td>
+                <td>{gy.slack.length === res.cases.length ? 'all cases' : gy.slack.length ? `${gy.slack.length} of ${res.cases.length} cases` : '—'}</td>
+              </tr>
+            ))}</tbody>
+          </table></div></>}
+        <h4>Hoists out of level</h4>
+        <p className="hint">Trims each motor high by the tolerance in turn: it picks up load from its neighbours and bends the truss.</p>
+        <Field label="Trim tolerance"><Num value={(project.settings.levelToleranceM ?? 0.05) * 1000} unit="mm" step={5} min={0} onChange={(v) => commit((p) => { p.settings.levelToleranceM = v / 1000 })} /></Field>
+        <div className="btns"><button className="btn small" onClick={() => setLevel(outOfLevel(project, analysis))}>Run out-of-level check</button></div>
+        {level && (level.length ? <div className="production-table"><table className="grid-table">
+          <thead><tr><th>Motor high</th><th>Its load</th><th>Worst motor</th><th>Worst truss</th></tr></thead>
+          <tbody>{level.map((l) => (
+            <tr key={l.hoistId} onClick={() => select([l.hoistId])} style={{ cursor: 'pointer', color: l.worstHoist?.over || (l.worstMember?.util ?? 0) > 1 ? 'var(--bad)' : undefined }}>
+              <td>{l.name}</td><td>{kg(l.baseKg)} → {kg(l.raisedKg)}</td>
+              <td>{l.worstHoist ? `${l.worstHoist.name} ${kg(l.worstHoist.kg)}${l.worstHoist.capacityKg ? ` of ${kg(l.worstHoist.capacityKg)}` : ''}` : '—'}</td>
+              <td>{l.worstMember ? `${l.worstMember.name} ${Math.round(l.worstMember.util * 100)}%` : '—'}</td>
+            </tr>
+          ))}</tbody>
+        </table></div> : <p className="hint">No motors carry truss in this rig: it stands on uprights.</p>)}
         <h4>One motor failure</h4>
         <p className="hint">Takes each motor out in turn (a failed motor or chain, or one left slack at trim) and solves again under self weight and loads.</p>
         <div className="btns"><button className="btn small" onClick={() => setFailures(motorFailure(project, analysis))}>Run motor failure check</button></div>
@@ -78,7 +109,7 @@ export function FrameCheck({ analysis }: { analysis: Analysis }) {
               <td>{f.worstMember ? `${f.worstMember.name} ${Math.round(f.worstMember.util * 100)}%` : '—'}</td>
             </tr>
           ))}</tbody>
-        </table></div> : <p className="hint">No motors in the rig.</p>)}
+        </table></div> : <p className="hint">No motors carry truss in this rig: it stands on uprights.</p>)}
       </>}
     </div>
   )

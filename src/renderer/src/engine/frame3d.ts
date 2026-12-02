@@ -22,7 +22,7 @@ const K_PENDULUM = 3e3 // N/m sideways
 const K_BASE_ROT = 5e7 // N·m/rad, a ballasted base plate
 const RIGID = 1e12
 
-export interface FrameCase { id: string; name: string; wind?: number }
+export interface FrameCase { id: string; name: string; wind?: number; g: number; q: number; w: number; /** factored (ultimate) case: compared with 1.5 × the working tables */ ult?: boolean; /** a service case, used for hoist ratings and deflection */ service?: boolean }
 export interface FrameMember {
   id: string
   name: string
@@ -41,6 +41,7 @@ export interface FrameMember {
   deflectionLimitMm: number
   notes: string[]
 }
+export interface FrameGuy { id: string; upright: string; name: string; byCase: Record<string, number>; worstKg: number; wllKg: number; slack: string[]; anchor: Vec3; anchorKg: number }
 export interface FrameReaction { id: string; name: string; kind: 'hoist' | 'base'; byCase: Record<string, { fz: number; fx: number; fy: number; m?: number }>; capacityKg?: number; worstKg: number; uplift: boolean }
 export interface FrameResult {
   ok: boolean
@@ -48,6 +49,8 @@ export interface FrameResult {
   cases: FrameCase[]
   members: FrameMember[]
   reactions: FrameReaction[]
+  guys: FrameGuy[]
+  code: 'working' | 'ansi-e121' | 'en13814'
   /** node positions and their G+Q displacement, for the deflected-shape view */
   shape: { members: { id: string; points: { p: Vec3; d: Vec3 }[] }[] }
   nodes: number
@@ -57,6 +60,8 @@ export interface FrameResult {
 interface Node { p: Vec3 }
 interface Elem { a: number; b: number; obj: string; EA: number; EIy: number; EIz: number; GJ: number; L: number; R: number[]; rigid?: boolean }
 interface Spring { n: number; k: [number, number, number, number, number, number]; id: string }
+/** a tension-only cable from a node to a fixed anchor */
+interface Cable { n: number; id: string; upright: string; name: string; anchor: Vec3; dir: Vec3; k: number; wllKg: number }
 
 /** Section properties of a truss type for frame analysis. */
 export function trussSection(typeId: string) {
@@ -174,6 +179,9 @@ interface Model {
   G: Float64Array
   Q: Float64Array
   windAreas: { n: number; axis?: Vec3; area: number; cf: number; normal?: Vec3 }[]
+  /** canopy plan area lumped on nodes: uplift and drag in wind */
+  canopyAreas: { n: number; area: number }[]
+  cables: Cable[]
   memberNodes: Map<string, number[]>
   hoistNode: Map<string, number>
   baseNode: Map<string, number>
@@ -192,6 +200,8 @@ function buildModel(p: Project, a: Analysis): Model {
   const springs: Spring[] = []
   const loadsG: { n: number; f: number }[] = [], loadsQ: { n: number; f: number }[] = []
   const windAreas: Model['windAreas'] = []
+  const canopyAreas: Model['canopyAreas'] = []
+  const cables: Cable[] = []
   const memberNodes = new Map<string, number[]>()
   const hoistNode = new Map<string, number>(), baseNode = new Map<string, number>()
   const trusses = p.objects.filter((o): o is TrussObj => o.kind === 'truss' && !o.directMount && !o.ballastFor && !findTruss(o.typeId).layoutOnly && o.piece !== 'ring')
@@ -206,17 +216,30 @@ function buildModel(p: Project, a: Analysis): Model {
     // the strong axis of a ladder lies in its plane: lay flat beams have it vertical (about local y)
     elems.push({ a: na, b: nb, obj, EA: s.EA, EIy: s.EIstrong, EIz: s.EIweak === s.EIstrong ? s.EIstrong : s.EIweak, GJ: s.GJ, L: ax.L, R: ax.R })
   }
-  // uprights: base → top, two elements so the head can sway
+  // uprights: base → top, split at mid height and at every guy point so the head can sway
   for (const t of towers) {
     const [b0, b1] = trussEnds3(t)
     const base = b0.z <= b1.z ? b0 : b1, top = b0.z <= b1.z ? b1 : b0
-    const nb = nodeAt(base), nm = nodeAt(lerp(base, top, 0.5)), nt = nodeAt(top)
-    addElem(nb, nm, t.id, t.typeId); addElem(nm, nt, t.id, t.typeId)
-    memberNodes.set(t.id, [nb, nm, nt])
+    const fr = new Set<number>([0, 0.5, 1])
+    for (const gy of t.guys ?? []) fr.add(gy.atM !== undefined ? Math.max(0.05, Math.min(1, gy.atM / t.length)) : 1)
+    const fs = [...fr].sort((x, y) => x - y)
+    const ids = fs.map((f) => nodeAt(lerp(base, top, f)))
+    for (let i = 0; i < ids.length - 1; i++) addElem(ids[i], ids[i + 1], t.id, t.typeId)
+    const nb = ids[0], nt = ids[ids.length - 1]
+    // memberNodes keeps [base, …, top]; the top is always the last
+    memberNodes.set(t.id, ids)
     const s = trussSection(t.typeId)
     const selfN = (s.tt.weightPerM + (t.extraKg ?? 0)) * t.length * g
-    loadsG.push({ n: nb, f: selfN / 4 }, { n: nm, f: selfN / 2 }, { n: nt, f: selfN / 4 })
-    windAreas.push({ n: nm, axis: trussAxis(t), area: t.length * s.tt.depth * 0.3, cf: 1.6 })
+    for (let i = 0; i < ids.length - 1; i++) { const h = (fs[i + 1] - fs[i]) * selfN / 2; loadsG.push({ n: ids[i], f: h }, { n: ids[i + 1], f: h }) }
+    for (let i = 0; i < ids.length - 1; i++) windAreas.push({ n: i === 0 ? ids[1] : ids[i], axis: trussAxis(t), area: (fs[i + 1] - fs[i]) * t.length * s.tt.depth * 0.3, cf: 1.6 })
+    for (const [gi, gy] of (t.guys ?? []).entries()) {
+      const f = gy.atM !== undefined ? Math.max(0.05, Math.min(1, gy.atM / t.length)) : 1
+      const at = ids[fs.indexOf(f)]
+      const P = nodes[at].p, Lg = D(P, gy.anchor) || 1
+      const EA = 200e9 * Math.PI * 0.004 * 0.004 * 0.5 // 8 mm wire rope, about half its circle is steel
+      cables.push({ n: at, id: `${t.id}:guy${gi}`, upright: t.id, name: gy.label || `${t.name} guy ${gi + 1}`, anchor: gy.anchor, dir: { x: (gy.anchor.x - P.x) / Lg, y: (gy.anchor.y - P.y) / Lg, z: (gy.anchor.z - P.z) / Lg }, k: EA / Lg, wllKg: gy.wllKg })
+    }
+    void nt
     if (base.z < 0.5) { baseNode.set(t.id, nb); springs.push({ n: nb, k: [RIGID, RIGID, RIGID, K_BASE_ROT, K_BASE_ROT, 1e6], id: t.id }) }
   }
   // horizontal spans: nodes at every load, support and every metre
@@ -243,7 +266,7 @@ function buildModel(p: Project, a: Analysis): Model {
       if (h && h.suspension !== 'ground' && h.typeId !== 'tower-gs') {
         if (!hoistNode.has(h.id)) { hoistNode.set(h.id, n); springs.push({ n, k: [K_PENDULUM, K_PENDULUM, K_CHAIN, 1e2, 1e2, 1e2], id: h.id }) }
       } else if (towerIds.has(sp.id)) {
-        const top = memberNodes.get(sp.id)?.[2]
+        const tn = memberNodes.get(sp.id), top = tn?.[tn.length - 1]
         if (top !== undefined && top !== n) addElem(top, n, 'link', undefined, true)
       } else if (h) { // a ground support marker: treat as a pinned prop to the floor
         if (!hoistNode.has(h.id)) { hoistNode.set(h.id, n); springs.push({ n, k: [K_PENDULUM, K_PENDULUM, RIGID, 1e2, 1e2, 1e2], id: h.id }) }
@@ -283,12 +306,27 @@ function buildModel(p: Project, a: Analysis): Model {
     const share = near.length ? near : ids
     for (const i of share) windAreas.push({ n: i, normal: n, area: (b.size.x * b.size.z) / share.length, cf: 1.3 })
   }
-  // a roof canopy over a ground-support grid: uplift and downward pressure on the tower heads under it
+  // a roof canopy over a grid: its weight, and wind uplift and drag, shared over the truss nodes under it
+  for (const o of p.objects) {
+    if (o.kind !== 'box' || !(o as BoxObj).canopy) continue
+    const b = o as BoxObj
+    const c = Math.cos(b.rot.z * Math.PI / 180), sn = Math.sin(b.rot.z * Math.PI / 180)
+    const under = nodes.map((nd, i) => ({ nd, i })).filter(({ nd }) => {
+      const dx = nd.p.x - b.pos.x, dy = nd.p.y - b.pos.y
+      const lx = dx * c + dy * sn, ly = -dx * sn + dy * c
+      return Math.abs(lx) <= b.size.x / 2 + 0.05 && Math.abs(ly) <= b.size.y / 2 + 0.05 && nd.p.z < b.pos.z + 0.1 && nd.p.z > b.pos.z - 2.5
+    })
+    // only nodes on spans (not mid-upright) carry the skin
+    const onTop = under.filter(({ nd }) => nd.p.z > b.pos.z - 1.2)
+    if (!onTop.length) continue
+    const area = b.size.x * b.size.y / onTop.length
+    for (const { i } of onTop) { loadsG.push({ n: i, f: (b.weightKg * g) / onTop.length }); canopyAreas.push({ n: i, area }) }
+  }
   const nNodes = nodes.length
   const G = new Float64Array(nNodes * 6), Q = new Float64Array(nNodes * 6)
   for (const l of loadsG) G[l.n * 6 + 2] -= l.f
   for (const l of loadsQ) Q[l.n * 6 + 2] -= l.f
-  return { nodes, elems, springs, G, Q, windAreas, memberNodes, hoistNode, baseNode }
+  return { nodes, elems, springs, G, Q, windAreas, canopyAreas, cables, memberNodes, hoistNode, baseNode }
 }
 
 /** Reverse Cuthill–McKee order of the nodes, to keep the stiffness profile narrow. */
@@ -312,9 +350,30 @@ function rcm(nNodes: number, elems: Elem[]) {
   return perm
 }
 
-interface Solved { u: Float64Array; elemForces: { e: Elem; f: Float64Array }[]; springForce: Map<number, Float64Array> }
+interface Solved { u: Float64Array; elemForces: { e: Elem; f: Float64Array }[]; springForce: Map<number, Float64Array>; cableT: Map<string, number> }
+interface SolveOpts { removeSpring?: string; /** a motor trimmed high (+) or low (−) by this much, metres */ offset?: { id: string; dz: number } }
 
-function assembleAndSolve(m: Model, F: Float64Array, removeSpring?: string): Solved | null {
+/** Solve with the guy wires tension-only: drop any that would push, bring back any that go taut, repeat. */
+function solveCase(m: Model, F: Float64Array, opts: SolveOpts = {}): Solved | null {
+  let active = new Set(m.cables.map((c) => c.id))
+  let s: Solved | null = null
+  for (let it = 0; it < 8; it++) {
+    s = assembleAndSolve(m, F, opts, active)
+    if (!s) return null
+    const next = new Set<string>()
+    for (const c of m.cables) {
+      const ext = -(s.u[c.n * 6] * c.dir.x + s.u[c.n * 6 + 1] * c.dir.y + s.u[c.n * 6 + 2] * c.dir.z)
+      if (ext > 0) next.add(c.id)
+    }
+    if (next.size === active.size && [...next].every((id) => active.has(id))) break
+    active = next
+  }
+  return s
+}
+
+function assembleAndSolve(m: Model, F0: Float64Array, opts: SolveOpts, cables: Set<string>): Solved | null {
+  const removeSpring = opts.removeSpring
+  const F = Float64Array.from(F0)
   const nN = m.nodes.length, n = nN * 6
   const perm = rcm(nN, m.elems)
   const dof = (node: number, k: number) => perm[node] * 6 + k
@@ -330,7 +389,16 @@ function assembleAndSolve(m: Model, F: Float64Array, removeSpring?: string): Sol
     const kg = kls[ei], map = [...Array(6).keys()].map((k) => dof(e.a, k)).concat([...Array(6).keys()].map((k) => dof(e.b, k)))
     for (let i = 0; i < 12; i++) for (let j = i; j < 12; j++) { const v = kg[i * 12 + j]; if (v) K.add(map[i], map[j], i === j ? v : v) }
   })
-  for (const s of m.springs) { if (s.id === removeSpring) continue; for (let k = 0; k < 6; k++) K.add(dof(s.n, k), dof(s.n, k), s.k[k]) }
+  for (const s of m.springs) {
+    if (s.id === removeSpring) continue
+    for (let k = 0; k < 6; k++) K.add(dof(s.n, k), dof(s.n, k), s.k[k])
+    if (opts.offset?.id === s.id) F[s.n * 6 + 2] += s.k[2] * opts.offset.dz
+  }
+  for (const c of m.cables) {
+    if (!cables.has(c.id)) continue
+    const d = [c.dir.x, c.dir.y, c.dir.z]
+    for (let i = 0; i < 3; i++) for (let j = i; j < 3; j++) K.add(dof(c.n, i), dof(c.n, j), c.k * d[i] * d[j])
+  }
   // a tiny stiffness everywhere stops free spins (a span on two motors can roll about its axis)
   let maxd = 0
   for (let j = 0; j < n; j++) maxd = Math.max(maxd, K.get(j, j))
@@ -357,9 +425,12 @@ function assembleAndSolve(m: Model, F: Float64Array, removeSpring?: string): Sol
     if (s.id === removeSpring) continue
     const f = new Float64Array(6)
     for (let k = 0; k < 6; k++) f[k] = -s.k[k] * u[s.n * 6 + k] // force from the support on the structure
+    if (opts.offset?.id === s.id) f[2] += s.k[2] * opts.offset.dz
     springForce.set(s.n, f)
   }
-  return { u, elemForces, springForce }
+  const cableT = new Map<string, number>()
+  for (const c of m.cables) cableT.set(c.id, cables.has(c.id) ? Math.max(0, -c.k * (u[c.n * 6] * c.dir.x + u[c.n * 6 + 1] * c.dir.y + u[c.n * 6 + 2] * c.dir.z)) : 0)
+  return { u, elemForces, springForce, cableT }
 }
 
 function windVector(m: Model, dirFromDeg: number, q: number) {
@@ -374,31 +445,70 @@ function windVector(m: Model, dirFromDeg: number, q: number) {
     const f = q * s.cf * proj
     F[s.n * 6] += f * w.x; F[s.n * 6 + 1] += f * w.y
   }
+  // a canopy roof: suction lifts it (net pressure coefficient about −0.9 on plan for an open-sided roof) and friction drags it
+  for (const c of m.canopyAreas) {
+    F[c.n * 6 + 2] += 0.9 * q * c.area
+    F[c.n * 6] += 0.04 * q * c.area * w.x; F[c.n * 6 + 1] += 0.04 * q * c.area * w.y
+  }
   return F
+}
+
+const STABILITY_FOS = 1.5
+
+export const DESIGN_CODES = {
+  working: 'Working loads (truss tables)',
+  'ansi-e121': 'ANSI E1.21 (allowable stress)',
+  en13814: 'EN 13814 / EN 1990 (partial factors)'
+} as const
+
+/** The load cases for the chosen design code. W is the wind at the gust speed set in Outdoor event. */
+function loadCases(p: Project, m: Model) {
+  const code = p.settings.designCode ?? 'working'
+  const cases: FrameCase[] = []
+  const add = (c: FrameCase) => { if (!cases.some((x) => x.id === c.id)) cases.push(c) }
+  if (code === 'en13814') add({ id: 'U1', name: '1.35 G + 1.5 Q', g: 1.35, q: 1.5, w: 0, ult: true })
+  add({ id: 'GQ', name: code === 'ansi-e121' ? 'D + L' : 'Self weight + loads', g: 1, q: 1, w: 0, service: true })
+  const wind = p.weather?.on ? Math.max(p.weather.windMs, p.weather.gustMs ?? 0) : 0
+  const W: Record<string, Float64Array> = {}
+  if (wind > 0) {
+    const q = 0.613 * wind * wind
+    for (const k of [0, 90, 180, 270]) {
+      const dir = ((p.weather!.windFrom ?? 0) + k) % 360
+      W[k] = windVector(m, dir, q)
+      if (code === 'working') {
+        add({ id: `GQW${k}`, name: `+ wind from ${dir}°`, wind: dir, g: 1, q: 1, w: 1, service: true })
+        add({ id: `GW${k}`, name: `Self weight + wind from ${dir}°`, wind: dir, g: 1, q: 0, w: 1, service: true })
+      } else if (code === 'ansi-e121') {
+        add({ id: `DW${k}`, name: `D + W from ${dir}°`, wind: dir, g: 1, q: 0, w: 1, service: true })
+        add({ id: `GQW${k}`, name: `D + 0.75 L + 0.75 W from ${dir}°`, wind: dir, g: 1, q: 0.75, w: 0.75, service: true })
+        add({ id: `GW${k}`, name: `0.6 D + W from ${dir}° (uplift)`, wind: dir, g: 0.6, q: 0, w: 1, service: true })
+      } else {
+        add({ id: `GQW${k}`, name: `1.35 G + 1.05 Q + 1.5 W from ${dir}°`, wind: dir, g: 1.35, q: 1.05, w: 1.5, ult: true })
+        add({ id: `GW${k}`, name: `1.0 G + 1.5 W from ${dir}° (uplift)`, wind: dir, g: 1, q: 0, w: 1.5, ult: true })
+        add({ id: `SW${k}`, name: `G + Q + W from ${dir}° (service)`, wind: dir, g: 1, q: 1, w: 1, service: true })
+      }
+    }
+  }
+  const zero = new Float64Array(m.G.length)
+  const vectors: Record<string, Float64Array> = {}
+  for (const c of cases) {
+    const Wv = c.wind !== undefined ? W[Object.keys(W).find((k) => ((p.weather!.windFrom ?? 0) + Number(k)) % 360 === c.wind)!] : zero
+    vectors[c.id] = m.G.map((v, i) => c.g * v + c.q * m.Q[i] + c.w * (Wv?.[i] ?? 0))
+  }
+  return { cases, vectors }
 }
 
 export function solveFrame(p: Project, a: Analysis): FrameResult {
   const warnings: FrameResult['warnings'] = []
   const m = buildModel(p, a)
-  const empty: FrameResult = { ok: false, cases: [], members: [], reactions: [], shape: { members: [] }, nodes: m.nodes.length, warnings }
+  const code = p.settings.designCode ?? 'working'
+  const empty: FrameResult = { ok: false, cases: [], members: [], reactions: [], guys: [], code, shape: { members: [] }, nodes: m.nodes.length, warnings }
   if (!m.elems.some((e) => !e.rigid)) return { ...empty, error: 'No structural truss to analyse yet.' }
   if (!m.springs.length) return { ...empty, error: 'Nothing supports the rig: add motors or uprights that reach the floor.' }
-  const cases: FrameCase[] = [{ id: 'GQ', name: 'Self weight + loads' }]
-  const vectors: Record<string, Float64Array> = { GQ: m.G.map((v, i) => v + m.Q[i]) }
-  const wind = p.weather?.on ? Math.max(p.weather.windMs, p.weather.gustMs ?? 0) : 0
-  if (wind > 0) {
-    const q = 0.613 * wind * wind
-    for (const k of [0, 90, 180, 270]) {
-      const dir = ((p.weather!.windFrom ?? 0) + k) % 360
-      const W = windVector(m, dir, q)
-      cases.push({ id: `GQW${k}`, name: `+ wind from ${dir}°`, wind: dir }, { id: `GW${k}`, name: `Self weight + wind from ${dir}°`, wind: dir })
-      vectors[`GQW${k}`] = vectors.GQ.map((v, i) => v + W[i])
-      vectors[`GW${k}`] = m.G.map((v, i) => v + W[i])
-    }
-  }
+  const { cases, vectors } = loadCases(p, m)
   const solved: Record<string, Solved> = {}
   for (const c of cases) {
-    const s = assembleAndSolve(m, vectors[c.id])
+    const s = solveCase(m, vectors[c.id])
     if (!s) return { ...empty, error: 'The rig is not stable as modelled (a piece is free to swing or slide). Check that every span reaches a motor, an upright or a joint.' }
     solved[c.id] = s
   }
@@ -422,15 +532,19 @@ export function solveFrame(p: Project, a: Analysis): FrameResult {
         if (Math.abs(ax) > Math.abs(N)) N = ax
         Ncomp = Math.min(Ncomp, ax)
       }
-      const allowM = sec.tt.allowMoment * 1000, allowV = sec.tt.allowShear * 1000
+      // the truss tables are working loads; a factored case is compared with 1.5 × them (the tables' own margin)
+      const rf = c.ult ? 1.5 : 1
+      const allowM = sec.tt.allowMoment * 1000 * rf, allowV = sec.tt.allowShear * 1000 * rf
       let util = Math.max(M / allowM, V / allowV)
       let allowAxial: number | undefined
       if (upright || Ncomp < -1000) {
         // column buckling of the whole truss: a free-standing upright is a cantilever (K ≈ 2.1)
         const L = upright ? t.length : (t.length)
-        const K = upright ? 2.1 : 1
+        // guyed at the head it is held sideways there (K ≈ 1); in a roof frame the heads sway together (K ≈ 2)
+        const guyedTop = (t.guys ?? []).some((gy) => gy.atM === undefined || gy.atM >= t.length * 0.9)
+        const K = !upright ? 1 : guyedTop ? 1 : 2.1
         const Pcr = (Math.PI ** 2) * Math.min(sec.EIstrong, sec.EIweak) / (K * L) ** 2
-        allowAxial = Math.min(sec.axialAllowN, Pcr / 2.5)
+        allowAxial = Math.min(sec.axialAllowN, Pcr / 2.5) * rf
         util = Math.max(util, -Ncomp / allowAxial + M / allowM)
       }
       if (!best || util > best.util) best = { id, name: t.name, role: upright ? 'upright' : 'span', util, caseId: c.id, momentKNm: M / 1000, shearKN: V / 1000, axialKN: N / 1000,
@@ -473,7 +587,8 @@ export function solveFrame(p: Project, a: Analysis): FrameResult {
       const f = solved[c.id].springForce.get(n)
       if (!f) continue
       byCase[c.id] = { fz: f[2] / g, fx: f[0] / g, fy: f[1] / g }
-      worst = Math.max(worst, f[2] / g)
+      // a motor's rating is a working load: only service cases count against it
+      if (c.service) worst = Math.max(worst, f[2] / g)
       if (f[2] < -50) uplift = true
     }
     const cap = h.typeId === 'tower-gs' ? undefined : findHoist(h.typeId).capacityKg
@@ -495,12 +610,31 @@ export function solveFrame(p: Project, a: Analysis): FrameResult {
     reactions.push({ id: tid, name: t.name, kind: 'base', byCase, worstKg: Math.round(worst), uplift })
     if (uplift) warnings.push({ id: tid, level: 'error', text: `${t.name}: base lifts in a wind case. Ballast the base for at least the uplift shown.` })
   }
+  const guys: FrameGuy[] = m.cables.map((c) => {
+    const byCase: Record<string, number> = {}
+    let worst = 0, worstAny = 0
+    const slack: string[] = []
+    for (const cs of cases) {
+      const T = (solved[cs.id].cableT.get(c.id) ?? 0) / g
+      byCase[cs.id] = T
+      if (cs.service) worst = Math.max(worst, T)
+      worstAny = Math.max(worstAny, T)
+      if (T < 1) slack.push(cs.id)
+    }
+    // the anchor must hold the uplift part of the pull by weight, and the sideways part by friction (μ ≈ 0.5 on tarmac, less on grass)
+    const vert = worstAny * Math.max(0, c.dir.z === 0 ? 0 : -c.dir.z), horiz = worstAny * Math.hypot(c.dir.x, c.dir.y)
+    const anchorKg = Math.round(STABILITY_FOS * Math.max(vert + horiz / 0.5, 0))
+    return { id: c.id, upright: c.upright, name: c.name, byCase, worstKg: Math.round(worst), wllKg: c.wllKg, slack, anchor: c.anchor, anchorKg }
+  })
+  for (const gy of guys) {
+    if (gy.worstKg > gy.wllKg) warnings.push({ id: gy.upright, level: 'error', text: `${gy.name}: ${gy.worstKg} kg tension, over its ${gy.wllKg} kg WLL.` })
+  }
   for (const mb of members) {
     if (mb.util > 1) warnings.push({ id: mb.id, level: 'error', text: `${mb.name}: ${(mb.util * 100).toFixed(0)} % in the 3D frame (${cases.find((c) => c.id === mb.caseId)?.name}).` })
     for (const note of mb.notes) warnings.push({ id: mb.id, level: 'warn', text: `${mb.name}: ${note}.` })
   }
   const shape = { members: [...m.memberNodes].map(([id, ids]) => ({ id, points: ids.map((n) => ({ p: m.nodes[n].p, d: { x: solved.GQ.u[n * 6], y: solved.GQ.u[n * 6 + 1], z: solved.GQ.u[n * 6 + 2] } })) })) }
-  return { ok: !warnings.some((w) => w.level === 'error'), cases, members: members.sort((x, y) => y.util - x.util), reactions, shape, nodes: m.nodes.length, warnings }
+  return { ok: !warnings.some((w) => w.level === 'error'), cases, members: members.sort((x, y) => y.util - x.util), reactions, guys, code, shape, nodes: m.nodes.length, warnings }
 }
 
 export interface MotorFailure { hoistId: string; name: string; worstHoist?: { name: string; kg: number; capacityKg?: number; over: boolean }; worstMember?: { name: string; util: number }; collapses: boolean }
@@ -516,7 +650,7 @@ export function motorFailure(p: Project, a: Analysis, limit = 40): MotorFailure[
   const out: MotorFailure[] = []
   for (const [hid] of [...m.hoistNode].slice(0, limit)) {
     const h = objs.get(hid) as HoistObj
-    const s = assembleAndSolve(m, F, hid)
+    const s = solveCase(m, F, { removeSpring: hid })
     if (!s) { out.push({ hoistId: hid, name: h.name, collapses: true }); continue }
     // without its motor the span may hang only on the tiny stabilising stiffness: a huge sag means no load path
     const n = m.hoistNode.get(hid)!
@@ -539,6 +673,45 @@ export function motorFailure(p: Project, a: Analysis, limit = 40): MotorFailure[
       if (!worstMember || util > worstMember.util) worstMember = { name: t.name, util }
     }
     out.push({ hoistId: hid, name: h.name, worstHoist, worstMember, collapses: false })
+  }
+  return out
+}
+
+export interface OutOfLevel { hoistId: string; name: string; baseKg: number; raisedKg: number; worstHoist?: { name: string; kg: number; capacityKg?: number; over: boolean }; worstMember?: { name: string; util: number } }
+
+/**
+ * Hoists never stop exactly level. Take each motor in turn trimmed high by the tolerance (it then picks up
+ * load from its neighbours; one trimmed low does the reverse) and solve under self weight + loads.
+ */
+export function outOfLevel(p: Project, a: Analysis, tolM = p.settings.levelToleranceM ?? 0.05, limit = 40): OutOfLevel[] {
+  const m = buildModel(p, a)
+  const F = m.G.map((v, i) => v + m.Q[i])
+  const objs = new Map(p.objects.map((o) => [o.id, o]))
+  const base = solveCase(m, F)
+  if (!base) return []
+  const out: OutOfLevel[] = []
+  const flown = [...m.hoistNode].filter(([id]) => m.springs.find((s) => s.id === id)?.k[2] !== RIGID)
+  for (const [hid, n] of flown.slice(0, limit)) {
+    const h = objs.get(hid) as HoistObj
+    const s = solveCase(m, F, { offset: { id: hid, dz: tolM } })
+    if (!s) continue
+    let worstHoist: OutOfLevel['worstHoist']
+    for (const [oid, on] of m.hoistNode) {
+      const f = s.springForce.get(on); if (!f) continue
+      const o = objs.get(oid) as HoistObj
+      const cap = o.typeId === 'tower-gs' ? undefined : findHoist(o.typeId).capacityKg
+      const kg = f[2] / g
+      if (!worstHoist || kg / (cap ?? 1e9) > worstHoist.kg / (worstHoist.capacityKg ?? 1e9)) worstHoist = { name: o.name, kg: Math.round(kg), capacityKg: cap, over: !!cap && kg * (o.dynamicFactor || p.settings.defaultDynamicFactor) > cap }
+    }
+    let worstMember: OutOfLevel['worstMember']
+    for (const [id] of m.memberNodes) {
+      const t = objs.get(id) as TrussObj, sec = trussSection(t.typeId)
+      let M = 0
+      for (const { e, f } of s.elemForces) if (e.obj === id) for (const o of [0, 6]) M = Math.max(M, Math.hypot(f[o + 4], f[o + 5]))
+      const util = M / (sec.tt.allowMoment * 1000)
+      if (!worstMember || util > worstMember.util) worstMember = { name: t.name, util }
+    }
+    out.push({ hoistId: hid, name: h.name, baseKg: Math.round((base.springForce.get(n)?.[2] ?? 0) / g), raisedKg: Math.round((s.springForce.get(n)?.[2] ?? 0) / g), worstHoist, worstMember })
   }
   return out
 }

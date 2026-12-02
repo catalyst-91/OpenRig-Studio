@@ -21,6 +21,7 @@ import { TIERS, stepTier } from '../engine/perf'
 import { BoxMesh, BridleLines, FixtureMesh, FocusMesh, HoistMesh, SpeakerMesh, TrussMesh, eulerOf } from './meshes'
 import { findSpeaker, findTruss } from '../library/builtin'
 import { solveFrame } from '../engine/frame3d'
+import { trussEnds3 } from '../engine/joints'
 import { stationOnTruss, rotZ, trussEnds, type Analysis } from '../engine/analysis'
 import { useDmx, lookFromDmx } from '../lib/dmx'
 import { UnderlayMesh } from './media'
@@ -260,6 +261,25 @@ function HoverCard() {
 }
 
 /** Brief marker where the last object snap landed. */
+function GuyLines() {
+  const objects = useStore((s) => s.project.objects)
+  const lines: { key: string; pts: [number, number, number][] }[] = []
+  for (const o of objects) {
+    if (o.kind !== 'truss' || !o.guys?.length) continue
+    const [a, b] = trussEnds3(o)
+    const base = a.z <= b.z ? a : b, top = a.z <= b.z ? b : a
+    o.guys.forEach((gy, i) => {
+      const f = gy.atM !== undefined ? Math.min(1, gy.atM / o.length) : 1
+      const at = { x: base.x + (top.x - base.x) * f, y: base.y + (top.y - base.y) * f, z: base.z + (top.z - base.z) * f }
+      lines.push({ key: o.id + i, pts: [[at.x, at.y, at.z], [gy.anchor.x, gy.anchor.y, gy.anchor.z]] })
+    })
+  }
+  return <>{lines.map((l) => <group key={l.key}>
+    <Line points={l.pts} color="#b8bec8" lineWidth={1.5} />
+    <mesh position={[l.pts[1][0], l.pts[1][1], 0.15]}><boxGeometry args={[0.5, 0.5, 0.3]} /><meshStandardMaterial color="#6b6f76" /></mesh>
+  </group>)}</>
+}
+
 function DeflectedShape({ analysis }: { analysis: Analysis }) {
   const on = useStore((s) => s.showDeflected)
   const project = useStore((s) => s.project)
@@ -979,6 +999,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
       })}
       {primary && <SnapMarker />}
       {primary && <DeflectedShape analysis={analysis} />}
+      <GuyLines />
       {primary && <HoverCard />}
       {project.objects.map((o) => (o.kind === 'hoist' && !build?.hidden.has(o.id) ? <BridleLines key={'b' + o.id} o={o} /> : null))}
       {showTransform && !directDrag && target && (centrePivot > 0 ? <primitive object={pivot} /> : null)}

@@ -28,6 +28,7 @@ import { chairCapacity, seatsTable, setTableChairs, stageCentre, tableChairs } f
 import { uid } from '../lib/store'
 import { SFX_DEFAULTS, SFX_NOTES, type SfxSettings } from '../engine/sfx'
 import { estimatedLumens, iesOf, parseIes } from '../engine/photometrics'
+import { GuysEditor, LineLoadsEditor } from './TrussExtras'
 import { DECK_KINDS, DECK_MODULES, deckParts, deckSystemOf, hollowDeck, type DeckSystem } from '../engine/deckSystem'
 
 export function Inspector({ analysis }: { analysis: Analysis }) {
@@ -169,6 +170,8 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
           {analysis.towers[o.id] && <><span>Load from spans</span><span>{analysis.towers[o.id].loadKg.toFixed(1)} kg</span><span>Total to floor</span><span>{(analysis.towers[o.id].loadKg + analysis.towers[o.id].selfKg).toFixed(1)} kg</span></>}
         </div>
         {isVertical(o) && analysis.towers[o.id] && <UprightStabilityCard id={o.id} analysis={analysis} />}
+        {isVertical(o) && !tt.layoutOnly && <GuysEditor o={o} />}
+        {!isVertical(o) && !tt.layoutOnly && <LineLoadsEditor o={o} />}
         </>}
       </div>
       {r && (
@@ -756,6 +759,7 @@ function BoxFields({ o }: { o: BoxObj }) {
       </Field>
       <Field label="Weight"><Num value={o.weightKg} unit="kg" onChange={(weightKg) => update(o.id, { weightKg })} /></Field>
       <Field label="Colour"><input type="color" value={o.color} onChange={(e) => update(o.id, { color: e.target.value })} /></Field>
+      {o.role === 'set' && <label className="chk" title="Its weight, and wind uplift and drag, go into the truss under it in the 3D frame check"><input type="checkbox" checked={!!o.canopy} onChange={(e) => update(o.id, { canopy: e.target.checked || undefined })} /> Roof canopy over the truss</label>}
       {o.role !== 'deck' && <label className="chk" title="Laser beams bounce off it (up to 8 times) and spot beams reflect once, from its two largest faces"><input type="checkbox" checked={!!o.mirror} onChange={(e) => update(o.id, { mirror: e.target.checked || undefined })} /> Mirror surface (reflects beams)</label>}
       {o.role === 'screen' && !o.projection && <ObjectArtwork object={o} kind="media" />}
       {o.role !== 'screen' && <SetFields o={o} />}
