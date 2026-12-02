@@ -451,6 +451,8 @@ export interface Project {
   /** box-office seat kills, holds and wheelchair spaces */
   seatKills?: Partial<import('../engine/seatKills').SeatKillSettings>
   kinetics?: import('../engine/kinetics').KineticArray[]
+  /** off-site noise receivers and the show level at the mix position */
+  noise?: Partial<import('../engine/noise').NoiseSettings>
 }
 
 export interface SavedView {

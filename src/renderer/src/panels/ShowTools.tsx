@@ -1,3 +1,4 @@
+import { NoisePanel } from './NoisePanel'
 import { SeatKillsPanel } from './SeatKillsPanel'
 import { KineticsPanel } from './KineticsPanel'
 import { MotorCuesPanel } from './MotorCuesPanel'
@@ -191,7 +192,7 @@ export function ShowTools() {
   const tab = useStore((s) => s.showTools)
   const set = useStore((s) => s.set)
   const tabs = { preflight: 'Preflight', revisions: 'Revisions', handover: 'Handover', cables: 'Cable routes',
-    pick: 'Pick list', variants: 'Variants', crew: 'Crew & labels', loadin: 'Load-in', field: 'Production details', preview: 'Stage previews', signals: 'Signal schematics', readings: 'Measurements', impact: 'Change impact', failure: 'Failure drills', assemblies: 'Assemblies', merge: 'Merge shows', drafting: 'Drafting', drawings: 'Drawing sheets', finder: 'Find objects', survey: 'Venue survey', restore: 'Restore points', issue: 'Issued packs', substitute: 'Substitute equipment', align: 'Align drawings', scale: 'Print-scale proof', 'crew-planning': 'Crew planning', 'spec-review': 'Equipment specs', 'linked-layout': 'Linked layout', 'roof-options': 'Roof alternatives', 'problem-snapshots': 'Problem snapshots', 'show-day': 'Show-day desk', 'audio-patch': 'Stagebox patch', 'venue-drawing': 'Interpret venue drawings', sightlines: 'Seat view & sightlines', timeline: 'Load-in timeline', engineer: "Engineer's summary", 'rig-changes': 'What changed (revised drawing)', 'focus': 'Focus palettes', 'console-link': 'Console link', generator: 'Generator & distro', tracking: 'Tracking previz', cameras: 'Broadcast cameras', forecast: 'Weather forecast', 'tech-spec': 'Tech spec & rider', 'sfx-safety': 'SFX safety', egress: 'Crowd egress', 'field-viewer': 'Phone field viewer', 'walkthrough': 'VR & AR walk-through', 'load-cells': 'Live load cells', 'motor-cues': 'Motor cues', 'kinetics': 'Kinetic arrays', 'seat-kills': 'Seat kills & access' } as const
+    pick: 'Pick list', variants: 'Variants', crew: 'Crew & labels', loadin: 'Load-in', field: 'Production details', preview: 'Stage previews', signals: 'Signal schematics', readings: 'Measurements', impact: 'Change impact', failure: 'Failure drills', assemblies: 'Assemblies', merge: 'Merge shows', drafting: 'Drafting', drawings: 'Drawing sheets', finder: 'Find objects', survey: 'Venue survey', restore: 'Restore points', issue: 'Issued packs', substitute: 'Substitute equipment', align: 'Align drawings', scale: 'Print-scale proof', 'crew-planning': 'Crew planning', 'spec-review': 'Equipment specs', 'linked-layout': 'Linked layout', 'roof-options': 'Roof alternatives', 'problem-snapshots': 'Problem snapshots', 'show-day': 'Show-day desk', 'audio-patch': 'Stagebox patch', 'venue-drawing': 'Interpret venue drawings', sightlines: 'Seat view & sightlines', timeline: 'Load-in timeline', engineer: "Engineer's summary", 'rig-changes': 'What changed (revised drawing)', 'focus': 'Focus palettes', 'console-link': 'Console link', generator: 'Generator & distro', tracking: 'Tracking previz', cameras: 'Broadcast cameras', forecast: 'Weather forecast', 'tech-spec': 'Tech spec & rider', 'sfx-safety': 'SFX safety', egress: 'Crowd egress', 'field-viewer': 'Phone field viewer', 'walkthrough': 'VR & AR walk-through', 'load-cells': 'Live load cells', 'motor-cues': 'Motor cues', 'kinetics': 'Kinetic arrays', 'seat-kills': 'Seat kills & access', 'noise': 'Off-site noise' } as const
   return <Modal title="Show paperwork" wide onClose={() => set({ showTools: null })}>
     <div className="btns">
       {(Object.keys(tabs) as (keyof typeof tabs)[]).map((id) =>
@@ -202,6 +203,7 @@ export function ShowTools() {
     {tab === 'timeline' && <LoadInTimeline />}
     {tab === 'engineer' && <EngineerSummary />}
     {tab === 'rig-changes' && <RigChanges />}
+    {tab === 'noise' && <NoisePanel />}
     {tab === 'seat-kills' && <SeatKillsPanel />}
     {tab === 'kinetics' && <KineticsPanel />}
     {tab === 'motor-cues' && <MotorCuesPanel />}
