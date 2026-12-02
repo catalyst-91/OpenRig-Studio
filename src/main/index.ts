@@ -3,6 +3,7 @@ import { convertRodeoDrawing } from './rodeo'
 import { app, autoUpdater as nativeUpdater, BrowserWindow, desktopCapturer, dialog, ipcMain, safeStorage, session, shell, systemPreferences } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { DmxEngine } from './dmx'
+import { FieldServer } from './fieldServer'
 import { ConsoleLink } from './consoleLink'
 import { join, basename, extname, dirname } from 'node:path'
 import { promises as fs, constants, existsSync } from 'node:fs'
@@ -394,6 +395,13 @@ ipcMain.handle('weather:forecast', async (_e, lat: number, lon: number, start: s
   return r.json()
 })
 
+// ---------- phone field viewer over the local network ----------
+const field = new FieldServer()
+ipcMain.handle('field:start', (_e, html: string) => field.start(String(html)))
+ipcMain.handle('field:update', (_e, html: string) => { if (field.running) field.update(String(html)) })
+ipcMain.handle('field:stop', () => field.stop())
+ipcMain.handle('field:status', () => ({ running: field.running, urls: field.urls() }))
+
 // ---------- console link: Eos / grandMA3 OSC, PosiStageNet, CITP ----------
 ipcMain.handle('link:eosConnect', (_e, host: string, tx: number, rx: number) => link.eosConnect(host, tx, rx))
 ipcMain.handle('link:eosPatch', () => link.eosPullPatch())
@@ -499,6 +507,7 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => {
   dmx.stop()
   link.stopAll()
+  field.stop()
   if (process.platform !== 'darwin') app.quit()
 })
 

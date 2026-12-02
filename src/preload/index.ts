@@ -55,6 +55,10 @@ const api = {
   linkPsnSend: (trackers: { id: number; name?: string; pos: [number, number, number]; speed?: [number, number, number] }[]) => ipcRenderer.send('link:psnSend', trackers),
   linkCitpStart: () => ipcRenderer.invoke('link:citpStart'),
   linkCitpStop: () => ipcRenderer.invoke('link:citpStop'),
+  fieldStart: (html: string): Promise<{ urls: string[]; port: number }> => ipcRenderer.invoke('field:start', html),
+  fieldUpdate: (html: string): Promise<void> => ipcRenderer.invoke('field:update', html),
+  fieldStop: (): Promise<void> => ipcRenderer.invoke('field:stop'),
+  fieldStatus: (): Promise<{ running: boolean; urls: string[] }> => ipcRenderer.invoke('field:status'),
   linkStatus: (): Promise<{ eos: boolean; eosHost?: string; eosReplying: boolean; psnSending: boolean; psnReceiving: boolean; citp: boolean; peers: { name: string; type: string; state: string; host: string; tcpPort: number; ageS: number }[] }> => ipcRenderer.invoke('link:status'),
   onPsnTrackers: (cb: (t: { id: number; name?: string; pos: [number, number, number] }[]) => void) => {
     const h = (_e: unknown, t: { id: number; name?: string; pos: [number, number, number] }[]) => cb(t)

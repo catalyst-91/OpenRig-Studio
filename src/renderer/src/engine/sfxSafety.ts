@@ -87,7 +87,7 @@ export function sfxSafety(p: Project): SfxFinding[] {
       if (clashes.length) { level = 'error'; texts.push(`inside its ${zone.overheadM.toFixed(1)} m clear height: ${clashes.slice(0, 5).join(', ')}${clashes.length > 5 ? '…' : ''}.`) }
       if (!audience.length) { level = level === 'ok' ? 'warn' : level; texts.push('no seats or audience area in the show to measure the safety distance against.') }
     }
-    out.push({ id: o.id, name: o.name, kind: s.kind, zone, level, text: texts.join(' ') || 'clear of the audience and overhead.', nearestAudienceM: nearest, clashes })
+    out.push({ id: o.id, name: o.name, kind: s.kind, zone, level, text: texts.map((t) => t[0].toUpperCase() + t.slice(1)).join(' ') || 'Clear of the audience and overhead.', nearestAudienceM: nearest, clashes })
   }
   return out
 }
