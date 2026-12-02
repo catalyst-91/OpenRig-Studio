@@ -6,10 +6,11 @@
 import type { Analysis } from './analysis'
 import { liftSample } from './frame3d'
 import { rigStack, defaultRig } from '../library/hardware'
+import { findHoist } from '../library/builtin'
 import type { HoistObj, Project, TrussObj } from '../lib/types'
 
 export interface CueMove { trussId: string; toZ: number }
-export interface MotorCue { id: string; name: string; moves: CueMove[]; speedMpm: number }
+export interface MotorCue { id: string; name: string; moves: CueMove[]; speedMpm: number; /** moves during the show, over performers or audience */ inShow?: boolean }
 export interface MotorCueSettings { cues: MotorCue[]; skewS: number; speedTolPct: number; clearanceM: number }
 export const defaultMotorCues = (): MotorCueSettings => ({ cues: [], skewS: 0.5, speedTolPct: 5, clearanceM: 0.5 })
 
@@ -65,6 +66,13 @@ export function checkCue(p: Project, a: Analysis, cue: MotorCue, s: MotorCueSett
     if (!hs.length) issues.push({ level: 'error', text: `${t.name} has no motors carrying it: it can't be flown in a cue.` })
     const d = mv.toZ - t.pos.z
     for (const h of hs) motors.push({ hoistId: h.id, name: h.name, truss: t.name, fromZ: h.pos.z, toZ: h.pos.z + d, travelM: d, timeS: Math.abs(d) / v })
+    // speed and standard: fixed-speed motors run at their one speed; only C1 / automation hoists move over people
+    for (const h of hs) {
+      const ht = findHoist(h.typeId)
+      if (ht.manual || h.typeId === 'deadhang' || h.typeId === 'tower-gs') { issues.push({ level: 'error', text: `${h.name} is a ${ht.name}: it can't run in a motor cue.` }); continue }
+      if (ht.maxSpeedMpm ? cue.speedMpm > ht.maxSpeedMpm : Math.abs(cue.speedMpm - (ht.speedMpm ?? 4)) > 0.01) issues.push({ level: 'error', text: ht.maxSpeedMpm ? `${h.name} runs up to ${ht.maxSpeedMpm} m/min; the cue asks for ${cue.speedMpm}.` : `${h.name} is a fixed-speed motor (${ht.speedMpm ?? 4} m/min): the cue can't run at ${cue.speedMpm} m/min.` })
+      if (cue.inShow && ht.standard !== 'BGV-C1') issues.push({ level: 'error', text: `${h.name} is ${ht.standard}: moving a load over performers or audience in the show needs BGV-C1 (or equivalent) hoists with load monitoring and a control system.` })
+    }
     // trims: chain fitted, stack length, clearance below
     for (const h of hs) {
       const st = rigStack({ ...h, pos: { ...h.pos, z: h.pos.z + d }, rig: h.rig ?? defaultRig(h) })

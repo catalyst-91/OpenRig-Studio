@@ -1,3 +1,4 @@
+import { findWinch } from './kinetics'
 import { AMPLIFIERS, DISTRO_PROFILES, amplifierMains, type DistroProfileId } from '../library/db/powerEquipment'
 import { findSpeaker } from '../library/builtin'
 // Power planning: collects loads (fixtures, LED walls, anything with a power figure), packs them into
@@ -125,6 +126,11 @@ function collect(p: Project, s: PowerSettings) {
       s.groupBy === 'type' ? (o.kind === 'fixture' ? p.fixtureTypes[o.typeId]?.shortName || p.fixtureTypes[o.typeId]?.name || 'Fixtures' : o.kind) :
       o.kind === 'fixture' ? o.position || 'Unassigned position' : o.kind === 'speaker' ? 'Audio' : o.layer
     loads.push({ id: o.id, name: o.kind === 'fixture' ? `${o.fid} ${o.name}` : o.name, group, watts: w, amps: amps(w) })
+  }
+  // kinetic winches, a few to a feed (each array's winches loop power in runs of up to 8)
+  for (const k of p.kinetics ?? []) {
+    const w = findWinch(k.winchId), n = k.rows * k.cols
+    for (let i = 0; i < n; i += 8) { const c = Math.min(8, n - i), watts = c * w.powerW; loads.push({ id: `${k.id}:r${i / 8}`, name: `${k.name} W${i + 1}–${i + c}`, group: s.groupBy === 'type' ? 'Kinetic winches' : k.name, watts, amps: amps(watts), part: `${c} × ${w.name}` }) }
   }
   const presetAmplifiers = new Set<string>()
   for (const item of s.extraLoads) {

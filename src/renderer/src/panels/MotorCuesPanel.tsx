@@ -63,6 +63,7 @@ export function MotorCuesPanel() {
           <div className="btns">
             <b>{i + 1}</b><Txt value={c.name} onChange={(name) => putCue(c.id, (x) => ({ ...x, name }))} />
             <Num value={c.speedMpm} unit="m/min" step={0.5} min={0.1} max={60} onChange={(speedMpm) => putCue(c.id, (x) => ({ ...x, speedMpm }))} />
+            <label className="chk"><input type="checkbox" checked={!!c.inShow} onChange={(e) => putCue(c.id, (x) => ({ ...x, inShow: e.target.checked }))} /> In the show</label>
             <span>{r.durationS.toFixed(0)} s</span>
             <span style={{ color: uCol(r.worstHoistUtil) }}>Motors {pct(r.worstHoistUtil)}</span>
             <span style={{ color: uCol(r.worstMemberUtil) }}>Truss {pct(r.worstMemberUtil)}</span>

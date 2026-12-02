@@ -98,6 +98,10 @@ export interface HoistType {
   chainKgPerM: number
   standard: 'D8' | 'D8+' | 'C1' | 'BGV-C1'
   manual?: boolean // hand-operated chain block
+  /** fixed lifting speed, m/min (4 if not given) */
+  speedMpm?: number
+  /** variable-speed automation hoist: speed range up to this, m/min */
+  maxSpeedMpm?: number
 }
 
 export type SlingMaterial = 'roundsling' | 'wirerope' | 'chain80' | 'gac'
@@ -444,6 +448,7 @@ export interface Project {
   egress?: Partial<import('../engine/egress').EgressSettings>
   loadCells?: Partial<import('../engine/loadCells').LoadCellSettings>
   motorCues?: Partial<import('../engine/motorCues').MotorCueSettings>
+  kinetics?: import('../engine/kinetics').KineticArray[]
 }
 
 export interface SavedView {

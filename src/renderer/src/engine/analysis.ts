@@ -12,6 +12,7 @@ import { weatherChecks } from './weather'
 import { rad, solveBridle, type BridleResult } from './rigmath'
 import { rigStack } from '../library/hardware'
 import { ledBuild, elecOf } from './led'
+import { findWinch, winches } from './kinetics'
 import { isBeam, isCube, isVertical, cubeKg, trussAxis, trussEnds3 } from './joints'
 
 // ---------- frames ----------
@@ -23,6 +24,17 @@ export function trussEnds(t: TrussObj): [Vec3, Vec3] {
   return trussEnds3(t)
 }
 /** Project plan point onto a truss; returns station s (m) and plan offset. */
+/** The truss a point load hangs from: within 0.4 m on plan and about the truss's depth in height. */
+export function winchTruss(trusses: TrussObj[], pos: Vec3): { t: TrussObj; s: number } | undefined {
+  let best: { t: TrussObj; s: number; off: number } | undefined
+  for (const t of trusses) {
+    if (t.directMount || isVertical(t)) continue
+    const st = stationOnTruss(t, pos), tt = findTruss(t.typeId)
+    if (st.off < PLAN_TOL && st.s > -0.1 && st.s < t.length + 0.1 && Math.abs(st.dz) < tt.depth / 2 + 0.6 && (!best || st.off < best.off)) best = { t, s: Math.max(0, Math.min(t.length, st.s)), off: st.off }
+  }
+  return best && { t: best.t, s: best.s }
+}
+
 export function stationOnTruss(t: TrussObj, p: Vec3) {
   const [a] = trussEnds(t)
   const local = rotZ({ x: p.x - a.x, y: p.y - a.y, z: 0 }, -t.rot.z)
@@ -439,6 +451,17 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     else if (cl.to.kind === 'tower') towerSupports[cl.to.id!].push({ from: cl.id, kg: cl.kg })
     else if (cl.to.kind === 'truss') trussLoads[cl.to.id!].push({ id: cl.id, s: cl.to.s!, kg: cl.kg, label: cl.label })
     else groundKg += cl.kg
+  }
+
+  // kinetic winches load the truss they hang from (or go straight to the roof)
+  for (const k of p.kinetics ?? []) {
+    const kg = findWinch(k.winchId).bodyKg + k.elementKg
+    for (const w of winches(k)) {
+      const t = winchTruss(trusses, w.pos)
+      if (t) trussLoads[t.t.id].push({ id: `${k.id}:k${w.n}`, s: t.s, kg, label: `${k.name} W${w.n}` })
+      else directKg += kg
+    }
+    powerW += findWinch(k.winchId).powerW * k.rows * k.cols
   }
 
   // solve trusses
