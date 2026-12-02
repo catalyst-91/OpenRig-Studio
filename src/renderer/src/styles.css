@@ -483,12 +483,16 @@ table.keys td:first-child { width: 150px; }
 .mix-swatch { display: inline-block; width: 40px; margin-left: 8px; border-radius: 3px; border: 1px solid var(--line-2); }
 .shutter-box { display: flex; gap: 8px; align-items: flex-start; }
 .shutter-svg { flex: none; margin-top: 4px; }
-.hover-card { transform: translate(14px, -50%); min-width: 190px; background: rgba(22,26,32,.96); border: 1px solid #3c4654; border-left: 3px solid #5aa0e6; border-radius: 4px; padding: 6px 9px; font-size: 11.5px; color: var(--text); box-shadow: 0 6px 20px rgba(0,0,0,.5); white-space: nowrap; }
+.hover-card { transform: translate(14px, -50%); min-width: 190px; background: rgba(22,26,32,.96); border: 1px solid #3c4654; border-left: 3px solid #5aa0e6; border-radius: 4px; padding: 6px 9px; font-size: 11.5px; color: var(--text); box-shadow: 0 6px 20px rgba(0,0,0,.5); width: max-content; max-width: 340px; }
+.hover-card.flip { transform: translate(calc(-100% - 14px), -50%); border-left: 1px solid #3c4654; border-right: 3px solid #5aa0e6; }
+.hover-card .hc-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hover-card .hc-t { margin-bottom: 4px; }
 .hover-card dl { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; margin: 0; }
 .hover-card dt { color: var(--text-dim); }
-.hover-card dd { margin: 0; font-variant-numeric: tabular-nums; }
+.hover-card dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .hover-card .dim { color: var(--text-dim); }
+.hover-card .warn { color: var(--warn); }
+.hover-card .bad { color: var(--bad); font-weight: 600; }
 .section-bar-wrap { margin: 6px 0; }
 .section-bar { display: flex; gap: 2px; height: 16px; }
 .section-bar span { background: repeating-linear-gradient(60deg, #4a5260 0 2px, #2b313a 2px 7px); border: 1px solid #6a7484; border-radius: 2px; font-size: 9.5px; color: #e8ecf1; display: flex; align-items: center; justify-content: center; min-width: 3px; overflow: hidden; }

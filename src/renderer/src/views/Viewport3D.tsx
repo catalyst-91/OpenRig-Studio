@@ -5,7 +5,7 @@ import { chordPosition, defaultChord, mountStation, type TrussMount } from '../e
 import { blockedFixture } from '../engine/fixtureClearance'
 import { consumePlacement, PLACEMENT_MIME, type Placement } from '../lib/placementDrag'
 import { routePoint, type RoutePoint } from '../engine/production'
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, createPortal, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { create } from 'zustand'
 import type { Vec3 } from '../lib/types'
@@ -23,6 +23,8 @@ import { findSpeaker, findTruss } from '../library/builtin'
 import { solveFrame } from '../engine/frame3d'
 import { sfxSafety } from '../engine/sfxSafety'
 import { checkCells } from '../engine/loadCells'
+import { hoverInfo, powerIndex } from '../engine/hoverInfo'
+import { KineticArrays } from './KineticArrays'
 import { analyse } from '../engine/analysis'
 import { useLive } from '../lib/live'
 import { aimHeight, performerAt } from '../engine/tracking'
@@ -236,33 +238,53 @@ function Pane({ analysis, checkMarks, paused, primary, view }: {
   )
 }
 
-/** Mouse-over card for a lighting fixture: number, patch, weight and power circuit. */
+/** Mouse-over highlight and card: patch, power, weight, load and connections for fixtures, speakers, LED
+ * walls, truss, motors and kinetic winches. */
+const HOVER_KINDS = new Set(['fixture', 'speaker', 'hoist', 'truss', 'box'])
 function HoverCard() {
   const id = useStore((s) => s.hoverId)
   const on = useStore((s) => s.ui.hoverInfo)
   const project = useStore((s) => s.project)
+  const user = useStore((s) => s.library.userSpeakers)
   const dragging = useStore((s) => !!s.placing || s.measure)
-  const circuits = useMemo(() => (on && id ? circuitNames(planPower(project)) : {}), [on, id, project])
-  if (!on || !id || dragging) return null
-  const o = project.objects.find((x) => x.id === id)
-  if (!o || o.kind !== 'fixture') return null
-  const ft = project.fixtureTypes[o.typeId]
-  const kg = (ft?.weightKg ?? 0) + o.clampKg
-  const watts = objectWatts(project, o)
-  const circuit = o.circuit || circuits[o.id]
+  const { scene } = useThree()
+  const active = on && !!id && !dragging
+  // the object may not be drawn yet (just added, or a model still loading): look again for a moment
+  const [retry, setRetry] = useState(0)
+  const [flip, setFlip] = useState(false)
+  useEffect(() => setRetry(0), [id])
+  const pw = useMemo(() => (active ? powerIndex(planPower(project)) : {}), [active, project])
+  const an = useMemo(() => (active ? analyse(project, user) : null), [active, project, user])
+  const info = useMemo(() => (active && an && id ? hoverInfo(project, an, pw, id) : null), [active, an, pw, id, project])
+  const box = useMemo(() => {
+    if (!active || !id) return null
+    const obj = scene.getObjectByName(id)
+    if (!obj) return null
+    const w = new THREE.Box3().setFromObject(obj)
+    if (w.isEmpty()) return null
+    // world (Y up) back to the stage frame (Z up): x, −z, y
+    return new THREE.Box3(new THREE.Vector3(w.min.x, -w.max.z, w.min.y), new THREE.Vector3(w.max.x, -w.min.z, w.max.y)).expandByScalar(0.04)
+  }, [active, id, scene, project, retry]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!active || box || retry > 20) return
+    const t = setTimeout(() => setRetry((r) => r + 1), 150)
+    return () => clearTimeout(t)
+  }, [active, box, retry])
+  const c = box?.getCenter(new THREE.Vector3())
+  // keep the card inside the view: on the right half of the screen it opens to the left of the object
+  useFrame(({ camera }) => {
+    if (!c || !box) return
+    const f = new THREE.Vector3(c.x, box.max.z, -c.y).project(camera).x > 0.15
+    if (f !== flip) setFlip(f)
+  })
+  if (!info || !box || !c) return null
   return (
-    <group position={[o.pos.x, o.pos.y, o.pos.z]}>
-      <Html position={[0, 0, 0.25]} style={{ pointerEvents: 'none' }} zIndexRange={[40, 30]}>
-        <div className="hover-card">
-          <div className="hc-t"><b>#{o.fid}</b> {ft?.shortName || ft?.name || o.name}</div>
-          <dl>
-            <dt>Universe</dt><dd>{o.universe}</dd>
-            <dt>Address</dt><dd>{o.address}{o.mode ? <span className="dim"> · {o.mode}</span> : null}</dd>
-            <dt>Fixture no.</dt><dd>{o.fid}{o.unit ? <span className="dim"> · unit {o.unit}</span> : null}</dd>
-            <dt>Weight</dt><dd>{kg.toFixed(1)} kg<span className="dim"> incl. clamp</span></dd>
-            <dt>Power</dt><dd>{circuit ?? <span className="warn">no circuit</span>}{watts ? <span className="dim"> · {Math.round(watts)} W</span> : null}</dd>
-            {o.position && <><dt>Position</dt><dd>{o.position}</dd></>}
-          </dl>
+    <group>
+      <box3Helper args={[box, new THREE.Color('#5aa0e6')]} />
+      <Html position={[c.x, c.y, box.max.z + 0.1]} style={{ pointerEvents: 'none' }} zIndexRange={[40, 30]}>
+        <div className={flip ? 'hover-card flip' : 'hover-card'}>
+          <div className="hc-t"><b>{info.title}</b>{info.sub ? <span className="dim"> · {info.sub}</span> : null}</div>
+          <dl>{info.rows.map(([k, v, l], i) => <Fragment key={i}><dt>{k}</dt><dd className={l === 'dim' ? 'dim' : l ?? undefined}>{v}</dd></Fragment>)}</dl>
         </div>
       </Html>
     </group>
@@ -1050,8 +1072,9 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
             position={[o.pos.x, o.pos.y, o.pos.z - (build?.lowered.get(o.id) ?? 0)]}
             rotation={eulerOf(o)}
             onPointerDown={(e) => onPick(e, o.id)}
-            onPointerOver={o.kind === 'fixture' && primary ? (e) => { e.stopPropagation(); if (useStore.getState().hoverId !== o.id) useStore.getState().set({ hoverId: o.id }) } : undefined}
-            onPointerOut={o.kind === 'fixture' && primary ? () => { if (useStore.getState().hoverId === o.id) useStore.getState().set({ hoverId: undefined }) } : undefined}
+            name={o.id}
+            onPointerOver={HOVER_KINDS.has(o.kind) && !(o.kind === 'box' && o.role === 'deck') && primary ? (e) => { e.stopPropagation(); if (useStore.getState().hoverId !== o.id) useStore.getState().set({ hoverId: o.id }) } : undefined}
+            onPointerOut={HOVER_KINDS.has(o.kind) && primary ? () => { if (useStore.getState().hoverId === o.id) useStore.getState().set({ hoverId: undefined }) } : undefined}
             onPointerMove={(e) => {
               const active = drag.current
               if (!active || active.id !== o.id) return
@@ -1114,6 +1137,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
       <CameraFrustums />
       <SfxZones />
       <LiveLoads />
+      <KineticArrays />
       {primary && <HoverCard />}
       {project.objects.map((o) => (o.kind === 'hoist' && !build?.hidden.has(o.id) ? <BridleLines key={'b' + o.id} o={o} /> : null))}
       {showTransform && !directDrag && target && (centrePivot > 0 ? <primitive object={pivot} /> : null)}
