@@ -33,7 +33,7 @@ import { useMeasure } from './views/Viewport3D'
 import { CAT, Glyph, type Cat } from './panels/icons'
 import { Splash } from './panels/Splash'
 import { ShowTimelineDock, useTimelineUi } from './panels/ShowTimeline'
-import { Box, Cable, Calculator, ChevronRight, Copy, FilePlus2, FileText, FolderOpen, Grid3x3, HelpCircle, Info, Import, Keyboard, LayoutTemplate, Lightbulb, Move3d, Projector, Redo2, RotateCw, Ruler, Save, Scan, Search, Send, Settings, ShieldCheck, SlidersHorizontal, Sun, Trash2, Undo2, BoxSelect } from 'lucide-react'
+import { Box, Cable, Calculator, ChevronRight, Copy, FilePlus2, FileText, FolderOpen, Grid3x3, HelpCircle, Info, Import, Keyboard, LayoutTemplate, Lightbulb, Move3d, Projector, Redo2, RotateCw, Ruler, Save, Scan, Search, Send, Settings, ShieldCheck, SlidersHorizontal, Sun, Trash2, Undo2, BoxSelect, Wrench } from 'lucide-react'
 
 const STEP_ICON: Record<string, () => React.ReactElement> = {
   venue: () => <Glyph.deck size={15} />,
@@ -273,6 +273,8 @@ export function App() {
         <div className="tb-sep" />
         <button className="tbtn keep" title="Layout Assistant – build a rig step by step" onClick={() => s.set({ showAssistant: true })}><LayoutTemplate {...I} /><span className="tl">Layout Assistant</span></button>
         <button className="tbtn keep" title="Rigging Calculator – bridles, slings, spans, steel" onClick={() => s.set({ showRigCalc: true })}><Calculator {...I} /><span className="tl">Rigging Calculator</span></button>
+        <button className="tbtn keep" title="Planning tools – seating, sightlines, motors, power, cameras, noise and more" onClick={() => s.set({ showTools: 'seating-sections' })}><Wrench {...I} /><span className="tl">Tools</span></button>
+        <button className="tbtn keep" title="Show paperwork – preflight, issue, drawings, reports, crew paperwork" onClick={() => s.set({ showTools: 'preflight' })}><FileText {...I} /><span className="tl">Paperwork</span></button>
         <div className="spacer" />
         <button className="tbtn search" onClick={() => s.set({ showPalette: true })} title="Command palette (Cmd/Ctrl+K)"><Search {...I} /><span className="tl">Search</span> <kbd>{window.api.platform === 'darwin' ? '⌘K' : 'Ctrl K'}</kbd></button>
         <div className="seg" title="Render mode">

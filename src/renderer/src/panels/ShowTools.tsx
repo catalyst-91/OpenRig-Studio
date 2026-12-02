@@ -1,3 +1,4 @@
+import { CarbonPanel } from './CarbonPanel'
 import { SeatingSectionsPanel } from './SeatingSectionsPanel'
 import { NoisePanel } from './NoisePanel'
 import { SeatKillsPanel } from './SeatKillsPanel'
@@ -189,21 +190,56 @@ function Handover() {
   </>
 }
 
+/** Paperwork: documents to check, issue and hand out. Everything else lives in Planning tools. */
+export const PAPERWORK = [
+  ['Check & issue', ['preflight', 'revisions', 'issue', 'scale', 'handover']],
+  ['Drawings & reports', ['drawings', 'engineer', 'tech-spec', 'rig-changes', 'carbon']],
+  ['Crew & logistics', ['pick', 'crew', 'loadin', 'timeline', 'field']]
+] as const
+const TOOL_GROUPS: [string, string[]][] = [
+  ['Venue & drawings', ['venue-drawing', 'survey', 'align', 'drafting', 'finder', 'readings', 'linked-layout', 'roof-options']],
+  ['Audience & seating', ['seating-sections', 'sightlines', 'seat-kills', 'egress']],
+  ['Rigging & motion', ['motor-cues', 'load-cells', 'kinetics', 'assemblies', 'impact', 'failure']],
+  ['Power, cable & signal', ['generator', 'cables', 'audio-patch', 'signals']],
+  ['Lighting, video & cameras', ['focus', 'console-link', 'tracking', 'cameras', 'preview']],
+  ['Site & safety', ['forecast', 'noise', 'sfx-safety']],
+  ['Show day & sharing', ['show-day', 'field-viewer', 'walkthrough', 'crew-planning']],
+  ['Show data', ['variants', 'merge', 'restore', 'substitute', 'spec-review', 'problem-snapshots']]
+]
+/** Planning tool groups; any tab not listed anywhere lands in "Other" so nothing goes missing. */
+export function toolGroups<T extends string>(all: T[]): (readonly [string, readonly T[]])[] {
+  const paper = new Set<string>(PAPERWORK.flatMap(([, ids]) => ids))
+  const placed = new Set<string>(TOOL_GROUPS.flatMap(([, ids]) => ids))
+  const out = TOOL_GROUPS.map(([g, ids]) => [g, ids.filter((id) => (all as string[]).includes(id)) as T[]] as const)
+  const other = all.filter((id) => !paper.has(id) && !placed.has(id))
+  return other.length ? [...out, ['Other', other] as const] : out
+}
+
 export function ShowTools() {
   const tab = useStore((s) => s.showTools)
   const set = useStore((s) => s.set)
   const tabs = { preflight: 'Preflight', revisions: 'Revisions', handover: 'Handover', cables: 'Cable routes',
-    pick: 'Pick list', variants: 'Variants', crew: 'Crew & labels', loadin: 'Load-in', field: 'Production details', preview: 'Stage previews', signals: 'Signal schematics', readings: 'Measurements', impact: 'Change impact', failure: 'Failure drills', assemblies: 'Assemblies', merge: 'Merge shows', drafting: 'Drafting', drawings: 'Drawing sheets', finder: 'Find objects', survey: 'Venue survey', restore: 'Restore points', issue: 'Issued packs', substitute: 'Substitute equipment', align: 'Align drawings', scale: 'Print-scale proof', 'crew-planning': 'Crew planning', 'spec-review': 'Equipment specs', 'linked-layout': 'Linked layout', 'roof-options': 'Roof alternatives', 'problem-snapshots': 'Problem snapshots', 'show-day': 'Show-day desk', 'audio-patch': 'Stagebox patch', 'venue-drawing': 'Interpret venue drawings', sightlines: 'Seat view & sightlines', timeline: 'Load-in timeline', engineer: "Engineer's summary", 'rig-changes': 'What changed (revised drawing)', 'focus': 'Focus palettes', 'console-link': 'Console link', generator: 'Generator & distro', tracking: 'Tracking previz', cameras: 'Broadcast cameras', forecast: 'Weather forecast', 'tech-spec': 'Tech spec & rider', 'sfx-safety': 'SFX safety', egress: 'Crowd egress', 'field-viewer': 'Phone field viewer', 'walkthrough': 'VR & AR walk-through', 'load-cells': 'Live load cells', 'motor-cues': 'Motor cues', 'kinetics': 'Kinetic arrays', 'seat-kills': 'Seat kills & access', 'noise': 'Off-site noise', 'seating-sections': 'Seating sections' } as const
-  return <Modal title="Show paperwork" wide onClose={() => set({ showTools: null })}>
-    <div className="btns">
-      {(Object.keys(tabs) as (keyof typeof tabs)[]).map((id) =>
-        <button key={id} className={'btn small' + (tab === id ? ' primary' : '')} onClick={() => set({ showTools: id })}>{tabs[id]}</button>)}
-    </div>
+    pick: 'Pick list', variants: 'Variants', crew: 'Crew & labels', loadin: 'Load-in', field: 'Production details', preview: 'Stage previews', signals: 'Signal schematics', readings: 'Measurements', impact: 'Change impact', failure: 'Failure drills', assemblies: 'Assemblies', merge: 'Merge shows', drafting: 'Drafting', drawings: 'Drawing sheets', finder: 'Find objects', survey: 'Venue survey', restore: 'Restore points', issue: 'Issued packs', substitute: 'Substitute equipment', align: 'Align drawings', scale: 'Print-scale proof', 'crew-planning': 'Crew planning', 'spec-review': 'Equipment specs', 'linked-layout': 'Linked layout', 'roof-options': 'Roof alternatives', 'problem-snapshots': 'Problem snapshots', 'show-day': 'Show-day desk', 'audio-patch': 'Stagebox patch', 'venue-drawing': 'Interpret venue drawings', sightlines: 'Seat view & sightlines', timeline: 'Load-in timeline', engineer: "Engineer's summary", 'rig-changes': 'What changed (revised drawing)', 'focus': 'Focus palettes', 'console-link': 'Console link', generator: 'Generator & distro', tracking: 'Tracking previz', cameras: 'Broadcast cameras', forecast: 'Weather forecast', 'tech-spec': 'Tech spec & rider', 'sfx-safety': 'SFX safety', egress: 'Crowd egress', 'field-viewer': 'Phone field viewer', 'walkthrough': 'VR & AR walk-through', 'load-cells': 'Live load cells', 'motor-cues': 'Motor cues', 'kinetics': 'Kinetic arrays', 'seat-kills': 'Seat kills & access', 'noise': 'Off-site noise', 'seating-sections': 'Seating sections', 'carbon': 'Carbon report' } as const
+  type Tab = keyof typeof tabs
+  const groups = toolGroups(Object.keys(tabs) as Tab[])
+  const paper = PAPERWORK.some(([, ids]) => (ids as readonly string[]).includes(tab ?? ''))
+  const list = paper ? PAPERWORK.map(([g, ids]) => [g, ids as readonly Tab[]] as const) : groups
+  return <Modal title={paper ? 'Show paperwork' : 'Planning tools'} wide onClose={() => set({ showTools: null })}>
+    <div className="tools-layout">
+      <nav className="tools-nav" aria-label={paper ? 'Paperwork' : 'Planning tools'}>
+        {list.map(([g, ids]) => <div key={g} className="tools-group">
+          <div className="tools-group-h">{g}</div>
+          {ids.map((id) => <button key={id} className={'tools-item' + (tab === id ? ' on' : '')} aria-current={tab === id ? 'page' : undefined} onClick={() => set({ showTools: id })}>{tabs[id]}</button>)}
+        </div>)}
+        <button className="tools-switch" onClick={() => set({ showTools: paper ? 'seating-sections' : 'preflight' })}>{paper ? 'Planning tools' : 'Show paperwork'} ›</button>
+      </nav>
+      <div className="tools-body">
     {tab === 'venue-drawing' && <VenueDrawingReview />}
     {tab === 'sightlines' && <SightlinesPanel />}
     {tab === 'timeline' && <LoadInTimeline />}
     {tab === 'engineer' && <EngineerSummary />}
     {tab === 'rig-changes' && <RigChanges />}
+    {tab === 'carbon' && <CarbonPanel />}
     {tab === 'seating-sections' && <SeatingSectionsPanel />}
     {tab === 'noise' && <NoisePanel />}
     {tab === 'seat-kills' && <SeatKillsPanel />}
@@ -253,5 +289,7 @@ export function ShowTools() {
     {tab === 'merge' && <SharedMerge />}
     {tab === 'field' && <FieldWork />}
     {tab === 'loadin' && <LoadInTools />}
+      </div>
+    </div>
   </Modal>
 }

@@ -455,6 +455,8 @@ export interface Project {
   noise?: Partial<import('../engine/noise').NoiseSettings>
   /** drawn seating sections that fill and re-flow themselves */
   seatingSections?: import('../engine/seatingSections').SeatingSection[]
+  /** carbon report inputs */
+  carbon?: Partial<import('../engine/carbon').CarbonSettings>
 }
 
 export interface SavedView {
