@@ -448,6 +448,8 @@ export interface Project {
   egress?: Partial<import('../engine/egress').EgressSettings>
   loadCells?: Partial<import('../engine/loadCells').LoadCellSettings>
   motorCues?: Partial<import('../engine/motorCues').MotorCueSettings>
+  /** box-office seat kills, holds and wheelchair spaces */
+  seatKills?: Partial<import('../engine/seatKills').SeatKillSettings>
   kinetics?: import('../engine/kinetics').KineticArray[]
 }
 

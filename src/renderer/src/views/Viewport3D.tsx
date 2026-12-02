@@ -39,6 +39,7 @@ import { nearestTruss } from '../engine/hang'
 import { isBeam } from '../engine/joints'
 import { SplOverlay, SplLegend } from '../panels/AudioTools'
 import { SIGHT_COLOURS } from '../engine/sightlines'
+import { STATUS_COLOURS, STATUS_LABEL, type SeatStatus } from '../engine/seatKills'
 import { VenueInstances } from './VenueInstances'
 import { AudienceLayer } from './Audience'
 import { ShowDriver } from './ShowDriver'
@@ -1180,7 +1181,10 @@ function countKind(objs: SceneObj[], k: SceneObj['kind']) {
 
 /** Seat discs coloured by sightline result (one instanced mesh, so thousands of seats stay cheap). */
 function SightOverlay() {
-  const shade = useStore((s) => s.sightShade)
+  const sight = useStore((s) => s.sightShade)
+  const kills = useStore((s) => s.killShade)
+  const shade = kills ?? sight
+  const colourOf = (id: string) => kills ? STATUS_COLOURS[kills[id]] : SIGHT_COLOURS[sight![id]]
   const project = useStore((s) => s.project)
   const mesh = useRef<THREE.InstancedMesh>(null)
   const seats = useMemo(() => shade ? project.objects.filter((o) => o.kind === 'box' && shade[o.id]) as Extract<SceneObj, { kind: 'box' }>[] : [], [shade, project.objects])
@@ -1193,7 +1197,7 @@ function SightOverlay() {
       const d = Math.max(0.3, Math.min(o.size.x, o.size.y) * 0.9)
       mat.makeScale(d, d, 1).setPosition(o.pos.x, o.pos.y, o.pos.z + o.size.z / 2 + 0.04)
       m.setMatrixAt(i, mat)
-      m.setColorAt(i, col.set(SIGHT_COLOURS[shade[o.id]]))
+      m.setColorAt(i, col.set(colourOf(o.id)))
     })
     m.count = seats.length
     m.instanceMatrix.needsUpdate = true
@@ -1207,7 +1211,17 @@ function SightOverlay() {
 
 function SightLegend() {
   const shade = useStore((s) => s.sightShade)
+  const kills = useStore((s) => s.killShade)
   const set = useStore((s) => s.set)
+  if (kills) {
+    const n: Partial<Record<SeatStatus, number>> = {}
+    for (const k of Object.values(kills)) n[k] = (n[k] ?? 0) + 1
+    return <div style={{ position: 'absolute', right: 8, bottom: 8, background: 'rgba(20,23,28,.9)', border: '1px solid var(--line)', padding: '6px 8px', fontSize: 10.5, borderRadius: 3 }}>
+      <div style={{ marginBottom: 3, color: 'var(--text-dim)' }}>Seat status</div>
+      {(Object.keys(STATUS_LABEL) as SeatStatus[]).filter((k) => n[k]).map((k) => <div key={k}><span className="sight-dot" style={{ background: STATUS_COLOURS[k] }} />{STATUS_LABEL[k]} · {n[k]}</div>)}
+      <button className="btn small" style={{ marginTop: 4 }} onClick={() => set({ killShade: undefined })}>Clear</button>
+    </div>
+  }
   if (!shade) return null
   const n = { clear: 0, poor: 0, partial: 0, blocked: 0 }
   for (const k of Object.values(shade)) n[k]++
