@@ -4,6 +4,7 @@ import { app, autoUpdater as nativeUpdater, BrowserWindow, desktopCapturer, dial
 import { autoUpdater } from 'electron-updater'
 import { DmxEngine } from './dmx'
 import { FieldServer } from './fieldServer'
+import { LoadCellInput } from './loadCells'
 import { ConsoleLink } from './consoleLink'
 import { join, basename, extname, dirname } from 'node:path'
 import { promises as fs, constants, existsSync } from 'node:fs'
@@ -16,6 +17,7 @@ let win: BrowserWindow | null = null
 let gdtfCookie = ''
 const dmx = new DmxEngine(() => win)
 const link = new ConsoleLink(() => win)
+const cells = new LoadCellInput(() => win)
 
 const userDir = (...p: string[]) => join(app.getPath('userData'), ...p)
 
@@ -395,6 +397,16 @@ ipcMain.handle('weather:forecast', async (_e, lat: number, lon: number, start: s
   return r.json()
 })
 
+// ---------- load cells: UDP text / OSC, or a vendor CSV log followed as it grows ----------
+ipcMain.handle('cells:udp', (_e, port: number) => cells.startUdp(Number(port) || 9300))
+ipcMain.handle('cells:udpStop', () => cells.stopUdp())
+ipcMain.handle('cells:file', async () => {
+  const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: 'Load-cell log', extensions: ['csv', 'txt', 'log'] }] })
+  return r.canceled || !r.filePaths[0] ? null : cells.followFile(r.filePaths[0])
+})
+ipcMain.handle('cells:fileStop', () => cells.stopFile())
+ipcMain.handle('cells:status', () => cells.status())
+
 // ---------- phone field viewer over the local network ----------
 const field = new FieldServer()
 ipcMain.handle('field:start', (_e, html: string) => field.start(String(html)))
@@ -508,6 +520,7 @@ app.on('window-all-closed', () => {
   dmx.stop()
   link.stopAll()
   field.stop()
+  cells.stopAll()
   if (process.platform !== 'darwin') app.quit()
 })
 

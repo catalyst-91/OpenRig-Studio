@@ -22,6 +22,8 @@ import { BoxMesh, BridleLines, FixtureMesh, FocusMesh, HoistMesh, SpeakerMesh, T
 import { findSpeaker, findTruss } from '../library/builtin'
 import { solveFrame } from '../engine/frame3d'
 import { sfxSafety } from '../engine/sfxSafety'
+import { checkCells } from '../engine/loadCells'
+import { analyse } from '../engine/analysis'
 import { useLive } from '../lib/live'
 import { aimHeight, performerAt } from '../engine/tracking'
 import { fov as camFov } from '../engine/cameras'
@@ -339,6 +341,23 @@ function SfxZones() {
       <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0, r.zone.overheadM / 2]}><cylinderGeometry args={[r.zone.sideM, r.zone.sideM, r.zone.overheadM, 32, 1, true]} /><meshBasicMaterial color={col} transparent opacity={0.16} side={2} depthWrite={false} /></mesh>
       <mesh position={[0, 0, -top + 0.02]}><ringGeometry args={[Math.max(0, r.zone.audienceM - 0.08), r.zone.audienceM, 64]} /><meshBasicMaterial color={col} side={2} /></mesh>
     </group>
+  })}</>
+}
+
+function LiveLoads() {
+  const cells = useLive((s) => s.cells)
+  const project = useStore((s) => s.project)
+  const user = useStore((s) => s.library.userSpeakers)
+  const has = Object.keys(cells).length > 0
+  const a = useMemo(() => (has ? analyse(project, user) : null), [has, project, user])
+  const rows = useMemo(() => (a ? checkCells(project, a, cells) : []), [a, project, cells])
+  if (!a) return null
+  const col = { ok: '#3fbf6a', warn: '#e0a030', alarm: '#e04848', over: '#e04848', stale: '#8a9099', unmapped: '#8a9099', waiting: '#8a9099' }
+  return <>{rows.filter((r) => r.hoistId && r.kg !== undefined).map((r) => {
+    const h = project.objects.find((o) => o.id === r.hoistId)!
+    return <Html key={r.cellId} center position={[h.pos.x, h.pos.y, h.pos.z + 1.3]} style={{ pointerEvents: 'none' }}>
+      <span className="label3d" style={{ background: col[r.status], color: '#fff', fontWeight: 600, whiteSpace: 'nowrap', padding: '1px 5px', borderRadius: 3 }}>{Math.round(r.kg!)} kg{r.diffKg !== undefined && r.status !== 'ok' ? ` (${r.diffKg > 0 ? '+' : ''}${Math.round(r.diffKg)})` : ''}</span>
+    </Html>
   })}</>
 }
 
@@ -1094,6 +1113,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
       <Performers />
       <CameraFrustums />
       <SfxZones />
+      <LiveLoads />
       {primary && <HoverCard />}
       {project.objects.map((o) => (o.kind === 'hoist' && !build?.hidden.has(o.id) ? <BridleLines key={'b' + o.id} o={o} /> : null))}
       {showTransform && !directDrag && target && (centrePivot > 0 ? <primitive object={pivot} /> : null)}

@@ -55,6 +55,16 @@ const api = {
   linkPsnSend: (trackers: { id: number; name?: string; pos: [number, number, number]; speed?: [number, number, number] }[]) => ipcRenderer.send('link:psnSend', trackers),
   linkCitpStart: () => ipcRenderer.invoke('link:citpStart'),
   linkCitpStop: () => ipcRenderer.invoke('link:citpStop'),
+  cellsUdp: (port: number): Promise<{ port: number }> => ipcRenderer.invoke('cells:udp', port),
+  cellsUdpStop: (): Promise<void> => ipcRenderer.invoke('cells:udpStop'),
+  cellsFile: (): Promise<{ path: string } | null> => ipcRenderer.invoke('cells:file'),
+  cellsFileStop: (): Promise<void> => ipcRenderer.invoke('cells:fileStop'),
+  cellsStatus: (): Promise<{ udpPort: number; file?: string; lastAgeS?: number }> => ipcRenderer.invoke('cells:status'),
+  onCells: (cb: (r: { id: string; kg: number; t: number }[]) => void) => {
+    const h = (_e: unknown, r: { id: string; kg: number; t: number }[]) => cb(r)
+    ipcRenderer.on('loadcells:data', h)
+    return () => { ipcRenderer.removeListener('loadcells:data', h) }
+  },
   fieldStart: (html: string): Promise<{ urls: string[]; port: number }> => ipcRenderer.invoke('field:start', html),
   fieldUpdate: (html: string): Promise<void> => ipcRenderer.invoke('field:update', html),
   fieldStop: (): Promise<void> => ipcRenderer.invoke('field:stop'),

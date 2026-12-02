@@ -442,6 +442,7 @@ export interface Project {
   power?: Partial<import('../engine/power').PowerSettings>
   generator?: Partial<import('../engine/generator').GeneratorSettings>
   egress?: Partial<import('../engine/egress').EgressSettings>
+  loadCells?: Partial<import('../engine/loadCells').LoadCellSettings>
 }
 
 export interface SavedView {
