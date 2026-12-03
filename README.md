@@ -234,8 +234,8 @@ npm run dist:win   # .exe installer (Windows, or from a Mac)
 `.github/workflows/release.yml` builds Windows, macOS and Linux installers on GitHub's runners and publishes a GitHub Release whenever a version tag is pushed:
 
 ```bash
-git tag v0.4.0
-git push origin v0.4.0
+git tag v0.5.0
+git push origin v0.5.0
 ```
 
 Installed copies check for new releases on launch and every 4 hours. Builds that support in-app installation download in the background and offer **Restart to update** once the update is ready. Ad-hoc-signed Mac builds show **Download Mac installer**. Quit OpenRig, open the downloaded DMG and replace the existing app in Applications.
