@@ -1,3 +1,4 @@
+import { inspectCoupler } from '../engine/rigHardwareSelection'
 import { chordDescription } from '../engine/trussChords'
 import { housePoints, reviewedHousePoint } from '../engine/houseRigging'
 // Paperwork: HTML tables used on screen and in the PDF set. All lengths to the millimetre.
@@ -64,7 +65,17 @@ export function rigHardwareReport(p: Project, a: Analysis) {
       st.warnings.length ? `<span class="bad">${esc(st.warnings[0])}</span>` : 'OK'
     ]
   })
-  return table(['Point', 'Motor / block', 'Steel Z mm', 'Roof attachment – drop mm', 'Motor height mm', 'Truss attachment – drop mm', 'Chain fitted', 'Truss top Z mm', 'Chain out m', 'In bag m', 'Check'], rows)
+  const joinRows = (p.trussCouplers ?? []).map((c) => {
+    const check = inspectCoupler(p, c)
+    const chord = (t: TrussObj | undefined, mount: typeof c.a) =>
+      `<span>${esc(t?.name ?? 'Missing truss')} · ${esc(mount.chord)} at ${mm(mount.station)} mm</span>`
+    return [check.model.name, chord(check.first, c.a), c.b ? chord(check.second, c.b) : 'Eye pickup',
+      check.angle?.toFixed(1) ?? '—', check.distance?.toFixed(1) ?? '—',
+      `<span>${esc(c.reference || '—')}</span>`, check.issues.join(' ') || 'Review load path']
+  })
+  return table(['Point', 'Motor / block', 'Steel Z mm', 'Roof attachment – drop mm', 'Motor height mm', 'Truss attachment – drop mm', 'Chain fitted', 'Truss top Z mm', 'Chain out m', 'In bag m', 'Check'], rows) +
+    (joinRows.length ? '<h3>Truss couplers and eye pickups</h3>' +
+      table(['Hardware', 'First chord', 'Second chord', 'Angle °', 'Centres mm', 'Reference', 'Check'], joinRows) : '')
 }
 
 export function trussReport(p: Project, a: Analysis) {

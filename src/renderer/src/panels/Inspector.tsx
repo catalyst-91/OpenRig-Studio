@@ -1,3 +1,6 @@
+import { ConnectionReviewQueue, LoadPathReview } from './LoadPathReview'
+import { CouplerTools } from './CouplerTools'
+import { RigLayout } from './RigLayout'
 import { ChordMount } from './ChordMount'
 import { breakdown, breakdownText } from '../engine/trussSections'
 import { BeamFields } from './BeamFields'
@@ -39,10 +42,11 @@ export function Inspector({ analysis }: { analysis: Analysis }) {
     return (
       <div className="pb">
         <p className="hint">Nothing selected. Click an object in the view, or pick from the library on the left and click in the view to place it.</p>
+        <ConnectionReviewQueue analysis={analysis} />
         <RigSummary analysis={analysis} />
       </div>
     )
-  if (objs.length > 1) return <MultiInspector objs={objs} />
+  if (objs.length > 1) return <MultiInspector objs={objs} analysis={analysis} />
   return <Single o={objs[0]} analysis={analysis} />
 }
 
@@ -95,7 +99,10 @@ function Single({ o, analysis }: { o: SceneObj; analysis: Analysis }) {
         <Field label="Rotation" unit="°"><XYZ v={o.rot} deg onChange={(rot) => u({ rot })} /></Field>
         <Field label="Locked"><input type="checkbox" checked={!!o.locked} onChange={(e) => u({ locked: e.target.checked })} /></Field>
       </div>
+      <LoadPathReview key={o.id + '-load-path'} object={o} analysis={analysis} />
+      <RigLayout key={o.id} objects={[o]} analysis={analysis} />
       <DirectMountFields objects={[o]} />
+      {o.kind === 'truss' && <CouplerTools key={o.id} first={o} attached={analysis.attached} />}
       {o.kind === 'truss' && <TrussFields o={o} analysis={analysis} />}
       {o.kind === 'hoist' && <HoistFields o={o} analysis={analysis} />}
       {!o.directMount && (o.kind === 'fixture' || (o.kind === 'box' && o.role === 'load')) && <ChordMount object={o} />}
@@ -953,7 +960,7 @@ function DirectMountFields({ objects }: { objects: SceneObj[] }) {
   </div>
 }
 
-function MultiInspector({ objs }: { objs: SceneObj[] }) {
+function MultiInspector({ objs, analysis }: { objs: SceneObj[]; analysis: Analysis }) {
   const updateMany = useStore((s) => s.updateMany)
   const ids = objs.map((o) => o.id)
   const fixtures = objs.filter((o) => o.kind === 'fixture') as FixtureObj[]
@@ -974,6 +981,9 @@ function MultiInspector({ objs }: { objs: SceneObj[] }) {
           <button className="btn small" onClick={() => { const z = objs[0].pos.z; updateMany(ids, (o) => (o.pos = { ...o.pos, z })) }}>Same height</button>
         </div>
       </div>
+      <RigLayout key={objs.map((o) => o.id).join(',')} objects={objs} analysis={analysis} />
+      {objs.length === 2 && objs[0].kind === 'truss' && objs[1].kind === 'truss' &&
+        <CouplerTools key={objs[0].id + ':' + objs[1].id} first={objs[0]} second={objs[1]} attached={analysis.attached} />}
       <DirectMountFields objects={objs} />
       {fixtures.length > 0 && (
         <div className="section">

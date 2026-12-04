@@ -126,6 +126,7 @@ export function Viewbar() {
     <div className="viewbar">
       {VIEWBAR_ITEMS.filter((i) => !i.right && on(i.id)).map((i) => item(i.id))}
       {s.isolatedIds && <button className="btn small primary" onClick={() => s.set({ isolatedIds: undefined })}>Clear isolation</button>}
+      {s.showLoadPathFor && <button className="btn small primary" onClick={() => s.set({ showLoadPathFor: undefined })}>Hide load path</button>}
       {s.drawingCable && <button className="btn small primary" onClick={() => s.set({ drawingCable: false, showTools: 'cables' })}>Finish route</button>}
       <div className="spacer" />
       {VIEWBAR_ITEMS.filter((i) => i.right && on(i.id)).map((i) => item(i.id))}

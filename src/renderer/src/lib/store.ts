@@ -141,6 +141,9 @@ interface State {
   status: string
   snap: number
   camView: CamView
+  showLoadPathFor?: string
+  transformConnected: boolean
+  autoFixtureLayout?: import('../engine/rigLayout').FixtureLayout & { trussId: string }
   gizmo: 'translate' | 'rotate'
   rotationSnapDeg: number
   setGizmo: (mode: 'translate' | 'rotate') => void
@@ -232,6 +235,7 @@ export const useStore = create<State>((set, get) => ({
   status: 'Ready',
   snap: 0.05,
   camView: 'persp',
+  transformConnected: false,
   gizmo: 'translate',
   rotationSnapDeg: 0,
   setGizmo: (gizmo) => set({ gizmo, directDrag: false }),
@@ -348,6 +352,7 @@ export const useStore = create<State>((set, get) => ({
     if (!sel.length) return
     get().commit((p) => {
       const gone = new Set(p.objects.filter((o) => sel.includes(o.id) && !isLocked(p, o)).map((o) => o.id))
+      if (p.trussCouplers) p.trussCouplers = p.trussCouplers.filter((c) => !gone.has(c.a.trussId) && (!c.b || !gone.has(c.b.trussId)))
       // a grouped table takes its chairs with it
       p.objects = p.objects.filter((o) => !gone.has(o.id) && !(o.kind === 'box' && o.seatsAt && gone.has(o.seatsAt) &&
         p.objects.some((t) => t.id === o.seatsAt && t.kind === 'box' && t.seating?.grouped)))
@@ -386,7 +391,7 @@ export const useStore = create<State>((set, get) => ({
     p.settings = { ...base.settings, ...p.settings }
     p.underlays = p.underlays ?? []
     p.titleBlock = { ...base.titleBlock, ...p.titleBlock, values: { ...base.titleBlock.values, ...p.titleBlock?.values } }
-    set({ project: p, filePath: path, past: [], future: [], selection: [], isolatedIds: undefined, cableRoute: null, drawingCable: false, ledSupportWall: null, showHousePoints: false, dirty: false })
+    set({ project: p, filePath: path, past: [], future: [], selection: [], isolatedIds: undefined, showLoadPathFor: undefined, cableRoute: null, drawingCable: false, ledSupportWall: null, showHousePoints: false, dirty: false })
   },
   checkJoins: (trussId) => {
     if (!get().askJoins) return

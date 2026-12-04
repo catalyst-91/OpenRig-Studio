@@ -1,3 +1,5 @@
+import { ShackleCalc } from './ShackleCalc'
+import type { Analysis } from '../engine/analysis'
 import { shareSheetScale, siblingSheets } from '../engine/venueDrawing'
 import { LidarImport } from './LidarImport'
 import { InterfaceSettings } from './InterfaceSettings'
@@ -23,20 +25,21 @@ import { defaultRig } from '../library/hardware'
 import { Field, MM, Modal, Num, mmTxt } from './ui'
 
 // ======================= Rigging calculator =======================
-export function RigCalcModal() {
+export function RigCalcModal({ analysis }: { analysis: Analysis }) {
   const set = useStore((s) => s.set)
-  const [tab, setTab] = useState<'bridle' | 'sling' | 'span' | 'steel'>('bridle')
+  const [tab, setTab] = useState<'bridle' | 'sling' | 'span' | 'steel' | 'shackle'>('bridle')
   return (
     <Modal title="Rigging Calculator" wide onClose={() => set({ showRigCalc: false })}>
       <div className="tabs">
-        {(['bridle', 'sling', 'span', 'steel'] as const).map((t) => (
-          <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{{ bridle: 'Bridle (2-leg)', sling: 'Slings & hitches', span: 'Truss span', steel: 'Steel make-up' }[t]}</button>
+        {(['bridle', 'sling', 'span', 'steel', 'shackle'] as const).map((t) => (
+          <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{{ bridle: 'Bridle (2-leg)', sling: 'Slings & hitches', span: 'Truss span', steel: 'Steel make-up', shackle: 'Shackles' }[t]}</button>
         ))}
       </div>
       {tab === 'bridle' && <BridleCalc />}
       {tab === 'sling' && <SlingCalc />}
       {tab === 'span' && <SpanCalc />}
       {tab === 'steel' && <SteelCalc />}
+      {tab === 'shackle' && <ShackleCalc analysis={analysis} />}
       <p className="hint" style={{ marginTop: 12 }}>Planning tool. Results must be checked by a competent rigger against certified equipment data and venue limits.</p>
     </Modal>
   )

@@ -1,0 +1,86 @@
+import { positionCoupler } from '../engine/rigLayout'
+import { useState } from 'react'
+import { couplerModels, inspectCoupler, type TrussCoupler } from '../engine/rigHardwareSelection'
+import { chordLength, defaultChord, trussChords, type TrussMount } from '../engine/trussChords'
+import { isLocked } from '../engine/classes'
+import { uid, useStore } from '../lib/store'
+import type { TrussObj } from '../lib/types'
+import { Field, MM } from './ui'
+
+export function CouplerTools({ first, second, attached }: { first: TrussObj; second?: TrussObj; attached: Record<string, string> }) {
+  const project = useStore((s) => s.project)
+  const commit = useStore((s) => s.commit)
+  const [kind, setKind] = useState<TrussCoupler['kind']>(second ? 'fixed' : 'eye')
+  const [a, setA] = useState<TrussMount>({ trussId: first.id, chord: defaultChord(first)?.id ?? '', station: chordLength(first) / 2 })
+  const [b, setB] = useState<TrussMount | undefined>(second && { trussId: second.id, chord: defaultChord(second)?.id ?? '', station: chordLength(second) / 2 })
+  const [space, setSpace] = useState(0)
+  const [reference, setReference] = useState('')
+  const [message, setMessage] = useState('')
+  const runs = project.objects.filter((o): o is TrussObj => o.kind === 'truss' && o.id !== first.id && !!defaultChord(o))
+  const target = runs.find((o) => o.id === b?.trussId)
+  const joints = (project.trussCouplers ?? []).filter((o) => o.a.trussId === first.id || o.b?.trussId === first.id)
+  const centresMm = space > 0 ? space * 1000 : kind === 'swivel' ? 110 : undefined
+  const draft = { id: '', kind, a, b: kind === 'eye' ? undefined : b, centresMm, reference }
+  const check = inspectCoupler(project, draft)
+  const valid = !!check.a && (kind === 'eye' || (!!check.b && !!centresMm)) && !isLocked(project, first) && !(target && kind !== 'eye' && isLocked(project, target))
+  if (!defaultChord(first) && !joints.length) return null
+  const add = (position = false) => {
+    if (!valid) return
+    const same = (x: TrussMount | undefined, y: TrussMount | undefined) => x && y
+      ? x.trussId === y.trussId && x.chord === y.chord && Math.abs(x.station - y.station) < .001
+      : x === y
+    const duplicate = (project.trussCouplers ?? []).some((o) => o.kind === kind &&
+      ((same(o.a, draft.a) && same(o.b, draft.b)) || (same(o.a, draft.b) && same(o.b, draft.a))))
+    if (duplicate) { setMessage('This connection already exists.'); return }
+    try {
+      const posed = position ? positionCoupler(project, draft, attached) : undefined
+      commit((p) => {
+        if (posed) p.objects = posed.objects
+        ;(p.trussCouplers ??= []).push({ ...draft, id: uid() })
+      })
+      setMessage(!position && check.issues.length ? 'Saved for review. Resolve the geometry flags before moving it as a connected unit.' : 'Coupler recorded.')
+    } catch (error) { setMessage((error as Error).message) }
+  }
+  return <details className="section">
+    <summary>Truss couplers and eye bolts</summary>
+    <Field label="Hardware type"><select value={kind} onChange={(e) => setKind(e.target.value as TrussCoupler['kind'])}>
+      {Object.entries(couplerModels).map(([id, model]) => <option key={id} value={id}>{model.name}</option>)}
+    </select></Field>
+    <p className="hint"><a href={check.model.source} target="_blank" rel="noreferrer">{check.model.model} reference</a>
+      {kind === 'eye' ? ' · verify the complete clamp and eye assembly separately.' : ' · mount between round chords.'}</p>
+    <ChordStation t={first} mount={a} setMount={setA} label="First" />
+    {kind !== 'eye' && <>
+      <Field label="Second truss"><select value={target?.id ?? ''} onChange={(e) => {
+        const t = runs.find((o) => o.id === e.target.value)
+        setB(t ? { trussId: t.id, chord: defaultChord(t)!.id, station: chordLength(t) / 2 } : undefined)
+      }}><option value="">Choose truss</option>{runs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
+      {target && b && <ChordStation t={target} mount={b} setMount={setB} label="Second" />}
+      <Field label="Verified tube centres"><MM value={space || (kind === 'swivel' ? .11 : 0)} onChange={setSpace} /></Field>
+      {check.angle != null && <p>Drawing angle {check.angle.toFixed(1)}° · centres {check.distance?.toFixed(1)} mm</p>}
+    </>}
+    <Field label="Hardware reference"><input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Part or certificate ID" /></Field>
+    {!!check.issues.length && <p className="warn">{check.issues.join(' ')}</p>}
+    <div className="btns">
+      <button className="btn" disabled={!valid} onClick={() => add()}>{kind === 'eye' ? 'Add eye pickup' : 'Record truss join'}</button>
+      {kind !== 'eye' && <button className="btn" disabled={!valid} onClick={() => add(true)}>Position second truss and join</button>}
+    </div>
+    <p className="hint">Recorded joins connect the layout. Structural checks still require a separately verified load path.</p>
+    {joints.map((o) => {
+      const saved = inspectCoupler(project, o)
+      return <div key={o.id} className="row">
+        <span>{saved.model.name} · {saved.first?.name ?? 'Missing truss'}{saved.second ? ' / ' + saved.second.name : ''}{saved.issues.length ? ' · Review' : ''}</span>
+        <button className="btn small" onClick={() => commit((p) => { p.trussCouplers = p.trussCouplers?.filter((c) => c.id !== o.id) })}>Remove</button>
+      </div>
+    })}
+    {message && <p role="status">{message}</p>}
+  </details>
+}
+
+function ChordStation({ t, mount, setMount, label }: { t: TrussObj; mount: TrussMount; setMount: (value: TrussMount) => void; label: string }) {
+  return <div className="cols2">
+    <Field label={label + ' chord'}><select value={mount.chord} onChange={(e) => setMount({ ...mount, chord: e.target.value })}>
+      {trussChords(t).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+    </select></Field>
+    <Field label={label + ' station'}><MM value={mount.station} onChange={(station) => setMount({ ...mount, station })} /></Field>
+  </div>
+}

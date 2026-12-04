@@ -411,6 +411,8 @@ export interface Project {
   underlays: Underlay[]
   showDay?: import('../engine/showDay').ShowDay
   problemSnapshots?: import('../export/problemSnapshots').ProblemSnapshot[]
+  connectionReviews?: Record<string, import('../engine/loadPaths').ConnectionReview>
+  trussCouplers?: import('../engine/rigHardwareSelection').TrussCoupler[]
   layoutLinks?: import('../engine/linkedLayout').LayoutLink[]
   specHistory?: import('../engine/specReview').SpecDecision[]
   issues?: import('../engine/issueTools').IssueRecord[]

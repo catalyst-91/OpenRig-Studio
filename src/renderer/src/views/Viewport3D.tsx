@@ -1,3 +1,7 @@
+import { LoadPathOverlay } from './LoadPathOverlay'
+import { inspectCoupler } from '../engine/rigHardwareSelection'
+import { arrangeFixtures, assertMovable, connectedIds, moveRig, rigConnections, rigTransform } from '../engine/rigLayout'
+import { validateDraft } from '../engine/drafting'
 import { stageBoxFor } from '../library/db/stageBoxes'
 import { PreviewPlayback, usePreview } from './previewPlayback'
 import { between, previewBounds, verticalFov, type Shot } from '../engine/showPreview'
@@ -751,6 +755,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
   const placing = useStore((s) => s.placing)
   const gizmo = useStore((s) => s.gizmo)
   const setGizmo = useStore((s) => s.setGizmo)
+  const transformConnected = useStore((s) => s.transformConnected)
   const rotationSnap = useStore((s) => s.rotationSnapDeg)
   const snap = useStore((s) => s.snap)
   const tier = TIERS[useStore((s) => s.tier)]
@@ -796,6 +801,19 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
     setTarget(single ? refs.current[single] ?? null : null)
   }, [single, project.objects])
 
+  const liveRig = useRef<Set<string> | null>(null)
+  const syncRigPreview = (ids: Set<string>, pose?: ReturnType<typeof rigTransform>, except?: string) => {
+    for (const member of project.objects) {
+      if (member.id === except || !ids.has(member.id)) continue
+      const group = refs.current[member.id]
+      if (!group) continue
+      const next = pose ? pose(member) : member
+      group.position.set(next.pos.x, next.pos.y, next.pos.z)
+      const { x, y, z } = next.rot
+      group.rotation.set(THREE.MathUtils.degToRad(x), THREE.MathUtils.degToRad(y), THREE.MathUtils.degToRad(z))
+    }
+  }
+
   const onPick = (e: ThreeEvent<PointerEvent>, id: string) => {
     if (drawingCable && e.button === 0) {
       e.stopPropagation()
@@ -809,7 +827,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
       addPolyPoint({ x: Math.round(e.point.x / sn) * sn, y: Math.round(-e.point.z / sn) * sn })
       return
     }
-    if (placing || e.button !== 0) return
+    if (placing || e.button !== 0 || liveRig.current) return
     e.stopPropagation()
     if (useStore.getState().measure) {
       if (e.button === 0) addMeasurePoint({ x: e.point.x, y: -e.point.z, z: e.point.y })
@@ -842,10 +860,30 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
     const rot = { x: r(THREE.MathUtils.radToDeg(object.rotation.x)), y: r(THREE.MathUtils.radToDeg(object.rotation.y)), z: r(THREE.MathUtils.radToDeg(object.rotation.z)) }
     const changedPosition = pos.x !== o.pos.x || pos.y !== o.pos.y || pos.z !== o.pos.z
     if (!changedPosition && rot.x === o.rot.x && rot.y === o.rot.y && rot.z === o.rot.z) return
+    const state = useStore.getState()
+    if (transformConnected) {
+      const ids = liveRig.current ?? connectedIds(rigConnections(project, analysis.attached), id)
+      if (ids.size > 1) {
+        try {
+          const draft = moveRig(project, o, ids, pos, rot)
+          state.commit((p) => { p.objects = draft.objects })
+          state.setStatus('Transformed ' + ids.size + ' connected objects.')
+        } catch (error) {
+          syncRigPreview(ids)
+          if (centrePivot && target) {
+            pivot.quaternion.copy(target.quaternion)
+            pivot.position.copy(target.position).add(pivotOffset.set(centrePivot, 0, 0).applyQuaternion(target.quaternion))
+          }
+          state.setStatus((error as Error).message)
+        }
+        return
+      }
+    }
+    const auto = state.autoFixtureLayout
     let trussMount = moving ? undefined : o.trussMount
-    if (!o.directMount && useStore.getState().autoHang && moving && (o.kind === 'fixture' || (o.kind === 'box' && o.role === 'load'))) {
+    if (!o.directMount && (state.autoHang || (o.kind === 'fixture' && auto)) && moving && (o.kind === 'fixture' || (o.kind === 'box' && o.role === 'load'))) {
       const n = nearestTruss(project, { ...o, pos } as SceneObj, 0.6)
-      if (n) {
+      if (n && (state.autoHang || n.t.id === auto?.trussId)) {
         const chord = n.t.id === o.trussMount?.trussId ? o.trussMount.chord : defaultChord(n.t)?.id
         if (chord) trussMount = { trussId: n.t.id, chord, station: n.station }
         pos = trussMount ? chordPosition(n.t, trussMount, o) ?? n.pos : n.pos
@@ -863,6 +901,23 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
           object.position.set(pos.x, pos.y, pos.z)
           useStore.getState().set({ snapHint: { pos: r.at, label: SNAP_LABEL[r.kind] + ' · ' + r.label }, status: `Snapped to ${r.label}` })
         }
+      }
+    }
+    if (moving && o.kind === 'fixture' && auto && trussMount?.trussId === auto.trussId) {
+      const t = project.objects.find((member): member is TrussObj => member.kind === 'truss' && member.id === auto.trussId)
+      if (t) {
+        try {
+          const next = { ...project, objects: project.objects.map((member) => member.id === id ? { ...o, pos, trussMount } : member) }
+          const ids = next.objects.filter((member) => member.kind === 'fixture' && member.trussMount?.trussId === t.id &&
+            (member.id === id || member.trussMount.chord === auto.chord)).map((member) => member.id)
+          const draft = validateDraft(project, arrangeFixtures(next, t, ids, auto))
+          state.commit((p) => { p.objects = draft.objects })
+          state.setStatus('Re-spaced ' + ids.length + ' fixtures.')
+        } catch (error) {
+          object.position.set(o.pos.x, o.pos.y, o.pos.z)
+          state.setStatus((error as Error).message)
+        }
+        return
       }
     }
     if (moving && o.kind === 'fixture') {
@@ -958,6 +1013,17 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
         }
         const f = makeFixture(st.project, placing.typeId, pos, { position: target?.name })
         f.trussMount = trussMount
+        const auto = st.autoFixtureLayout
+        if (target && auto?.trussId === target.id && trussMount) {
+          try {
+            const ids = st.project.objects.filter((member) => member.kind === 'fixture' && member.trussMount?.trussId === auto.trussId &&
+              member.trussMount.chord === auto.chord).map((member) => member.id)
+            const draft = validateDraft(st.project, arrangeFixtures({ ...st.project, objects: [...st.project.objects, f] }, target, [...ids, f.id], auto))
+            st.commit((p) => { p.objects = draft.objects })
+            st.set({ selection: [f.id], ...(keep ? {} : { placing: undefined }), status: 'Placed fixture and re-spaced ' + (ids.length + 1) + ' fixtures.' })
+          } catch (error) { st.setStatus((error as Error).message) }
+          return
+        }
         const conflict = blockedFixture(st.project, f)
         if (conflict) {
           st.setStatus('Fixture would interfere with ' + conflict.name + ' during pan/tilt. Choose a different position.')
@@ -1217,6 +1283,19 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
       {primary && <DeflectedShape analysis={analysis} />}
       <GuyLines />
       <LiveTrackers />
+      {project.trussCouplers?.map((joint) => {
+        const check = inspectCoupler(project, joint)
+        if (!check.a || layerVis[check.first?.layer ?? ''] === false) return null
+        const color = check.issues.length ? '#ef6b53' : '#7bcce8'
+        return <group key={joint.id}>
+          {check.b && <Line points={[check.a, check.b]} color={color} lineWidth={2} raycast={() => {}} />}
+          <mesh position={check.a} raycast={() => {}}>
+            <torusGeometry args={[.037, .008, 6, 16]} />
+            <meshBasicMaterial color={color} />
+          </mesh>
+        </group>
+      })}
+      <LoadPathOverlay analysis={analysis} />
       <Performers />
       <CameraFrustums />
       <SfxZones />
@@ -1234,12 +1313,30 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
           translationSnap={useStore.getState().ui.snaps.grid ? snap || null : null}
           rotationSnap={rotationSnap ? THREE.MathUtils.degToRad(rotationSnap) : null}
           size={0.8}
-          onObjectChange={() => {
-            if (!centrePivot) return
-            target.quaternion.copy(pivot.quaternion)
-            target.position.copy(pivot.position).sub(pivotOffset.set(centrePivot, 0, 0).applyQuaternion(pivot.quaternion))
+          onMouseDown={() => {
+            if (!transformConnected || !selectedObject) return
+            const ids = connectedIds(rigConnections(project, analysis.attached), selectedObject.id)
+            if (ids.size < 2) return
+            try { assertMovable(project, ids); liveRig.current = ids }
+            catch { /* The commit reports the fixed support and restores the selected object. */ }
           }}
-          onMouseUp={() => commitTransform()}
+          onObjectChange={() => {
+            if (centrePivot) {
+              target.quaternion.copy(pivot.quaternion)
+              target.position.copy(pivot.position).sub(pivotOffset.set(centrePivot, 0, 0).applyQuaternion(pivot.quaternion))
+            }
+            if (liveRig.current && selectedObject) {
+              const pose = rigTransform(selectedObject, target.position, {
+                x: THREE.MathUtils.radToDeg(target.rotation.x), y: THREE.MathUtils.radToDeg(target.rotation.y),
+                z: THREE.MathUtils.radToDeg(target.rotation.z)
+              })
+              syncRigPreview(liveRig.current, pose, selectedObject.id)
+            }
+          }}
+          onMouseUp={() => {
+            commitTransform()
+            liveRig.current = null
+          }}
         />, scene
       )}
     </>

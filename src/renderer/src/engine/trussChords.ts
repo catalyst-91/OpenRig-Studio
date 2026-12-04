@@ -36,7 +36,7 @@ export function sectionChords(type: TrussType, ring = false): Chord[] {
 export const trussChords = (t: TrussObj) => t.piece === 'cube' ? [] : sectionChords(findTruss(t.typeId), t.piece === 'ring')
 export const chordLength = (t: TrussObj) => t.piece === 'ring' ? Math.PI * (t.ringDiameter ?? 4) : t.length
 const clampStation = (t: TrussObj, value: number) => Math.max(0, Math.min(chordLength(t), Number.isFinite(value) ? value : 0))
-const euler = (t: TrussObj) => new Euler(t.rot.x * Math.PI / 180, t.rot.y * Math.PI / 180, t.rot.z * Math.PI / 180)
+const euler = (t: Pick<SceneObj, 'rot'>) => new Euler(t.rot.x * Math.PI / 180, t.rot.y * Math.PI / 180, t.rot.z * Math.PI / 180)
 const round = (n: number) => Math.round(n * 1000) / 1000
 
 export function defaultChord(t: TrussObj) {
@@ -63,7 +63,8 @@ export function chordPosition(t: TrussObj, mount: TrussMount, object?: SceneObj)
     local.set((r + chord.y) * Math.cos(angle), (r + chord.y) * Math.sin(angle), local.z)
   }
   const w = local.applyEuler(euler(t))
-  return { x: round(t.pos.x + w.x), y: round(t.pos.y + w.y), z: round(t.pos.z + w.z - (object?.kind === 'box' ? object.size.z / 2 : 0)) }
+  if (object?.kind === 'box') w.sub(new Vector3(0, 0, object.size.z / 2).applyEuler(euler(object)))
+  return { x: round(t.pos.x + w.x), y: round(t.pos.y + w.y), z: round(t.pos.z + w.z) }
 }
 
 export function syncChordMounts(project: Project) {

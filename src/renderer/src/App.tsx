@@ -425,7 +425,7 @@ export function App() {
         </div>
       )}
       {s.showAssistant && <AssistantModal />}
-      {s.showRigCalc && <RigCalcModal />}
+      {s.showRigCalc && <RigCalcModal analysis={analysis} />}
       {s.showSettings && <SettingsModal />}
       {s.showVenueTemplates && <VenueTemplates />}
       {mvrChoice && <Modal title="Open MVR in this project" onClose={() => setMvrChoice(undefined)}>

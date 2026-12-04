@@ -1,3 +1,5 @@
+import { reviewChanges } from './loadPaths'
+import { inspectCoupler } from './rigHardwareSelection'
 import { floatingProjectors } from './rigSuggestions'
 import { detectConflicts } from './conflicts'
 import { chordPosition, mountStation, trussChords } from './trussChords'
@@ -163,7 +165,7 @@ export interface Analysis {
   trusses: Record<string, TrussResult>
   hoists: Record<string, HoistResult>
   attached: Record<string, string> // object id -> what it hangs from
-  warnings: { id?: string; level: 'error' | 'warn' | 'info'; text: string }[]
+  warnings: { id?: string; level: 'error' | 'warn' | 'info'; text: string; code?: 'connection-review' }[]
   towers: Record<string, { loadKg: number; selfKg: number; sources: { from: string; kg: number }[] }>
   totals: { flownKg: number; groundKg: number; fixtures: number; powerW: number; hoists: number }
 }
@@ -172,6 +174,12 @@ const PLAN_TOL = 0.4
 
 export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTypes: Record<string, FixtureType> = p.fixtureTypes): Analysis {
   const warnings: Analysis['warnings'] = []
+  for (const connection of p.trussCouplers ?? []) {
+    const check = inspectCoupler(p, connection)
+    const label = check.first?.name ?? connection.a.trussId
+    for (const issue of check.issues) warnings.push({ id: connection.a.trussId, level: 'error', text: label + ' · ' + check.model.name + ': ' + issue })
+    warnings.push({ id: connection.a.trussId, level: 'warn', text: label + ' · ' + check.model.name + ': confirm the local chord and hardware load path. Coupler loads are excluded from structural analysis.' })
+  }
   const attached: Record<string, string> = {}
   const missingPicks = new Map<string, UnsupportedPick[]>()
   const nearTruss = new Set<string>()
@@ -593,5 +601,11 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
   for (const c of detectConflicts(p)) warnings.push({ id: c.id, level: c.level, text: c.text })
   const standalonePicks = Object.fromEntries([...missingPicks].filter(([id]) => !attached[id] && !nearTruss.has(id)))
   if (p.weather?.on) for (const w of weatherChecks(p.weather)) if (w.level !== 'info') warnings.push(w)
-  return { directMounts, standalonePicks, trusses: trussRes, hoists: hoistRes, towers: towerRes, attached, warnings, totals: { flownKg, groundKg, fixtures, powerW, hoists: hoists.length } }
+  const result: Analysis = { directMounts, standalonePicks, trusses: trussRes, hoists: hoistRes, towers: towerRes,
+    attached, warnings, totals: { flownKg, groundKg, fixtures, powerW, hoists: hoists.length } }
+  for (const [id, review] of Object.entries(p.connectionReviews ?? {})) {
+    const changes = reviewChanges(p, result, id, review)
+    if (changes.length) warnings.push({ id, level: 'warn', code: 'connection-review', text: review.name + ': connection changed since the last review · ' + changes.join(', ') })
+  }
+  return result
 }
