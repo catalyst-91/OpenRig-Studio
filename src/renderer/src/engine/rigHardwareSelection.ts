@@ -1,3 +1,4 @@
+import { trussEnds3 } from './joints'
 import { Euler, MathUtils, Vector3 } from 'three'
 import { findTruss } from '../library/builtin'
 import type { Project, TrussObj } from '../lib/types'
@@ -52,7 +53,10 @@ export function inspectCoupler(project: Project, connection: TrussCoupler) {
   return { model, first, second, a: a?.centre, b: b?.centre, u: a?.tangent, v: b?.tangent, angle, distance, issues }
 }
 
-/** Suggest mating stations near the plan crossing, clear of modelled brace nodes. */
+const searchGap = .35
+const endTolerance = .075
+
+/** Suggest near-crossing chord stations in 3D, clear of modelled brace nodes. */
 export function couplerCrossing(first: TrussObj, second: TrussObj) {
   if (first.piece || second.piece) return
   const candidates = trussChords(first).flatMap((ca) => trussChords(second).flatMap((cb) => {
@@ -61,12 +65,19 @@ export function couplerCrossing(first: TrussObj, second: TrussObj) {
     const fa = chordFrame(first, a), fb = chordFrame(second, b)
     if (!fa || !fb) return []
     const u = fa.tangent, v = fb.tangent
-    const determinant = u.x * v.y - u.y * v.x
-    if (Math.abs(determinant) < .01) return []
-    const dx = fb.centre.x - fa.centre.x, dy = fb.centre.y - fa.centre.y
-    const x = (dx * v.y - dy * v.x) / determinant
-    const y = (dx * u.y - dy * u.x) / determinant
-    if (x < 0 || x > first.length || y < 0 || y > second.length) return []
+    const alignment = u.dot(v)
+    const determinant = 1 - alignment * alignment
+    if (determinant < .01) return []
+    const offset = fb.centre.clone().sub(fa.centre)
+    const du = offset.dot(u), dv = offset.dot(v)
+    const x = (du - alignment * dv) / determinant
+    const y = (alignment * du - dv) / determinant
+    if (x < -endTolerance || x > first.length + endTolerance ||
+        y < -endTolerance || y > second.length + endTolerance) return []
+    const point = fa.centre.clone().addScaledVector(u, MathUtils.clamp(x, 0, first.length))
+    const other = fb.centre.clone().addScaledVector(v, MathUtils.clamp(y, 0, second.length))
+    const gap = point.distanceTo(other)
+    if (gap > searchGap) return []
     const clearStation = (t: TrussObj, station: number) => {
       const bay = t.length / Math.max(1, Math.round(t.length / Math.max(findTruss(t.typeId).chordSpacing, .25)))
       const start = Math.min(t.length - bay, Math.floor(station / bay) * bay)
@@ -75,13 +86,37 @@ export function couplerCrossing(first: TrussObj, second: TrussObj) {
     }
     a.station = clearStation(first, x)
     b.station = clearStation(second, y)
-    const point = fa.centre.clone().addScaledVector(u, x)
-    const other = fb.centre.clone().addScaledVector(v, y)
-    const score = Math.abs(point.z - other.z) + Math.abs(a.station - x) + Math.abs(b.station - y)
-    const kind = Math.abs(u.dot(v)) <= Math.sin(MathUtils.degToRad(1)) ? 'fixed' as const : 'swivel' as const
-    return [{ a, b, point: point.lerp(other, .5), kind, score }]
+    const kind = Math.abs(alignment) <= Math.sin(MathUtils.degToRad(1)) ? 'fixed' as const : 'swivel' as const
+    const [min, max] = couplerModels[kind].tube
+    const compatible = [fa.diameterMm, fb.diameterMm].every((diameter) => diameter >= min - .01 && diameter <= max + .01)
+    const score = Math.abs(gap - .11) + Math.abs(a.station - x) + Math.abs(b.station - y)
+    return [{ a, b, point: point.lerp(other, .5), kind, score, compatible }]
   }))
   return candidates.sort((a, b) => a.score - b.score)[0]
+}
+
+export function findCouplerCrossings(project: Project, selected: string[], visible: (truss: TrussObj) => boolean) {
+  const runs = project.objects.filter((o): o is TrussObj => o.kind === 'truss' && !o.piece && visible(o)).map((truss) => {
+    const type = findTruss(truss.typeId)
+    const [a, b] = trussEnds3(truss)
+    const centre = new Vector3(a.x, a.y, a.z).lerp(b, .5)
+    const radius = truss.length / 2 + Math.hypot(type.width ?? type.depth, type.depth) / 2
+    return { truss, centre, radius }
+  })
+  const selectedIds = new Set(selected)
+  const paired = new Set((project.trussCouplers ?? []).flatMap((joint) =>
+    joint.b ? [[joint.a.trussId, joint.b.trussId].sort().join('\0')] : []))
+  const candidates = runs.flatMap((a, i) => runs.slice(i + 1).flatMap((b) => {
+    const first = a.truss, second = b.truss
+    const firstSelected = selectedIds.has(first.id), secondSelected = selectedIds.has(second.id)
+    if (selectedIds.size && !firstSelected && !secondSelected) return []
+    if (a.centre.distanceToSquared(b.centre) > (a.radius + b.radius + searchGap) ** 2) return []
+    if (paired.has([first.id, second.id].sort().join('\0'))) return []
+    const [anchor, moving] = firstSelected && !secondSelected ? [second, first] : [first, second]
+    const crossing = couplerCrossing(anchor, moving)
+    return crossing ? [{ first: anchor, second: moving, crossing, bothSelected: firstSelected && secondSelected }] : []
+  }))
+  return candidates.sort((a, b) => Number(b.bothSelected) - Number(a.bothSelected) || a.crossing.score - b.crossing.score)
 }
 
 export const shackleSource = 'https://kitocrosby.com/product/crosby-g-2130-s-2130-bolt-type-anchor-shackles/'

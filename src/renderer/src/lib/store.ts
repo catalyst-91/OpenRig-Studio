@@ -144,6 +144,7 @@ interface State {
   showLoadPathFor?: string
   transformConnected: boolean
   couplerPick?: { first: string; second: string; revision: string }
+  openCouplerFit: (first: string, second: string) => void
   autoFixtureLayout?: import('../engine/rigLayout').FixtureLayout & { trussId: string }
   gizmo: 'translate' | 'rotate'
   rotationSnapDeg: number
@@ -237,6 +238,10 @@ export const useStore = create<State>((set, get) => ({
   snap: 0.05,
   camView: 'persp',
   transformConnected: false,
+  openCouplerFit: (first, second) => set({
+    selection: [first, second], couplerPick: { first, second, revision: uid() }, joinPrompt: null,
+    status: 'Review the suggested chord stations and hardware in the Inspector.',
+  }),
   gizmo: 'translate',
   rotationSnapDeg: 0,
   setGizmo: (gizmo) => set({ gizmo, directDrag: false }),

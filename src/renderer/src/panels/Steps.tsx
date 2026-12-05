@@ -27,6 +27,7 @@ import { HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES } from '../library/builtin'
 import { mergeGdtfFiles, parseGdtf, type ShareEntry } from '../library/gdtf'
 import { analyse, type Analysis } from '../engine/analysis'
 import { unhungObjects } from '../engine/hang'
+import { findCouplerCrossings } from '../engine/rigHardwareSelection'
 import { findJoints } from '../engine/joints'
 import { checkPatch, autoPopulate, previewAddress, footprintOf, type PatchOrder } from '../engine/patchcheck'
 import { Field, MM, Num, Txt, Util, UtilBar } from './ui'
@@ -511,10 +512,24 @@ function TrussJoints() {
   const setUi = useStore((s) => s.setUi)
   const join = useStore((s) => s.joinTrusses)
   const select = useStore((s) => s.select)
+  const openFit = useStore((s) => s.openCouplerFit)
+  const selection = useStore((s) => s.selection)
   const list = useMemo(() => findJoints(p), [p])
+  const crossings = useMemo(() => findCouplerCrossings(p, selection, (truss) =>
+    p.layers.find((layer) => layer.name === truss.layer)?.visible !== false), [p, selection])
   return (
     <div className="section warnlist">
       <h4>Corners & joints</h4>
+      <details open={crossings.length > 0 ? true : undefined}>
+        <summary>Detected coupler joins ({crossings.length})</summary>
+        {!crossings.length && <p className="hint">Select a straight truss near another at an angle, or clear the selection to scan the drawing.</p>}
+        {crossings.map(({ first, second, crossing }) => <div className="row" key={first.id + ':' + second.id}>
+          <span>{first.name} / {second.name}{crossing.compatible ? '' : ' · Check tube size'}</span>
+          <button className="btn small" onClick={() => openFit(first.id, second.id)}>
+            {crossing.kind === 'fixed' ? 'Review 90° coupler' : 'Review swivel coupler'}
+          </button>
+        </div>)}
+      </details>
       <label className="chk"><input type="checkbox" checked={askJoins} onChange={(e) => setUi({ askJoins: e.target.checked })} /> Offer a corner piece when trusses meet</label>
       <label className="row" style={{ gap: 6, margin: '4px 0' }}>Resize joined truss
         <select value={ui.trussResize} onChange={(e) => setUi({ trussResize: e.target.value as typeof ui.trussResize })}>

@@ -65,6 +65,7 @@ function CouplerForm({ first, second, attached, crossing }: {
         setB(t ? { trussId: t.id, chord: defaultChord(t)!.id, station: chordLength(t) / 2 } : undefined)
       }}><option value="">Choose truss</option>{runs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
       {target && b && <ChordStation t={target} mount={b} setMount={setB} label="Second" />}
+      {kind === 'fixed' && !centresMm && <p className="hint">Enter the tube centre spacing for your fixed coupler to enable fitting.</p>}
       <Field label="Verified tube centres"><MM value={space || (kind === 'swivel' ? .11 : 0)} onChange={setSpace} /></Field>
       {check.angle != null && <p>Drawing angle {check.angle.toFixed(1)}° · centres {check.distance?.toFixed(1)} mm</p>}
     </>}

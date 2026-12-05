@@ -1,3 +1,4 @@
+import { couplerCrossing } from '../engine/rigHardwareSelection'
 // Quality-of-life UI: corner-cube prompt, command palette, shortcuts sheet, welcome screen, recent files.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { SHORTCUTS as KEY_ACTIONS, keyFor } from '../lib/shortcuts'
@@ -88,6 +89,8 @@ export function JoinPrompt() {
   const typeId = findTruss(A.typeId).depth >= findTruss(B.typeId).depth ? A.typeId : B.typeId
   const tt = findTruss(typeId)
   const upLen = uprightLengthAfter(p, j)
+  const crossing = (p.trussCouplers ?? []).some(({ a, b }) => b &&
+    ((a.trussId === A.id && b.trussId === B.id) || (a.trussId === B.id && b.trussId === A.id))) ? undefined : couplerCrossing(A, B)
   return (
     <div className="join-prompt">
       <div className="jp-t">{j.kind === 'tower' ? 'Truss meets an upright' : 'Trusses meet at a corner'}</div>
@@ -103,6 +106,9 @@ export function JoinPrompt() {
         <button className="btn small" onClick={() => set({ joinPrompt: null })}>Not now</button>
         <button className="btn small" onClick={() => { set({ joinPrompt: null, status: 'Corner prompts turned off (turn back on in Truss).' }); useStore.getState().setUi({ askJoins: false }) }}>Don't ask again</button>
         <button className={j.triangular ? 'btn small' : 'btn small primary'} autoFocus={!j.triangular} onClick={() => join(j)}>Add cube & join</button>
+        {crossing && <button className="btn small" onClick={() => useStore.getState().openCouplerFit(A.id, B.id)}>
+          {crossing.kind === 'fixed' ? 'Review 90° coupler' : 'Review swivel coupler'}
+        </button>}
         {j.triangular && <button className="btn small primary" autoFocus onClick={() => join(j, true)}>Add triangular corner & join</button>}
       </div>
     </div>

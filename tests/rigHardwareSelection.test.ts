@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { applyJoint, findJoints, triangularCornerLines, trussAxis } from '../src/renderer/src/engine/joints'
 import { analyse } from '../src/renderer/src/engine/analysis'
 import { positionCoupler, rigConnections } from '../src/renderer/src/engine/rigLayout'
-import { checkShackles, couplerCrossing, inspectCoupler, type TrussCoupler } from '../src/renderer/src/engine/rigHardwareSelection'
+import { checkShackles, couplerCrossing, findCouplerCrossings, inspectCoupler, type TrussCoupler } from '../src/renderer/src/engine/rigHardwareSelection'
 import { chordPosition, defaultChord, triangleRoll } from '../src/renderer/src/engine/trussChords'
 import { TRUSS_TYPES } from '../src/renderer/src/library/builtin'
 import { makeTruss, newProject } from '../src/renderer/src/lib/store'
@@ -83,6 +83,25 @@ describe('rigging hardware selection', () => {
     expect(second.length).toBe(2)
     expect(rigConnections(project, {}).get(corner.id)).toEqual(new Set([first.id, second.id]))
     expect(analyse(project).warnings.some((warning) => warning.id === corner.id && warning.text.includes('layout-only corner'))).toBe(true)
+  })
+
+  it('detects an upright crossing when only the placed run is selected', () => {
+    const project = newProject()
+    const upright = makeTruss('global-f34', { x: 0, y: .12, z: 0 }, 5)
+    upright.rot.y = -90
+    const horizontal = makeTruss('global-f34', { x: -1.5, y: -.12, z: 4 }, 3)
+    project.objects.push(horizontal, upright)
+    const suggestions = findCouplerCrossings(project, [horizontal.id], () => true)
+    expect(suggestions).toHaveLength(1)
+    const { first, second, crossing } = suggestions[0]
+    expect(first.id).toBe(upright.id)
+    expect(second.id).toBe(horizontal.id)
+    expect(crossing.kind).toBe('fixed')
+    expect(findCouplerCrossings(project, [], () => true)).toHaveLength(1)
+    expect(findCouplerCrossings(project, [], (t) => t.id !== upright.id)).toHaveLength(0)
+    expect(couplerCrossing(horizontal, { ...upright, pos: { ...upright.pos, y: 2 } })).toBeUndefined()
+    project.trussCouplers = [{ id: 'saved', kind: crossing.kind, a: crossing.a, b: crossing.b }]
+    expect(findCouplerCrossings(project, [horizontal.id], () => true)).toHaveLength(0)
   })
 
 })

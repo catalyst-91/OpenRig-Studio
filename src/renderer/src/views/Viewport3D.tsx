@@ -1,5 +1,5 @@
 import { LoadPathOverlay } from './LoadPathOverlay'
-import { couplerCrossing, inspectCoupler } from '../engine/rigHardwareSelection'
+import { findCouplerCrossings, inspectCoupler } from '../engine/rigHardwareSelection'
 import { arrangeFixtures, assertMovable, connectedIds, moveRig, rigConnections, rigTransform } from '../engine/rigLayout'
 import { validateDraft } from '../engine/drafting'
 import { stageBoxFor } from '../library/db/stageBoxes'
@@ -787,11 +787,9 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
 
   const single = selection[0] ?? null
   const selectedObject = project.objects.find((o) => o.id === single)
-  const secondTruss = selection.length === 2 ? project.objects.find((o) => o.id === selection[1]) : undefined
-  const crossing = primary && selectedObject?.kind === 'truss' && secondTruss?.kind === 'truss' && layerVis[selectedObject.layer] !== false &&
-    layerVis[secondTruss.layer] !== false && !project.trussCouplers?.some((joint) =>
-      joint.b && selection.includes(joint.a.trussId) && selection.includes(joint.b.trussId))
-    ? couplerCrossing(selectedObject, secondTruss) : undefined
+  const crossing = useMemo(() => primary && selection.length
+    ? findCouplerCrossings(project, selection, (truss) => layerVis[truss.layer] !== false)[0]
+    : undefined, [primary, project, selection, layerVis])
   const showTransform = primary && !!selectedObject && !isLocked(project, selectedObject) && !drawingCable && !placing && !measureScan
   const centrePivot = gizmo === 'rotate' && selectedObject?.kind === 'truss' &&
     selectedObject.piece !== 'cube' && selectedObject.piece !== 'ring' ? selectedObject.length / 2 : 0
@@ -1302,11 +1300,11 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
           </group>
         )
       })}
-      {crossing && !placing && !drawingCable && <Html position={crossing.point} center zIndexRange={[25, 21]}>
+      {crossing && !placing && !drawingCable && <Html position={crossing.crossing.point} center zIndexRange={[25, 21]}>
         <button className="btn small" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => {
           event.stopPropagation()
-          useStore.getState().set({ couplerPick: { first: selection[0], second: selection[1], revision: uid() } })
-        }}>{crossing.kind === 'fixed' ? 'Fit 90° coupler' : 'Fit swivel coupler'}</button>
+          useStore.getState().openCouplerFit(crossing.first.id, crossing.second.id)
+        }}>{crossing.crossing.kind === 'fixed' ? 'Fit 90° coupler' : 'Fit swivel coupler'}</button>
       </Html>}
       {primary && <SnapMarker />}
       {primary && <DeflectedShape analysis={analysis} />}
