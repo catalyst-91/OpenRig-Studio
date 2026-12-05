@@ -1,3 +1,5 @@
+import { fixtureEmitters, isSurfBar } from '../library/fixtureEmitters'
+import { hydratedFixture, useFixtureEmitterGeometry } from '../views/useFixtureEmitterGeometry'
 import { useLux } from '../views/LightLevels'
 import { LUX_STOPS } from '../engine/photometrics'
 import { ObjectArtwork } from './ImagePicker'
@@ -69,6 +71,7 @@ const FADERS: { role: Role; label: string }[] = [
   { role: 'green', label: 'Green' },
   { role: 'blue', label: 'Blue' },
   { role: 'white', label: 'White' },
+  { role: 'amber', label: 'Amber' },
   { role: 'pan', label: 'Pan' },
   { role: 'tilt', label: 'Tilt' },
   { role: 'zoom', label: 'Zoom' },
@@ -80,6 +83,8 @@ function Programmer() {
   const sel = useStore((s) => s.selection)
   useDmx((s) => s.frame)
   const live = useDmx((s) => s.live)
+  const profiles = useFixtureEmitterGeometry(p.fixtureTypes)
+  const [pixelIndex, setPixelIndex] = useState(0)
   const fx = p.objects.filter((o): o is FixtureObj => o.kind === 'fixture' && sel.includes(o.id) && !!o.address)
   if (!fx.length)
     return (
@@ -89,16 +94,30 @@ function Programmer() {
       </div>
     )
   const first = fx[0]
-  const map0 = channelMap(p.fixtureTypes[first.typeId], first.mode)
+  const fixtureMap = (fixture: FixtureObj) => channelMap(hydratedFixture(p.fixtureTypes[fixture.typeId], profiles), fixture.mode)
+  const map0 = fixtureMap(first)
+  const pixel = Math.min(pixelIndex, Math.max(0, map0.pixels.length - 1))
+  const pixelRoles = map0.pixels[pixel]?.roles
+  const setPixelRole = (role: Role, value: number) => {
+    for (const fixture of fx) {
+      const roles = fixtureMap(fixture).pixels[pixel]?.roles
+      const offset = roles?.[role]
+      if (offset == null || fixture.address + offset > 512) continue
+      setProg(fixture.universe, fixture.address + offset, value)
+      const fine = roles?.[(role + 'Fine') as Role]
+      if (fine != null && fixture.address + fine <= 512) setProg(fixture.universe, fixture.address + fine, 0)
+    }
+  }
   const value = (role: Role) => (map0.roles[role] != null ? channelValue(first.universe, first.address + map0.roles[role]!) : null)
   const setRole = (role: Role, v: number) => {
     for (const f of fx) {
-      const m = channelMap(p.fixtureTypes[f.typeId], f.mode)
+      const m = fixtureMap(f)
       const off = m.roles[role]
-      if (off == null) continue
-      setProg(f.universe, f.address + off, v)
+      if (off == null || f.address + off > 512) continue
+      setProg(f.universe, f.address + off, role === 'shutter' && v === 255 && isSurfBar(p.fixtureTypes[f.typeId]) ? 0 : v)
       const fineRole = (role + 'Fine') as Role
-      if (m.roles[fineRole] != null) setProg(f.universe, f.address + m.roles[fineRole]!, 0)
+      const fine = m.roles[fineRole]
+      if (fine != null && f.address + fine <= 512) setProg(f.universe, f.address + fine, 0)
     }
   }
   return (
@@ -120,6 +139,21 @@ function Programmer() {
         <button className="btn small" onClick={() => { setRole('shutter', 255) }}>Open</button>
         <button className="btn small danger" onClick={clearProg}>Clear</button>
       </div>
+      {map0.pixels.length === 0 && fixtureEmitters(hydratedFixture(p.fixtureTypes[first.typeId], profiles), first.mode).length > 1 &&
+        <p className="hint">This mode has shared controls. Choose a pixel mode in the fixture Inspector for individual faders.</p>}
+      {map0.pixels.length > 0 && <details open>
+        <summary>Individual pixels</summary>
+        <Field label="Pixel"><select value={pixel} onChange={(event) => setPixelIndex(Number(event.target.value))}>
+          {map0.pixels.map(({ name }, i) => <option key={i} value={i}>{i + 1} · {name}</option>)}
+        </select></Field>
+        {FADERS.filter(({ role }) => pixelRoles?.[role] != null && pixelRoles[role]! + first.address <= 512).map(({ role, label }) => (
+          <Field key={role} label={label}>
+            <input aria-label={'Pixel ' + (pixel + 1) + ' ' + label} type="range" min={0} max={255}
+              value={channelValue(first.universe, first.address + pixelRoles![role]!)}
+              onChange={(event) => setPixelRole(role, Number(event.target.value))} />
+          </Field>
+        ))}
+      </details>}
       <details>
         <summary style={{ fontSize: 11, color: 'var(--text-dim)', cursor: 'default' }}>Channel list ({map0.footprint} ch)</summary>
         <div style={{ fontSize: 10.5, fontFamily: 'var(--mono)', marginTop: 4 }}>

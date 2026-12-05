@@ -1,3 +1,5 @@
+import { fixtureEmitters } from '../library/fixtureEmitters'
+import { channelMap, type Role } from '../lib/dmx'
 import JSZip from 'jszip'
 import * as THREE from 'three'
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js'
@@ -10,12 +12,13 @@ const D2R = Math.PI / 180
 const xml = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!)
 const n = (v: number, d = 3) => (Math.abs(v) < 1e-9 ? 0 : +v.toFixed(d))
 
-export type ConsoleTarget = 'mvr' | 'ma3' | 'ma2' | 'eos' | 'magicq' | 'vwx' | 'csv'
+export type ConsoleTarget = 'mvr' | 'ma3' | 'ma2' | 'eos' | 'magicq' | 'hog4' | 'vwx' | 'csv'
 export const CONSOLE_TARGETS: { id: ConsoleTarget; label: string; ext: string; detail: string }[] = [
   { id: 'ma3', label: 'grandMA3', ext: 'mvr', detail: 'MVR with GDTF fixture types. In MA3: Menu › Patch › Import › MVR. Fixture IDs, patch and positions come across.' },
   { id: 'ma2', label: 'grandMA2 / MA 3D', ext: 'xml', detail: 'grandMA2 layer XML with AbsolutePosition. Import fixture types first, then Setup › Patch › Import layer (or copy to importexport folder and use Import command).' },
   { id: 'eos', label: 'ETC Eos (Augment3d)', ext: 'mvr', detail: 'MVR for Eos v3.1+ Augment3d: File › Import › My Virtual Rig.' },
   { id: 'magicq', label: 'ChamSys MagicQ', ext: 'mvr', detail: 'MVR for MagicQ v1.9.3+ (Patch › Import MVR). Positions feed MagicVis.' },
+  { id: 'hog4', label: 'Hog 4 via Capture', ext: 'mvr', detail: 'MVR handoff for converting the rig and patch to Hog 4 XML in Capture.' },
   { id: 'mvr', label: 'MVR (generic)', ext: 'mvr', detail: 'My Virtual Rig 1.6 – Vectorworks, Capture, Depence, WYSIWYG, Avolites, Onyx and other MVR-capable systems (check your software version).' },
   { id: 'vwx', label: 'Vectorworks / Lightwright data', ext: 'txt', detail: 'Tab-delimited instrument data with standard Spotlight field names.' },
   { id: 'csv', label: 'CSV positions & patch', ext: 'csv', detail: 'Fixture ID, type, mode, universe, address, X/Y/Z mm and rotations – for any console or visualiser that imports spreadsheets.' }
@@ -41,10 +44,37 @@ function uuid() {
 export function placeholderGdtf(ft: FixtureType): Promise<Uint8Array> {
   const guid = (ft.gdtfGuid && /^[0-9A-F-]{36}$/i.test(ft.gdtfGuid) ? ft.gdtfGuid : uuid()).toUpperCase()
   const attrs = new Set<string>()
-  const modes = ft.modes.map((m) => {
-    const chans = Array.from({ length: m.footprint }, (_, i) => (m.channels?.[i] || `Channel${i + 1}`).replace(/[^A-Za-z0-9]/g, '') || `Channel${i + 1}`)
-    chans.forEach((c) => attrs.add(c))
-    return { name: m.name, chans }
+  const standard: Partial<Record<Role, string>> = { red: 'ColorAdd_R', green: 'ColorAdd_G', blue: 'ColorAdd_B',
+    white: 'ColorAdd_W', amber: 'ColorAdd_A', dimmer: 'Dimmer', pan: 'Pan', tilt: 'Tilt', zoom: 'Zoom', shutter: 'Shutter1', cto: 'CTC' }
+  const geometryPosition = (x: number, y: number, z: number) =>
+    `{1,0,0,${x}}{0,1,0,${y}}{0,0,1,${z}}{0,0,0,1}`
+  const modes = ft.modes.map((m, modeIndex) => {
+    const root = 'Body' + (modeIndex + 1)
+    const map = channelMap(ft, m.name)
+    const optics = fixtureEmitters(ft, m.name)
+    const addressMap = new Map<number, { attribute: string; geometry: string; offsets: number[] }>()
+    const used = new Set<number>()
+    const add = (geometry: string, attribute: string, offsets: number[]) => {
+      addressMap.set(offsets[0], { attribute, geometry, offsets })
+      offsets.forEach((offset) => used.add(offset))
+      attrs.add(attribute)
+    }
+    const assign = (geometry: string, roles: typeof map.roles) => {
+      for (const [role, offset] of Object.entries(roles)) {
+        const attribute = standard[role as Role]
+        if (!attribute || used.has(offset)) continue
+        const low = roles[(role + 'Fine') as Role]
+        add(geometry, attribute, low == null ? [offset] : [offset, low])
+      }
+    }
+    map.pixels.forEach(({ roles }, i) => assign(root + 'Beam' + (i + 1), roles))
+    assign(root, map.roles)
+    for (let i = 0; i < m.footprint; i++) if (!used.has(i)) add(root, 'Channel' + (i + 1), [i])
+    const geometry = `<Geometry Name="${root}" Model="Body" Position="${geometryPosition(0, 0, 0)}">${optics.map((emitter, index) => {
+      const { x, y, z } = emitter.offset
+      return `<Beam Name="${root}Beam${index + 1}" Position="${geometryPosition(x, y, z - ft.dims.h / 2)}" LampType="LED" BeamAngle="${ft.beamAngle ?? 25}" BeamRadius="${emitter.radius ?? .05}" BeamType="${emitter.glowOnly ? 'Glow' : 'Wash'}"/>`
+    }).join('')}</Geometry>`
+    return { name: m.name, root, geometry, channels: [...addressMap.values()].sort((a, b) => a.offsets[0] - b.offsets[0]) }
   })
   const desc = `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <GDTF DataVersion="1.2">
@@ -57,21 +87,12 @@ export function placeholderGdtf(ft: FixtureType): Promise<Uint8Array> {
     <Wheels/>
     <PhysicalDescriptions><Properties><Weight Value="${ft.weightKg}"/></Properties></PhysicalDescriptions>
     <Models><Model Name="Body" Length="${ft.dims.w}" Width="${ft.dims.d}" Height="${ft.dims.h}" PrimitiveType="Cube"/></Models>
-    <Geometries>
-      <Geometry Name="Body" Model="Body" Position="{1,0,0,0}{0,1,0,0}{0,0,1,${-ft.dims.h / 2}}{0,0,0,1}">
-        <Beam Name="Beam" Model="Body" Position="{1,0,0,0}{0,1,0,0}{0,0,1,${-ft.dims.h / 2}}{0,0,0,1}" LampType="LED" PowerConsumption="${ft.powerW ?? 100}" LuminousFlux="10000" ColorTemperature="6000" BeamAngle="${ft.beamAngle ?? 25}" FieldAngle="${(ft.beamAngle ?? 25) * 1.3}" BeamRadius="0.05" BeamType="Wash"/>
-      </Geometry>
-    </Geometries>
-    <DMXModes>${modes
-      .map(
-        (m) => `
-      <DMXMode Name="${xml(m.name)}" Geometry="Body"><DMXChannels>${m.chans
-        .map(
-          (c, i) => `<DMXChannel DMXBreak="1" Offset="${i + 1}" InitialFunction="Body_${xml(c)}.${xml(c)}.${xml(c)} 1" Highlight="None" Geometry="Body"><LogicalChannel Attribute="${xml(c)}" Snap="No" Master="None" MibFade="0" DMXChangeTimeLimit="0"><ChannelFunction Name="${xml(c)} 1" Attribute="${xml(c)}" OriginalAttribute="" DMXFrom="0/1" Default="0/1" PhysicalFrom="0" PhysicalTo="1" RealFade="0" RealAcceleration="0"/></LogicalChannel></DMXChannel>`
-        )
-        .join('')}</DMXChannels><Relations/><FTMacros/></DMXMode>`
-      )
-      .join('')}
+    <Geometries>${modes.map((m) => m.geometry).join('')}</Geometries>
+    <DMXModes>${modes.map((m) =>
+      `<DMXMode Name="${xml(m.name)}" Geometry="${m.root}"><DMXChannels>${m.channels.map(({ attribute, geometry, offsets }) => {
+        const count = offsets.length
+        return `<DMXChannel DMXBreak="1" Offset="${offsets.map((offset) => offset + 1).join(',')}" InitialFunction="${geometry}_${attribute}.${attribute}.${attribute} 1" Geometry="${geometry}"><LogicalChannel Attribute="${attribute}"><ChannelFunction Name="${attribute} 1" Attribute="${attribute}" DMXFrom="0/${count}" Default="0/${count}" PhysicalFrom="0" PhysicalTo="1"/></LogicalChannel></DMXChannel>`
+      }).join('')}</DMXChannels><Relations/><FTMacros/></DMXMode>`).join('')}
     </DMXModes>
     <Revisions><Revision Text="OpenRig placeholder" Date="${new Date().toISOString().slice(0, 19)}" UserID="0"/></Revisions>
     <FTPresets/><Protocols/>
@@ -111,9 +132,10 @@ export async function exportMVR(p: Project, userSpeakers: SpeakerType[], target:
     const ft = p.fixtureTypes[f.typeId]
     if (!ft) continue
     const g = await gdtfFor(ft)
-    zip.file(g.file, g.data)
-    usedTypes.set(f.typeId, { file: g.file, mode: (x) => x.mode, placeholder: g.placeholder })
-    if (g.placeholder) notes.push(`${ft.manufacturer} ${ft.name}: placeholder GDTF (download the real GDTF from GDTF Share for full attributes).`)
+    const filename = zip.file(g.file) ? g.file.replace(/\.gdtf$/i, '-' + toUuid(ft.id).slice(0, 8) + '.gdtf') : g.file
+    zip.file(filename, g.data)
+    usedTypes.set(f.typeId, { file: filename, mode: (x) => x.mode, placeholder: g.placeholder })
+    if (g.placeholder) notes.push(`${ft.manufacturer} ${ft.name}: generated GDTF with the available geometry and channel data. Use the original profile for full console attributes.`)
   }
   const focuses = new Map(p.objects.filter((object) => object.kind === 'focus').map((object) => [object.id, object]))
   const positions = new Map<string, string>()
@@ -282,7 +304,11 @@ export async function importMVR(data: Uint8Array, p: Project): Promise<{ objects
   const types = new Map<string, FixtureType>()
   for (const name of Object.keys(zip.files).filter((f) => f.toLowerCase().endsWith('.gdtf'))) {
     try {
-      const ft = await parseGdtf(await zip.file(name)!.async('uint8array'))
+      const data = await zip.file(name)!.async('uint8array')
+      const ft = await parseGdtf(data)
+      if (typeof window !== 'undefined' && window.api?.gdtfImport) {
+        ft.gdtfPath = await window.api.gdtfImport(name, data).catch(() => undefined)
+      }
       types.set(name, ft)
     } catch {
       /* skip */

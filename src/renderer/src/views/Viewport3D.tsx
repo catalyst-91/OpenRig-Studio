@@ -1,3 +1,5 @@
+import { fixtureEmitters } from '../library/fixtureEmitters'
+import { hydratedFixture, useFixtureEmitterGeometry } from './useFixtureEmitterGeometry'
 import { LoadPathOverlay } from './LoadPathOverlay'
 import { findCouplerCrossings, inspectCoupler } from '../engine/rigHardwareSelection'
 import { arrangeFixtures, assertMovable, connectedIds, moveRig, rigConnections, rigTransform } from '../engine/rigLayout'
@@ -767,7 +769,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
   const whiteWireframe = mode === 'white-wireframe'
   const symbols2D = useStore((s) => s.ui.symbols2D) && view === 'top' && !whiteWireframe
   const live = useDmx((s) => s.live)
-  useDmx((s) => (s.live ? s.frame : 0)) // re-render on new DMX frames while live
+  const dmxFrame = useDmx((s) => (s.live ? s.frame : 0)) // re-render on new DMX frames while live
   const refs = useRef<Record<string, THREE.Group | null>>({})
   const [target, setTarget] = useState<THREE.Group | null>(null)
   const isolatedIds = useStore((s) => s.isolatedIds)
@@ -778,12 +780,37 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
     (isolated ? isolated.has(o.id) : layerVis[o.layer] !== false && classVisible(project, o))), [project, selection, build, isolated, layerVis])
   const focusMap = useMemo(() => Object.fromEntries(project.objects.filter((o): o is FocusObj => o.kind === 'focus').map((f) => [f.id, f])), [project.objects])
 
+  const emitterGeometry = useFixtureEmitterGeometry(project.fixtureTypes)
+  const profiles = useMemo(() => Object.fromEntries(Object.entries(project.fixtureTypes).map(([id, type]) =>
+    [id, hydratedFixture(type, emitterGeometry)])), [project.fixtureTypes, emitterGeometry])
+  const liveLooks = useMemo(() => {
+    const looks = new Map<string, ReturnType<typeof lookFromDmx>>()
+    if (live) for (const object of project.objects) {
+      if (object.kind === 'fixture') looks.set(object.id, lookFromDmx(object, profiles[object.typeId]))
+    }
+    return looks
+  }, [project.objects, profiles, live, dmxFrame])
+
   const lit = useMemo(() => {
-    // pick the brightest fixtures to receive real light sources (budget from tier)
-    if (mode !== 'render' && mode !== 'real') return new Set<string>()
-    const fx = project.objects.filter((o) => o.kind === 'fixture' && o.intensity > 0.05) as Extract<SceneObj, { kind: 'fixture' }>[]
-    return new Set(fx.sort((a, b) => b.intensity - a.intensity).slice(0, tier.maxSpotLights).map((f) => f.id))
-  }, [project.objects, mode, tier.maxSpotLights])
+    const budget = new Map<string, number>()
+    if (mode !== 'render' && mode !== 'real') return budget
+    const fixtures = project.objects.flatMap((o) => {
+      if (o.kind !== 'fixture' || build?.hidden.has(o.id) ||
+        !(isolated ? isolated.has(o.id) : layerVis[o.layer] !== false && classVisible(project, o))) return []
+      const intensity = liveLooks.get(o.id)?.intensity ?? o.intensity
+      return intensity > .05 ? [{ fixture: o, intensity }] : []
+    }).sort((a, b) => b.intensity - a.intensity)
+    let remaining = tier.maxSpotLights
+    for (const { fixture } of fixtures) {
+      if (!remaining) break
+      const type = profiles[fixture.typeId]
+      const count = fixtureEmitters(type, fixture.mode).length
+      const offered = Math.min(remaining, count)
+      budget.set(fixture.id, offered)
+      remaining -= offered
+    }
+    return budget
+  }, [project, mode, tier.maxSpotLights, profiles, build, isolated, layerVis, liveLooks])
 
   const single = selection[0] ?? null
   const selectedObject = project.objects.find((o) => o.id === single)
@@ -1214,13 +1241,17 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
             label = `${o.name}${r ? ` · ${r.loadKg.toFixed(0)} kg` : ''}`
             break
           }
-          case 'fixture':
+          case 'fixture': {
+            const type = profiles[o.typeId]
+            const emitters = fixtureEmitters(type, o.mode)
+            const spotCount = lit.get(o.id) ?? 0
             node = (
-              o.follow ? <FollowFixture o={o} ft={project.fixtureTypes[o.typeId]} selected={sel} tier={tier} beams={!whiteWireframe && showBeams} realLight={lit.has(o.id)} look={live ? lookFromDmx(o, project.fixtureTypes[o.typeId]) : null} />
-                : <FixtureMesh o={o} ft={project.fixtureTypes[o.typeId]} selected={sel} tier={tier} beams={!whiteWireframe && showBeams} realLight={lit.has(o.id)} focus={o.focusId ? focusMap[o.focusId] : undefined} look={live ? lookFromDmx(o, project.fixtureTypes[o.typeId]) : null} />
+              o.follow ? <FollowFixture o={o} ft={type} selected={sel} tier={tier} beams={!whiteWireframe && showBeams} emitters={emitters} spotCount={spotCount} look={liveLooks.get(o.id)} />
+                : <FixtureMesh o={o} ft={type} selected={sel} tier={tier} beams={!whiteWireframe && showBeams} emitters={emitters} spotCount={spotCount} focus={o.focusId ? focusMap[o.focusId] : undefined} look={liveLooks.get(o.id)} />
             )
             label = String(o.fid)
             break
+          }
           case 'speaker':
             node = <SpeakerMesh o={o} selected={sel} user={userSpeakers} />
             label = o.name

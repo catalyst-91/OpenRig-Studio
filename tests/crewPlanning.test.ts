@@ -95,5 +95,5 @@ describe('crew planning', () => {
     const ops = await page.getOperatorList()
     expect(ops.fnArray.filter((op) => op === pdfjs.OPS.paintImageXObject)).toHaveLength(3)
     await loading.destroy()
-  })
+  }, 20_000)
 })

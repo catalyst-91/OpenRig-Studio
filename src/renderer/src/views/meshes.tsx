@@ -1,3 +1,4 @@
+import { isSurfBar, type FixtureEmitter } from '../library/fixtureEmitters'
 import { triangularCornerLines } from '../engine/joints'
 import { VenueModelMesh } from './VenueInstances'
 import { CustomModel } from './CustomModel'
@@ -246,14 +247,18 @@ function ZipTies({ o, width }: { o: FixtureObj; width: number }) {
   </group>
 }
 
-export function FixtureMesh({ o: base, ft, selected, tier, beams, realLight, focus, look }: {
-  o: FixtureObj; ft?: FixtureType; selected: boolean; tier: TierSettings; beams: boolean; realLight: boolean; focus?: FocusObj; look?: LiveLook | null
+export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spotCount, focus, look }: {
+  o: FixtureObj; ft?: FixtureType; selected: boolean; tier: TierSettings; beams: boolean; emitters: FixtureEmitter[]; spotCount: number; focus?: FocusObj; look?: LiveLook | null
 }) {
   const cue = useShowFrame((s) => s.looks?.get(base.id))
   if (!look && cue) look = cue
   const o = look ? { ...base, intensity: look.intensity, beamColor: look.color, pan: look.pan, tilt: look.tilt, zoom: look.zoom ?? base.zoom, ...(cue && look === cue ? { gobo: cue.gobo } : {}) } : base
-  const w = ft?.dims.w ?? 0.35, d = ft?.dims.d ?? 0.3, h = ft?.dims.h ?? 0.45
-  const cls = ft?.cls ?? 'other'
+  const surf = isSurfBar(ft)
+  const w = surf ? 1.08 : ft?.dims.w ?? 0.35
+  const d = surf ? .13 : ft?.dims.d ?? 0.3
+  const h = surf ? .315 : ft?.dims.h ?? 0.45
+  const cls = surf ? 'bar' : ft?.cls ?? 'other'
+  const multi = emitters.length > 1
   const body = selected ? mats.sel : mats.black
   let { pan, tilt } = o
   if (focus && !look) ({ pan, tilt } = aimFromFocus(o, focus.pos))
@@ -266,7 +271,8 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, realLight, foc
   const floorZ = useStore((s) => surfaceBelow(s.project, { x: base.pos.x, y: base.pos.y, z: base.pos.z - 0.3 }))
   const down = Math.cos(Math.min(85, Math.abs(tilt)) * D2R)
   const throwLen = Math.min(25, Math.max(1, (o.pos.z - floorZ - h * 0.6) / Math.max(0.15, down)))
-  const radius = Math.tan((Math.max(1, o.zoom) / 2) * D2R) * throwLen
+  const zoom = surf ? Math.min(40, Math.max(3, o.zoom)) : o.zoom
+  const lensZ = cls === 'profile' ? -d / 2 - .002 : cls === 'bar' ? -.061 : -headR * .98
   const color = new THREE.Color(o.beamColor)
   const mode = useStore((s) => s.renderMode)
   const haze = useStore((s) => s.haze)
@@ -282,6 +288,10 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, realLight, foc
   const lit = mode === 'render' || mode === 'real'
   // haze makes the beam visible; without atmosphere a lit render shows little more than the source
   const beamOpacity = (lit ? 0.05 + haze * 0.45 : 0.16) * o.intensity * (mask ? 1.4 : 1)
+  const spots = emitters.flatMap((emitter, index) =>
+    !emitter.glowOnly && (look?.pixels?.[index]?.intensity ?? o.intensity) > .01 ? [index] : [])
+  const litSpots = new Set(Array.from({ length: Math.min(spotCount, spots.length) }, (_, i) =>
+    spots[Math.floor(i * spots.length / spotCount)]))
   return (
     <group>
       {o.clampType === 'half-coupler' && <mesh position={[0, 0, .027]} rotation={[0, Math.PI / 2, 0]} material={mats.dark}>
@@ -336,18 +346,33 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, realLight, foc
               <cylinderGeometry args={[headR, headR * 0.85, Math.max(d, 0.18), tier.segments * 2]} />
             </mesh>
           )}
-          {/* lens */}
-          <mesh position={[0, 0, cls === 'profile' ? -d / 2 - 0.002 : cls === 'bar' ? -0.061 : -headR * 0.98]}>
-            <circleGeometry args={[headR * 0.7, tier.segments * 2]} />
-            <meshBasicMaterial color={color.clone().multiplyScalar(0.3 + o.intensity * 0.7)} side={THREE.DoubleSide} />
-          </mesh>
           </>}
-        {beams && o.intensity > 0.01 && tier.beamCones && (
-            <group position={[0, 0, -throwLen / 2 - headR]}>
-              <BeamCone radius={radius} length={throwLen} color={o.beamColor} opacity={beamOpacity} mask={mask} spin={o.goboSpin} segments={tier.segments * 3} />
+          {emitters.map((emitter, index) => {
+            const { x, y, z } = emitter.offset
+            const pixel = look?.pixels?.[index]
+            const output = pixel?.intensity ?? o.intensity
+            const pigment = pixel?.color ?? o.beamColor
+            const direction = emitter.direction
+            const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler((pixel?.tilt ?? 0) * D2R, 0, (pixel?.pan ?? 0) * D2R))
+            if (direction) rotation.multiply(new THREE.Quaternion().setFromUnitVectors(
+              new THREE.Vector3(0, 0, -1), new THREE.Vector3(direction.x, direction.y, direction.z)
+            ))
+            const angle = pixel?.zoom ?? zoom
+            const radius = Math.tan(Math.max(1, angle) * D2R / 2) * throwLen
+            return <group key={index} name={multi ? 'Fixture emitter ' + (index + 1) : undefined}
+              position={[x, y, z + (multi ? lensZ : 0)]} quaternion={rotation}>
+              {(!ft?.renderModel || multi) && <mesh position={[0, 0, multi ? 0 : lensZ]}>
+                <circleGeometry args={[emitter.radius ?? headR * (multi ? .4 : .7), tier.segments * 2]} />
+                <meshBasicMaterial color={pixel ? new THREE.Color(pigment).multiplyScalar(output) : color.clone().multiplyScalar(.3 + o.intensity * .7)} side={THREE.DoubleSide} />
+              </mesh>}
+              {!emitter.glowOnly && beams && output > .01 && tier.beamCones && <group position={[0, 0, -throwLen / 2 + (multi ? 0 : -headR)]}>
+                <BeamCone radius={radius} length={throwLen} color={pigment} opacity={beamOpacity * output / Math.max(o.intensity, .01) / Math.sqrt(emitters.length)}
+                  mask={mask} spin={o.goboSpin} segments={tier.segments * (multi ? 2 : 3)} />
+              </group>}
+              {litSpots.has(index) && <BeamLight color={pigment} intensity={output / litSpots.size}
+                angle={angle} shadows={tier.shadows && (!multi || index === 0)} map={mask} sharp={o.sharpness ?? 1} />}
             </group>
-          )}
-          {realLight && o.intensity > 0.01 && <BeamLight color={o.beamColor} intensity={o.intensity} angle={o.zoom} shadows={tier.shadows} map={mask} sharp={o.sharpness ?? 1} />}
+          })}
         </group>
       </group>
     </group>

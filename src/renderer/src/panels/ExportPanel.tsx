@@ -39,7 +39,7 @@ export function ExportSide() {
     if (t.ext === 'mvr') {
       const r = await exportMVR(p, user, target, includeFocus)
       setNotes(r.notes)
-      const out = await window.api.saveFile(`${safe}.mvr`, [{ name: 'My Virtual Rig', extensions: ['mvr'] }], r.data)
+      const out = await window.api.saveFile(target === 'hog4' ? `${safe}_hog4_capture.mvr` : `${safe}.mvr`, [{ name: 'My Virtual Rig', extensions: ['mvr'] }], r.data)
       if (out) setStatus(`Exported ${out}`)
     } else if (target === 'ma2') {
       const out = await window.api.saveFile(`${safe}_layer.xml`, [{ name: 'grandMA2 XML', extensions: ['xml'] }], exportMA2(p, ma2No, p.name))
@@ -65,6 +65,14 @@ export function ExportSide() {
           ))}
         </div>
         <p className="hint" style={{ marginTop: 8 }}>{t.detail}</p>
+        {target === 'hog4' && <div className="card">
+          <ol>
+            <li>Import the MVR into Capture and map the fixtures to the matching personalities and DMX modes.</li>
+            <li>In Capture, use File → Export Fixture Data and choose Hog 4 XML. Match the manufacturer and product names to your Hog library.</li>
+            <li>In Hog, import the XML using Shows → Import Show or Fixture → Import Patch, depending on the Hog OS version. Save the show in Hog.</li>
+          </ol>
+          <p className="hint">The XML transfers the fixture schedule and patch. Keep the MVR for 3D positions. Use a compound personality in Hog for fixtures with independently controlled cells.</p>
+        </div>}
         {target === 'ma2' && (
           <div className="card" style={{ marginBottom: 8 }}>
             <h5>grandMA2 fixture type numbers</h5>

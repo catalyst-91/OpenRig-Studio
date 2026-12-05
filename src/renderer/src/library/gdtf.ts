@@ -1,3 +1,4 @@
+import { readEmitterGeometry } from './fixtureEmitters'
 import JSZip from 'jszip'
 import { XMLParser } from 'fast-xml-parser'
 import type { FixtureClass, FixtureType } from '../lib/types'
@@ -24,22 +25,31 @@ export async function parseGdtf(data: Uint8Array, path?: string, source: Fixture
   const xml = parser.parse(await desc.async('string'))
   const ft = xml.GDTF?.FixtureType
   if (!ft) throw new Error('GDTF missing FixtureType')
-  const modes = (ft.DMXModes?.DMXMode ?? []).map((m: Record<string, unknown>) => {
-    const chans = ((m.DMXChannels as Record<string, unknown>)?.DMXChannel ?? []) as Record<string, unknown>[]
-    let footprint = 0
+  const dmxModes: Record<string, unknown>[] = ft.DMXModes?.DMXMode ?? []
+  const descriptors = dmxModes.map((mode) => {
+    const channels = ((mode.DMXChannels as Record<string, unknown>)?.DMXChannel ?? []) as Record<string, unknown>[]
+    return { name: String(mode.Name), root: String(mode.Geometry ?? ''), channels: channels.flatMap((channel) => {
+      const raw = String(channel.Offset ?? '')
+      const offsets = raw && raw !== 'None' ? raw.split(',').map((n) => Number(n) - 1) : []
+      const logical = (channel.LogicalChannel as Record<string, unknown>[] | undefined)?.[0]
+      if (!offsets.length || !offsets.every((offset) => Number.isInteger(offset) && offset >= 0 && offset < 512)) return []
+      return [{ attribute: String(logical?.Attribute ?? channel.Name ?? ''), geometry: String(channel.Geometry ?? ''),
+        dmxBreak: String(channel.DMXBreak ?? '1'), offsets }]
+    }) }
+  })
+  const { geometry: emitterGeometry, bindings } = readEmitterGeometry(ft.Geometries ?? {}, descriptors)
+  const modes = descriptors.map(({ name, channels }, index) => {
+    const { pixels, shared } = bindings[index]
     const slots: Record<number, string> = {}
-    for (const c of chans) {
-      const off = String(c.Offset ?? '')
-      const lc = (c.LogicalChannel as Record<string, unknown>[] | undefined)?.[0]
-      const attr = String(lc?.Attribute ?? c.Name ?? '')
-      if (off && off !== 'None') {
-        const nums = off.split(',').map(Number).filter((n) => !isNaN(n))
-        footprint = Math.max(footprint, ...nums)
-        nums.forEach((n, i) => (slots[n] = i === 0 ? attr : `${attr} fine`))
-      }
-    }
-    const names = Array.from({ length: footprint }, (_, i) => slots[i + 1] ?? `Ch${i + 1}`)
-    return { name: String(m.Name), footprint: footprint || chans.length, channels: names }
+    const put = (attribute: string, offsets: number[]) => offsets.forEach((offset, byte) => {
+      slots[offset] = byte === 0 ? attribute : byte === 1 ? attribute + ' fine' : attribute + ' byte ' + (byte + 1)
+    })
+    // Preserve non-visual controls and the declared patch footprint, including when geometry data is incomplete.
+    for (const channel of channels) if (channel.dmxBreak === '1') put(channel.attribute, channel.offsets)
+    for (const channel of shared) put(channel.attribute, channel.offsets)
+    pixels?.forEach((pixel, i) => pixel.channels.forEach((channel) => put('Pixel ' + (i + 1) + ' ' + channel.attribute, channel.offsets)))
+    const footprint = Math.max(1, ...Object.keys(slots).map((offset) => Number(offset) + 1))
+    return { name, footprint, channels: Array.from({ length: footprint }, (_, i) => slots[i] ?? 'Ch' + (i + 1)), pixels }
   })
   const models = (ft.Models?.Model ?? []) as Record<string, string>[]
   let w = 0.3, d = 0.3, h = 0.4
@@ -63,6 +73,7 @@ export async function parseGdtf(data: Uint8Array, path?: string, source: Fixture
     name,
     shortName: String(ft.ShortName ?? ft.Name ?? ''),
     cls: classify(name + ' ' + (ft.Description ?? '')),
+    emitterGeometry,
     weightKg: weight || estimateWeight(w, d, h),
     dims: { w, d, h },
     modes: modes.length ? modes : [{ name: 'Default', footprint: 1 }],

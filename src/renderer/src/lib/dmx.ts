@@ -1,3 +1,4 @@
+import { isSurfBar } from '../library/fixtureEmitters'
 // DMX state for the visualiser: network input (Art-Net / sACN), local programmer (faders), Art-Net output.
 import { create } from 'zustand'
 import type { FixtureObj, FixtureType } from './types'
@@ -88,20 +89,62 @@ export function roleOf(name: string): Role {
 
 export interface ChannelMap {
   roles: Partial<Record<Role, number>> // offset 0-based within footprint
+  pixels: { name: string; roles: ChannelMap['roles'] }[]
   footprint: number
   names: string[]
 }
 
+const channelMaps = new WeakMap<FixtureType, Map<string, ChannelMap>>()
+
 export function channelMap(ft: FixtureType | undefined, mode: string): ChannelMap {
+  if (!ft) return buildChannelMap(ft, mode)
+  let maps = channelMaps.get(ft)
+  if (!maps) {
+    maps = new Map()
+    channelMaps.set(ft, maps)
+  }
+  let map = maps.get(mode)
+  if (!map) {
+    map = buildChannelMap(ft, mode)
+    maps.set(mode, map)
+  }
+  return map
+}
+
+function buildChannelMap(ft: FixtureType | undefined, mode: string): ChannelMap {
   const m = ft?.modes.find((x) => x.name === mode) ?? ft?.modes[0]
   const fp = m?.footprint ?? 1
-  const names = m?.channels?.length ? m.channels : guessGeneric(ft, fp)
+  const surf = isSurfBar(ft)
+  const fallbackPixels = surf && fp === 56 ? Array.from({ length: 12 }, (_, index) => ({
+    name: 'Pixel ' + (index + 1),
+    channels: ['Red', 'Green', 'Blue', 'White'].map((attribute, c) => ({ attribute, offsets: [8 + index * 4 + c] })),
+  })) : []
+  const profile = m?.pixels?.length && (!fallbackPixels.length || m.pixels.length === 12) ? m.pixels : fallbackPixels
+  const names = fallbackPixels.length && profile === fallbackPixels
+    ? ['Tilt', 'Tilt fine', 'Tilt speed', 'Zoom', 'Dimmer', 'Dimmer fine', 'Strobe', 'Reset',
+      ...profile.flatMap((pixel) => pixel.channels.map((channel) => pixel.name + ' ' + channel.attribute))]
+    : m?.channels?.some((name) => roleOf(name) !== 'other') ? m.channels
+      : surf && fp === 18 ? ['Tilt', 'Tilt fine', 'Tilt speed', 'Zoom', 'Dimmer', 'Dimmer fine', 'Strobe',
+        'Red', 'Green', 'Blue', 'White', 'Effect', 'Speed', 'Direction', 'Foreground colour', 'Background colour', 'Background level', 'Reset']
+        : m?.channels?.length ? m.channels : guessGeneric(ft, fp)
+  const pixelOffsets = new Set(profile.flatMap((pixel) => pixel.channels.flatMap((channel) => channel.offsets)))
+  const pixels = profile.map(({ name, channels }) => {
+    const roles: ChannelMap['roles'] = {}
+    for (const { attribute, offsets } of channels) {
+      const role = roleOf(attribute)
+      if (role === 'other') continue
+      roles[role] ??= offsets[0]
+      if (offsets[1] != null && (role === 'dimmer' || role === 'pan' || role === 'tilt')) roles[(role + 'Fine') as Role] ??= offsets[1]
+    }
+    return { name, roles }
+  })
   const roles: ChannelMap['roles'] = {}
   names.forEach((n, i) => {
+    if (pixelOffsets.has(i)) return
     const r = roleOf(n)
     if (r !== 'other' && roles[r] == null) roles[r] = i
   })
-  return { roles, footprint: fp, names }
+  return { roles, pixels, footprint: fp, names }
 }
 
 function guessGeneric(ft: FixtureType | undefined, fp: number): string[] {
@@ -119,6 +162,7 @@ export interface LiveLook {
   pan: number
   tilt: number
   zoom?: number
+  pixels?: ({ intensity: number; color: string; pan?: number; tilt?: number; zoom?: number } | undefined)[]
 }
 
 const PAN_RANGE = 540
@@ -127,41 +171,53 @@ const TILT_RANGE = 270
 export function lookFromDmx(f: FixtureObj, ft: FixtureType | undefined): LiveLook | null {
   if (!f.address) return null
   const map = channelMap(ft, f.mode)
-  const at = (r: Role) => (map.roles[r] != null ? channelValue(f.universe, f.address + map.roles[r]!) : undefined)
-  const fine = (r: Role, fr: Role) => {
-    const c = at(r)
-    if (c == null) return undefined
-    const lo = at(fr) ?? 0
-    return (c * 256 + lo) / 65535
+  const at = (r: Role, roles = map.roles) => {
+    const offset = roles[r]
+    return offset == null || f.address + offset > 512 ? undefined : channelValue(f.universe, f.address + offset)
   }
-  const dim = fine('dimmer', 'dimmerFine')
-  const r = at('red'), g = at('green'), b = at('blue'), w = at('white') ?? 0, a = at('amber') ?? 0
-  const hasColor = r != null || g != null || b != null
-  let R = 255, G = 255, B = 255
-  if (hasColor) {
-    R = Math.min(255, (r ?? 0) + w + a)
-    G = Math.min(255, (g ?? 0) + w + a * 0.6)
-    B = Math.min(255, (b ?? 0) + w)
+  const fine = (r: Role, fr: Role, roles = map.roles) => {
+    const coarse = at(r, roles)
+    if (coarse == null) return undefined
+    const low = at(fr, roles)
+    return low == null ? coarse / 255 : (coarse * 256 + low) / 65535
   }
+  const mix = (roles: ChannelMap['roles']) => {
+    const r = at('red', roles), g = at('green', roles), b = at('blue', roles)
+    const white = at('white', roles), amber = at('amber', roles)
+    if ([r, g, b, white, amber].every((value) => value == null)) return undefined
+    const w = white ?? 0, a = amber ?? 0
+    const rgb = [Math.min(255, (r ?? 0) + w + a), Math.min(255, (g ?? 0) + w + a * .6), Math.min(255, (b ?? 0) + w)]
+    const max = Math.max(...rgb)
+    return { intensity: max / 255, color: '#' + rgb.map((n) => Math.round((n / (max || 1)) * 255).toString(16).padStart(2, '0')).join('') }
+  }
+  const surf = isSurfBar(ft)
   const shutter = at('shutter')
-  const closed = shutter != null && shutter < 8
-  let intensity = dim != null ? dim : hasColor ? Math.max(R, G, B) / 255 : 0
-  if (closed) intensity = 0
-  if (hasColor && dim == null) {
-    const mx = Math.max(R, G, B, 1)
-    R = (R / mx) * 255
-    G = (G / mx) * 255
-    B = (B / mx) * 255
-  }
+  const closed = shutter != null && shutter < 8 && !surf
+  const dim = fine('dimmer', 'dimmerFine')
+  const master = mix(map.roles)
+  const intensity = closed ? 0 : (dim ?? (master || map.pixels.length ? 1 : 0)) * (master?.intensity ?? 1)
+  const color = master?.color ?? '#ffffff'
+  const base = ft?.beamAngle ?? 20
+  const zoomAngle = (value: number) => surf ? 40 - value / 255 * 37 : base * .4 + value / 255 * base * 1.6
+  const pixels = map.pixels.map(({ roles }) => {
+    if (!Object.keys(roles).length) return undefined
+    const local = mix(roles)
+    const level = fine('dimmer', 'dimmerFine', roles) ?? 1
+    const shutter = at('shutter', roles)
+    const pan = fine('pan', 'panFine', roles), tilt = fine('tilt', 'tiltFine', roles)
+    const zoom = at('zoom', roles)
+    return { intensity: shutter != null && shutter < 8 ? 0 : intensity * level * (local?.intensity ?? 1),
+      color: local?.color ?? color, pan: pan == null ? undefined : (pan - .5) * PAN_RANGE,
+      tilt: tilt == null ? undefined : (tilt - .5) * TILT_RANGE, zoom: zoom == null ? undefined : zoomAngle(zoom) }
+  })
   const pan = fine('pan', 'panFine')
   const tilt = fine('tilt', 'tiltFine')
   const zoom = at('zoom')
-  const base = ft?.beamAngle ?? 20
   return {
-    intensity,
-    color: `#${[R, G, B].map((x) => Math.round(x).toString(16).padStart(2, '0')).join('')}`,
-    pan: pan != null ? (pan - 0.5) * PAN_RANGE : f.pan,
-    tilt: tilt != null ? (tilt - 0.5) * TILT_RANGE : f.tilt,
-    zoom: zoom != null ? base * 0.4 + (zoom / 255) * base * 1.6 : undefined
+    intensity: pixels.length ? Math.max(...pixels.map((pixel) => pixel?.intensity ?? intensity)) : intensity,
+    color, pixels: pixels.length ? pixels : undefined,
+    pan: pan != null ? (pan - .5) * PAN_RANGE : f.pan,
+    tilt: tilt != null ? (tilt - .5) * (surf ? 220 : TILT_RANGE) : f.tilt,
+    zoom: zoom == null ? undefined : zoomAngle(zoom),
   }
 }

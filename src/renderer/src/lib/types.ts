@@ -16,8 +16,9 @@ export interface FixtureType {
   cls: FixtureClass
   weightKg: number
   dims: { w: number; d: number; h: number } // metres
-  modes: { name: string; footprint: number; channels?: string[] }[]
+  modes: { name: string; footprint: number; channels?: string[]; pixels?: import('../library/fixtureEmitters').FixturePixels }[]
   beamAngle?: number // degrees
+  emitterGeometry?: import('../library/fixtureEmitters').EmitterGeometry
   /** output, lumens (for light levels when there is no IES file) */
   lumens?: number
   /** IES LM-63 photometric file, as text */
