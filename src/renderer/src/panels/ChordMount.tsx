@@ -11,10 +11,18 @@ export function ChordMount({ object }: { object: FixtureObj | BoxObj }) {
   const run = runs.find((o) => o.id === mount?.trussId)
   const chords = run ? trussChords(run) : []
   const clampless = object.kind === 'fixture' && CLAMPLESS.test((project.fixtureTypes[object.typeId]?.name ?? '') + ' ' + object.name)
-  const apply = (t: TrussObj, chord: string, station: number) => {
-    const trussMount = { ...mount, trussId: t.id, chord, station, ...(!mount && clampless ? { fixing: 'zip-ties' as const, ties: 2 } : {}) }
+  const apply = (t: TrussObj, chord: string, station: number, side = mount?.side) => {
+    const trussMount = { ...mount, trussId: t.id, chord, station, side, ...(!mount && clampless ? { fixing: 'zip-ties' as const, ties: 2 } : {}) }
     const pos = chordPosition(t, trussMount, object)
-    if (pos) updateObj(object.id, { trussMount, pos })
+    if (pos) updateObj(object.id, { trussMount, pos, ...(object.kind === 'fixture' ? {
+      floorMounted: false, rot: { ...object.rot, x: side === 'top' ? 180 : 0, y: 0 },
+    } : {}) })
+  }
+  const topChord = (t: TrussObj) => {
+    const station = mountStation(t, object.pos)
+    return [...trussChords(t)].sort((a, b) =>
+      (chordPosition(t, { trussId: t.id, chord: b.id, station, side: 'top' })?.z ?? 0) -
+      (chordPosition(t, { trussId: t.id, chord: a.id, station, side: 'top' })?.z ?? 0))[0]
   }
   return <div className="section">
     <h4>Truss chord mounting</h4>
@@ -22,7 +30,7 @@ export function ChordMount({ object }: { object: FixtureObj | BoxObj }) {
       const t = runs.find((r) => r.id === e.target.value)
       if (!t) updateObj(object.id, { trussMount: undefined })
       else {
-        const chord = defaultChord(t)
+        const chord = mount?.side === 'top' ? topChord(t) : defaultChord(t)
         if (chord) apply(t, chord.id, mountStation(t, object.pos))
       }
     }}>
@@ -31,6 +39,11 @@ export function ChordMount({ object }: { object: FixtureObj | BoxObj }) {
       {runs.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
     </select></Field>
     {run && mount && <>
+      {object.kind === 'fixture' && <Field label="Mount above or below"><select value={mount.side ?? 'under'} onChange={(event) => {
+        const side = event.target.value === 'top' ? 'top' : 'under'
+        const chord = side === 'top' ? topChord(run) : defaultChord(run)
+        if (chord) apply(run, chord.id, mount.station, side)
+      }}><option value="under">Hang below truss</option><option value="top">Mount on top of truss</option></select></Field>}
       <Field label="Chord"><select value={mount.chord} onChange={(e) => apply(run, e.target.value, mount.station)}>
         {!chords.some((chord) => chord.id === mount.chord) && <option value={mount.chord}>Choose a valid chord</option>}
         {chords.map((chord) => <option key={chord.id} value={chord.id}>{chord.label}</option>)}

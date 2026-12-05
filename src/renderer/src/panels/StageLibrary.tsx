@@ -97,6 +97,8 @@ export function createStageObject(p: Project, item: StageObject, at?: { x: numbe
   o.furnitureParts = structuredClone(item.parts)
   o.weightKg = item.kg
   o.cls = item.cls
+  if (/^(broadcast camera|cinema camera|ptz camera)/i.test(item.name))
+    o.cameraSymbol = { ptz: /^ptz/i.test(item.name), show: true }
   return o
 }
 

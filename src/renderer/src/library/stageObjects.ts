@@ -356,6 +356,23 @@ export const STAGE_OBJECTS: StageObject[] = ([
     ['Mic on boom stand', v(0.6, 0.9, 1.6), 4, (S) => M.micStand(S, true), C.black, 'vocal microphone'],
     ['Mic on straight stand', v(0.32, 0.32, 1.6), 3, (S) => M.micStand(S, false), C.black, 'vocal microphone'],
     ['Music stand', v(0.5, 0.4, 1.2), 2, (S) => M.mk(S, (b) => { b.tripod(C.black, 0, 0, 0.3, 0.22, 0.012).cyl(C.black, [0, 0, 0.65], [0.02, 0.02, 0.8], { f: 'metal' }).box(C.black, [0, 0, S.z - 0.16], [S.x, 0.01, 0.32], { r: [-20, 0, 0] }).box(C.black, [0, -0.06, S.z - 0.31], [S.x, 0.06, 0.01], { r: [-20, 0, 0] }) })],
+    ['Pioneer CDJ-style deck', v(.33, .45, .12), 6, (S) => M.mk(S, (b) => {
+      b.box(C.black, [0, 0, .045], [S.x, S.y, .09], { f: 'satin' })
+      b.cyl(C.chrome, [.035, .04, .097], [.19, .19, .012], { f: 'metal' })
+      b.cyl(C.black, [.035, .04, .106], [.155, .155, .007])
+      b.box('#182c46', [0, -.165, .095], [.24, .08, .004], { f: 'gloss' })
+      for (let i = 0; i < 4; i++) b.box(i % 2 ? '#1d9aca' : C.grey, [-.11 + i * .044, .177, .096], [.03, .022, .01])
+    }), C.black, 'cdj pioneer dj media player deck'],
+    ['Pioneer DJM-style mixer', v(.41, .46, .12), 10, (S) => M.mk(S, (b) => {
+      b.box(C.black, [0, 0, .047], [S.x, S.y, .094], { f: 'satin' })
+      for (let ch = 0; ch < 4; ch++) {
+        const x = -.12 + ch * .08
+        for (let row = 0; row < 5; row++) b.cyl(row === 0 ? C.chrome : C.grey, [x, -.15 + row * .047, .103], [.024, .024, .017])
+        b.box('#161721', [x, .13, .096], [.006, .073, .002])
+        b.box(C.chrome, [x, .105 + ch * .01, .103], [.023, .012, .012])
+      }
+      b.box(C.grey, [0, .196, .105], [.027, .015, .01])
+    }), C.black, 'djm pioneer dj mixing desk'],
     ['DJ booth', v(1.8, 0.8, 1.1), 70, M.djBooth, C.black, 'decks cdj mixer'],
     ['Congas pair', v(0.8, 0.5, 0.95), 18, (S) => M.mk(S, (b) => { for (const [x, d, h] of [[-0.18, 0.3, 0.75], [0.18, 0.28, 0.72]] as const) { b.add('cyl', C.wood, [x, 0, h / 2 + 0.12], [d, d, h], { t: 0.85, f: 'gloss' }).cyl(C.ivory, [x, 0, h + 0.125], [d * 0.85, d * 0.85, 0.01]).ring(C.chrome, [x, 0, h + 0.12], d * 0.9, 0.02, 'z', { f: 'metal' }).tripod(C.chrome, x, 0, 0.2, 0.18, 0.016) } })],
     ['Timpani', v(0.8, 0.8, 0.9), 45, (S) => M.mk(S, (b) => { b.add('hemi', '#b5813a', [0, 0, 0.55], [S.x * 0.95, S.y * 0.95, 0.5], { r: [180, 0, 0], f: 'metal' }).cyl(C.ivory, [0, 0, 0.8], [S.x * 0.95, S.y * 0.95, 0.01]).ring(C.chrome, [0, 0, 0.8], S.x, 0.03, 'z', { f: 'metal' }); for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; b.rod(C.black, [Math.cos(a) * 0.25, Math.sin(a) * 0.25, 0.4], [Math.cos(a) * 0.32, Math.sin(a) * 0.32, 0.03], 0.03).sph(C.rubber, [Math.cos(a) * 0.32, Math.sin(a) * 0.32, 0.03], [0.05, 0.05, 0.05]) } b.box(C.black, [0, -0.38, 0.04], [0.12, 0.2, 0.03], { r: [10, 0, 0] }) })],

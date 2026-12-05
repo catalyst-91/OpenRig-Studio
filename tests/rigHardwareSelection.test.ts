@@ -3,9 +3,9 @@ import { applyJoint, findJoints, triangularCornerLines, trussAxis } from '../src
 import { analyse } from '../src/renderer/src/engine/analysis'
 import { positionCoupler, rigConnections } from '../src/renderer/src/engine/rigLayout'
 import { checkShackles, couplerCrossing, findCouplerCrossings, inspectCoupler, occupiedCouplerStation, type TrussCoupler } from '../src/renderer/src/engine/rigHardwareSelection'
-import { chordPosition, defaultChord, triangleRoll } from '../src/renderer/src/engine/trussChords'
+import { chordPosition, defaultChord, syncChordMounts, triangleRoll } from '../src/renderer/src/engine/trussChords'
 import { TRUSS_TYPES } from '../src/renderer/src/library/builtin'
-import { makeTruss, newProject } from '../src/renderer/src/lib/store'
+import { makeFixture, makeTruss, newProject } from '../src/renderer/src/lib/store'
 
 describe('rigging hardware selection', () => {
   it('uses the G-2130 angle bands and screens out oversize pins and unconfirmed pulls', () => {
@@ -118,6 +118,32 @@ describe('rigging hardware selection', () => {
         b: { trussId: i < 2 ? 'other-upper' : 'other-lower', chord: 'top', station: i } })
     }
     for (const station of stations) expect(occupiedCouplerStation(joints, station)).toBe(true)
+  })
+
+  it('fits a corner by changing the moving run length and records custom make-up', () => {
+    const project = newProject()
+    const a = makeTruss('global-f34', { x: 0, y: 0, z: 5 }, 3)
+    const b = makeTruss('global-f34', { x: 3.145, y: -1.9, z: 5 }, 2)
+    b.rot.z = 90
+    project.objects.push(a, b)
+    const j = findJoints(project, b.id)[0]
+    expect(j.kb).toBe(1)
+    const corner = applyJoint(project, j, [], () => 'corner', false, true)
+    expect(corner).toBeTruthy()
+    expect(b.length).toBeCloseTo(1.755)
+    expect(b.customLength).toBe(true)
+    expect(b.pos.y).toBe(-1.9)
+  })
+
+  it('places a top-mounted fixture above the chord and assigns an O clamp', () => {
+    const project = newProject()
+    const truss = makeTruss('global-f34', { x: 0, y: 0, z: 5 }, 3)
+    const fixture = makeFixture(project, Object.keys(project.fixtureTypes)[0], truss.pos)
+    fixture.trussMount = { trussId: truss.id, chord: 'top-near', station: 1, side: 'top' }
+    project.objects.push(truss, fixture)
+    syncChordMounts(project)
+    expect(fixture.pos.z).toBeCloseTo(5.145)
+    expect(fixture.clampType).toBe('half-coupler')
   })
 
 })

@@ -361,12 +361,12 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     if (o.kind === 'fixture') {
       fixtures++
       const ft = fixtureTypes[o.typeId]
-      const kg = (ft?.weightKg ?? 10) + o.clampKg + p.settings.cableKgPerFixture
+      const kg = (ft?.weightKg ?? 10) + (o.floorMounted ? 0 : o.clampKg) + p.settings.cableKgPerFixture
       powerW += ft?.powerW ?? 0
       if (o.directMount) { directKg += registerDirect(o, kg); continue }
-      if (!o.trussMount && (o.pos.z < 0.3 || stageDecks.some((deck) => deck.kind === 'box' &&
+      if (o.floorMounted || (!o.trussMount && (o.pos.z < 0.3 || stageDecks.some((deck) => deck.kind === 'box' &&
         Math.abs(o.pos.x - deck.pos.x) <= deck.size.x / 2 && Math.abs(o.pos.y - deck.pos.y) <= deck.size.y / 2 &&
-        Math.abs(o.pos.z - deck.pos.z - deck.size.z / 2) < .15))) {
+        Math.abs(o.pos.z - deck.pos.z - deck.size.z / 2) < .15)))) {
         groundKg += kg
         attached[o.id] = 'floor'
         continue
@@ -580,7 +580,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
   for (const v of towers) {
     const tt = findTruss(v.typeId)
     const sources = [...(hoistFromTruss[v.id] ?? []), ...towerSupports[v.id]]
-    const selfKg = (tt.weightPerM + (v.extraKg ?? 0)) * v.length
+    const selfKg = (tt.weightPerM + (v.extraKg ?? 0)) * v.length + (v.basePlate?.weightKg ?? 0)
     const loadKg = sources.reduce((a, x) => a + x.kg, 0)
     towerRes[v.id] = { loadKg, selfKg, sources }
     const base = trussEnds3(v)[0]

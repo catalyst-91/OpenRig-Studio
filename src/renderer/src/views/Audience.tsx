@@ -1,3 +1,5 @@
+import { useFrame } from '@react-three/fiber'
+import { toWorld } from '../engine/rigChanges'
 // A full house: a seated person in each filled chair and guests standing round cocktail tables, drawn
 // as instanced meshes (one draw call per body part) with varied clothing, skin and hair.
 import { useEffect, useMemo, useRef } from 'react'
@@ -5,7 +7,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { BoxObj, Project } from '../lib/types'
 
-export interface AudienceSettings { on: boolean; fill: number; standing: boolean; seed?: number }
+export interface AudienceSettings { on: boolean; fill: number; standing: boolean; seed?: number; roomCount?: number; animate?: boolean; roomWidth?: number; roomDepth?: number }
 
 const TOPS = ['#1f2a44', '#3b3f46', '#6b1f2a', '#24443a', '#d8d6cf', '#2d5a8c', '#141518', '#7a5a3a', '#8b2f5e', '#5b6b7a', '#c9b27a', '#30343c']
 const LEGS = ['#16181c', '#23262c', '#2a3446', '#3a3a3a', '#4b3b2a']
@@ -92,12 +94,44 @@ export function audiencePeople(p: Project, s: AudienceSettings): Person[] {
       }
     }
   }
+  const drawing = p.underlays.find((u) => u.venueDrawing?.room?.outline.length)
+  const outline = drawing?.venueDrawing?.room?.outline.map(toWorld(drawing))
+  const width = Math.max(1, s.roomWidth ?? 12), depth = Math.max(1, s.roomDepth ?? 10)
+  const bounds = outline?.length ? [
+    Math.min(...outline.map((q) => q.x)), Math.max(...outline.map((q) => q.x)),
+    Math.min(...outline.map((q) => q.y)), Math.max(...outline.map((q) => q.y)),
+  ] : [-width / 2, width / 2, -depth, 0]
+  const count = Math.max(0, Math.min(1000, Math.floor(s.roomCount ?? 0)))
+  const obstacles = p.objects.filter((o): o is BoxObj => o.kind === 'box' &&
+    (o.role === 'deck' || o.role === 'set') && o.pos.z - o.size.z / 2 < 1.4)
+  const inside = (x: number, y: number) => {
+    if (!outline) return true
+    let result = false
+    for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+      const a = outline[i], b = outline[j]
+      if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) result = !result
+    }
+    return result
+  }
+  for (let i = 0, added = 0; i < count * 12 && added < count; i++) {
+    const id = 'room-' + i
+    const x = bounds[0] + hash01(id, seed + 5) * (bounds[1] - bounds[0])
+    const y = bounds[2] + hash01(id, seed + 13) * (bounds[3] - bounds[2])
+    if (!inside(x, y) || out.some((q) => Math.hypot(x - q.x, y - q.y) < .55) ||
+        obstacles.some((o) => {
+          const yaw = o.rot.z * Math.PI / 180, dx = x - o.pos.x, dy = y - o.pos.y
+          return Math.abs(dx * Math.cos(yaw) + dy * Math.sin(yaw)) < o.size.x / 2 + .25 &&
+            Math.abs(-dx * Math.sin(yaw) + dy * Math.cos(yaw)) < o.size.y / 2 + .25
+        })) continue
+    out.push({ id, x, y, z: 0, rot: 150 + hash01(id, seed + 21) * 60, seated: false })
+    added++
+  }
   return out
 }
 
 const dummy = new THREE.Object3D()
 const colour = new THREE.Color()
-function Crowd({ people, seated }: { people: Person[]; seated: boolean }) {
+function Crowd({ people, seated, animate }: { people: Person[]; seated: boolean; animate?: boolean }) {
   const parts = geometries()[seated ? 'seated' : 'standing']
   const refs = useRef<Partial<Record<Part, THREE.InstancedMesh | null>>>({})
   const cap = Math.ceil(Math.max(1, people.length) / 256) * 256
@@ -120,16 +154,38 @@ function Crowd({ people, seated }: { people: Person[]; seated: boolean }) {
       if (m.instanceColor) m.instanceColor.needsUpdate = true
       m.computeBoundingSphere()
     }
-  }, [people, parts])
+  }, [people, parts, animate])
+  const last = useRef(-1)
+  useFrame(({ clock }) => {
+    if (!animate) return
+    const t = clock.elapsedTime
+    const frame = Math.floor(t * 15)
+    if (frame === last.current) return
+    last.current = frame
+    for (const part of Object.keys(parts) as Part[]) {
+      const mesh = refs.current[part]
+      if (!mesh) continue
+      for (let index = 0; index < Math.min(350, people.length); index++) {
+        const person = people[index]
+        const phase = t * 1.8 + hash01(person.id, 19) * 8
+        dummy.position.set(person.x + (seated ? .012 : .043) * Math.sin(phase), person.y, person.z)
+        dummy.rotation.set(.016 * Math.cos(phase), .022 * Math.sin(phase), person.rot * Math.PI / 180 + .055 * Math.sin(phase))
+        dummy.scale.setScalar(.94 + hash01(person.id, 5) * .12)
+        dummy.updateMatrix()
+        mesh.setMatrixAt(index, dummy.matrix)
+      }
+      mesh.instanceMatrix.needsUpdate = true
+    }
+  })
   if (!people.length) return null
   return <>{(Object.keys(parts) as Part[]).map((part) => <instancedMesh key={part + cap} ref={(m) => { refs.current[part] = m }}
     args={[parts[part], materials[part], cap]} castShadow receiveShadow frustumCulled={false} raycast={() => {}} />)}</>
 }
 
 export function AudienceLayer({ project, settings }: { project: Project; settings?: AudienceSettings }) {
-  const people = useMemo(() => settings ? audiencePeople(project, settings) : [], [project.objects, settings]) // eslint-disable-line react-hooks/exhaustive-deps
+  const people = useMemo(() => settings ? audiencePeople(project, settings) : [], [project.objects, project.underlays, settings]) // eslint-disable-line react-hooks/exhaustive-deps
   const seated = useMemo(() => people.filter((q) => q.seated), [people])
   const standing = useMemo(() => people.filter((q) => !q.seated), [people])
   if (!settings?.on) return null
-  return <group><Crowd people={seated} seated /><Crowd people={standing} seated={false} /></group>
+  return <group><Crowd people={seated} seated animate={settings.animate} /><Crowd people={standing} seated={false} animate={settings.animate} /></group>
 }

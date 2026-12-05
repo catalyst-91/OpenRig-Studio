@@ -47,6 +47,8 @@ export const TRUSS_TYPES: TrussType[] = [
   layoutTruss({ id: 'prolyte-h30l', maker: 'Prolyte', model: 'H30L ladder', shape: 'ladder', depth: 0.2873, chordSpacing: 0.239, chordD: 0.0483, chordT: 0.003, braceD: 0.016, weightPerM: 3.1 }),
   layoutTruss({ id: 'milos-m290-quatro', maker: 'Milos', model: 'M290 Quatro', shape: 'box', depth: 0.29, chordSpacing: 0.24, chordD: 0.05, chordT: 0.002, braceD: 0.02, weightPerM: 0 }),
   layoutTruss({ id: 'milos-m290-trio', maker: 'Milos', model: 'M290 Trio', shape: 'tri', depth: 0.29, chordSpacing: 0.24, chordD: 0.05, chordT: 0.002, braceD: 0.02, weightPerM: 0 }),
+  layoutTruss({ id: 'generic-pole-50', maker: 'Generic', model: '50 mm pole', shape: 'pole', depth: .05, chordSpacing: 0,
+    chordD: .05, chordT: .003, braceD: 0, weightPerM: 0 }),
   ...DB_TRUSSES,
   layoutTruss({ id: 'milos-m290-duo', maker: 'Milos', model: 'M290 Duo', shape: 'ladder', depth: 0.29, chordSpacing: 0.24, chordD: 0.05, chordT: 0.002, braceD: 0.02, weightPerM: 0 })
 ]

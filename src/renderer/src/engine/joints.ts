@@ -80,6 +80,8 @@ export interface JointCandidate {
   label: string
 }
 
+export const cornerKey = (j: JointCandidate) => [j.a + ':' + j.ka, j.b + ':' + j.kb].sort().join('|')
+
 /** Weight of a corner cube, kg (approximate: four faces of the section). */
 export const cubeKg = (typeId: string) => {
   const t = findTruss(typeId)
@@ -91,10 +93,10 @@ function hasCubeAt(cubes: TrussObj[], pt: Vec3, d: number) {
 }
 
 /** Truss ends that meet at roughly 90° and are within reach of each other. `movedId` (if set) is always the one that moves. */
-export function findJoints(p: Project, movedId?: string, reach = 1.5): JointCandidate[] {
+export function findJoints(p: Project, movedId?: string, reach = .35, rightAngleOnly = false): JointCandidate[] {
   const ts = p.objects.filter((o): o is TrussObj => o.kind === 'truss')
   const cubes = ts.filter(isCube)
-  const runs = ts.filter((t) => !isCube(t) && t.piece !== 'ring')
+  const runs = ts.filter((t) => !t.piece && findTruss(t.typeId).shape !== 'pole')
   const out: JointCandidate[] = []
   const used = new Set<string>()
   for (let i = 0; i < runs.length; i++)
@@ -103,7 +105,7 @@ export function findJoints(p: Project, movedId?: string, reach = 1.5): JointCand
       const A = runs[i], B = runs[j]
       if (movedId ? B.id !== movedId : j < i) continue
       const ua = trussAxis(A), ub = trussAxis(B)
-      if (Math.abs(dot(ua, ub)) > 0.5) continue // parallel-ish: an inline joint, not a corner
+      if (Math.abs(dot(ua, ub)) > (rightAngleOnly ? Math.sin(3 * D2R) : .5)) continue // parallel-ish: an inline joint, not a corner
       const ea = trussEnds3(A), eb = trussEnds3(B)
       const d = Math.max(findTruss(A.typeId).depth, findTruss(B.typeId).depth)
       for (const ka of [0, 1] as const)
@@ -128,9 +130,9 @@ export function findJoints(p: Project, movedId?: string, reach = 1.5): JointCand
 
 /**
  * Adds a corner cube at A's end and moves B (with everything hung on it) so its end butts the cube face.
- * Mutates the project draft. Both truss lengths are kept, so stock sections stay valid.
+ * Mutates the project draft. Optional fitting adjusts the moving span length and its make-up.
  */
-export function applyJoint(p: Project, j: JointCandidate, alsoMove: string[] = [], newId: () => string, triangular = false): TrussObj | null {
+export function applyJoint(p: Project, j: JointCandidate, alsoMove: string[] = [], newId: () => string, triangular = false, fitLength = false): TrussObj | null {
   const A = p.objects.find((o) => o.id === j.a) as TrussObj | undefined
   const B = p.objects.find((o) => o.id === j.b) as TrussObj | undefined
   if (!A || !B) return null
@@ -143,7 +145,19 @@ export function applyJoint(p: Project, j: JointCandidate, alsoMove: string[] = [
   const endA = trussEnds3(A)[j.ka]
   const centre = add(endA, mul(ua, d / 2))
   const endB = trussEnds3(B)[j.kb]
-  const delta = sub(sub(centre, mul(ub, d / 2)), endB)
+  let delta = sub(sub(centre, mul(ub, d / 2)), endB)
+  if (fitLength && !isVertical(B)) {
+    const along = dot(delta, ub)
+    const length = Math.round((B.length + along) * 1000) / 1000
+    if (length >= .25 && length !== B.length) {
+      if (j.kb === 1) delta = sub(delta, mul(ub, along))
+      if ((p.trussCouplers ?? []).some((coupler) => coupler.a.trussId === B.id || coupler.b?.trussId === B.id)) return null
+      for (const object of p.objects) if (object.trussMount?.trussId === B.id && j.kb === 0)
+        object.trussMount.station = Math.max(0, Math.min(length, object.trussMount.station + along))
+      B.length = length
+      B.customLength = Math.abs(length * 4 - Math.round(length * 4)) > .001
+    }
+  }
   const move = (v: Vec3) => r3(add(v, delta))
   B.pos = move(B.pos)
   // an upright joined at its top stands on the floor: stretch/shorten it to reach z = 0

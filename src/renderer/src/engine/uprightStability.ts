@@ -116,7 +116,7 @@ export function uprightStability(p: Project, a: Analysis): UprightStability[] {
     const res = a.towers[v.id]
     const selfKg = res?.selfKg ?? tt.weightPerM * v.length
     const verticalKg = res?.loadKg ?? 0
-    const b = STABILITY.plateM / 2
+    const b = (v.basePlate ? Math.min(v.basePlate.width, v.basePlate.depth) : STABILITY.plateM) / 2
     // spans landing on this upright's head
     const atHead = beams.filter((t) => { const [e0, e1] = trussEnds3(t); return Math.min(Math.hypot(e0.x - top.x, e0.y - top.y, e0.z - top.z), Math.hypot(e1.x - top.x, e1.y - top.y, e1.z - top.z)) < Math.max(0.6, tt.depth * 1.5) })
     // a span carried only here is a cantilever: its whole weight sits off the upright's axis
@@ -139,7 +139,7 @@ export function uprightStability(p: Project, a: Analysis): UprightStability[] {
     }
     const placedKg = p.objects.reduce((s, o) => s + (o.kind === 'box' && o.ballastFor === v.id ? o.weightKg : o.kind === 'truss' && o.ballastFor === v.id ? findTruss(o.typeId).weightPerM * o.length : 0), 0)
     // the centred load excludes cantilevered spans already counted off-axis
-    const centredKg = Math.max(0, verticalKg - (ecc.reduce((s, x) => s + x.kg, 0) - placedKg)) + selfKg + STABILITY.plateKg
+    const centredKg = Math.max(0, verticalKg - (ecc.reduce((s, x) => s + x.kg, 0) - placedKg)) + selfKg + (v.basePlate ? (res ? 0 : v.basePlate.weightKg) : STABILITY.plateKg)
     const totalKg = centredKg + ecc.reduce((s, x) => s + x.kg, 0)
     // screens hung from spans at this head catch the wind too
     const screens = p.objects.filter((o): o is BoxObj => o.kind === 'box' && o.role === 'screen' && atHead.some((t) => { const [e0, e1] = trussEnds3(t); return distToSegment(o.pos, e0, e1) < 0.8 && o.pos.z + o.size.z / 2 > Math.min(e0.z, e1.z) - 1.2 }))

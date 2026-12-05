@@ -1,3 +1,4 @@
+import { validateDraft } from '../engine/drafting'
 import { pinEquipment } from '../engine/specReview'
 import { fixtureForProject } from '../library/specRegistry'
 import { syncChordMounts } from '../engine/trussChords'
@@ -7,7 +8,7 @@ import { create } from 'zustand'
 import type { TitleBlock, FixtureObj, FixtureType, HoistObj, Project, SceneObj, SpeakerArrayObj, SpeakerType, TrussObj, Vec3, BoxObj, FocusObj } from './types'
 import { GENERIC_FIXTURES, findSpeaker } from '../library/builtin'
 import type { ShareEntry } from '../library/gdtf'
-import { applyJoint, findJoints, type JointCandidate } from '../engine/joints'
+import { cornerKey, applyJoint, findJoints, type JointCandidate } from '../engine/joints'
 import { analyse } from '../engine/analysis'
 import { isLocked } from '../engine/classes'
 import { followTable } from '../engine/tableSeating'
@@ -115,6 +116,8 @@ interface State {
   }
   placing?: { kind: SceneObj['kind']; typeId: string; vertical?: boolean; speakerRole?: SpeakerArrayObj['role'] }
   joinPrompt?: JointCandidate | null
+  dismissedCorner?: string
+  dismissCorner: () => void
   askJoins: boolean
   resizePrompt: TrussResize[] | null
   ui: UiPrefs
@@ -133,6 +136,8 @@ interface State {
   /** a saved script to run when the Scripts panel opens */
   runScriptId?: string
   /** drawing a seating section boundary or an aisle on the plan */
+  runTool?: import('../panels/DrawRun').RunTool
+  drawnRun?: import('../panels/DrawRun').DrawnRun
   drawPoly?: { mode: 'section' | 'aisle'; sectionId?: string; pts: { x: number; y: number }[] }
   showPalette: boolean
   showShortcuts: boolean
@@ -199,7 +204,7 @@ interface State {
   addFixtureType: (t: FixtureType) => string
   /** After a truss is placed or moved: ask whether to add a corner cube where it meets another truss. */
   checkJoins: (trussId: string) => void
-  joinTrusses: (j: JointCandidate, triangular?: boolean) => void
+  joinTrusses: (j: JointCandidate, triangular?: boolean, fitLength?: boolean) => void
   nudge: (dx: number, dy: number, dz: number) => void
   frameSelection: () => void
 }
@@ -239,7 +244,7 @@ export const useStore = create<State>((set, get) => ({
   camView: 'persp',
   transformConnected: false,
   openCouplerFit: (first, second) => set({
-    selection: [first, second], couplerPick: { first, second, revision: uid() }, joinPrompt: null,
+    selection: [first, second], couplerPick: { first, second, revision: uid() }, joinPrompt: null, resizePrompt: null,
     status: 'Review the suggested chord stations and hardware in the Inspector.',
   }),
   gizmo: 'translate',
@@ -397,23 +402,35 @@ export const useStore = create<State>((set, get) => ({
     p.settings = { ...base.settings, ...p.settings }
     p.underlays = p.underlays ?? []
     p.titleBlock = { ...base.titleBlock, ...p.titleBlock, values: { ...base.titleBlock.values, ...p.titleBlock?.values } }
-    set({ project: p, filePath: path, past: [], future: [], selection: [], isolatedIds: undefined, showLoadPathFor: undefined, cableRoute: null, drawingCable: false, ledSupportWall: null, showHousePoints: false, dirty: false })
+    set({ project: p, filePath: path, past: [], future: [], selection: [], isolatedIds: undefined, showLoadPathFor: undefined, cableRoute: null, drawingCable: false, ledSupportWall: null, showHousePoints: false, joinPrompt: null, resizePrompt: null, dismissedCorner: undefined, runTool: undefined, drawnRun: undefined, dirty: false })
+  },
+  dismissCorner: () => {
+    const j = get().joinPrompt
+    set({ joinPrompt: null, dismissedCorner: j ? cornerKey(j) : undefined })
   },
   checkJoins: (trussId) => {
-    if (!get().askJoins) return
-    const j = findJoints(get().project, trussId)[0]
-    set({ joinPrompt: j ?? null })
+    const state = get()
+    if (!state.askJoins) return
+    const j = findJoints(state.project, trussId, .35, true)[0]
+    set({ resizePrompt: null, joinPrompt: j && cornerKey(j) !== state.dismissedCorner ? j : null,
+      dismissedCorner: j ? state.dismissedCorner : undefined })
   },
-  joinTrusses: (j, triangular = false) => {
+  joinTrusses: (j, triangular = false, fitLength = false) => {
     const st = get()
     const a = analyse(st.project, st.library.userSpeakers)
     const hung = Object.entries(a.attached).filter(([, to]) => to.split(', ').includes(j.b)).map(([id]) => id)
-    let cubeId = ''
-    st.commit((p) => {
-      const c = applyJoint(p, j, hung, uid, triangular)
-      if (c) cubeId = c.id
-    })
-    set({ joinPrompt: null, selection: cubeId ? [cubeId] : st.selection, status: cubeId ? `Added a ${triangular ? 'triangular corner' : 'corner cube'} and joined ${j.label.replace(' meets ', ' to ')}.` : 'Could not join those trusses.' })
+    const ids = new Set([j.b, ...hung])
+    const blocked = st.project.objects.find((o) => ids.has(o.id) && (isLocked(st.project, o) || o.directMount ||
+      (o.kind === 'hoist' && (o.housePointId || o.legs.length))))
+    if (blocked) { set({ status: blocked.name + ' is locked or fixed to a support.' }); return }
+    try {
+      const draft = structuredClone(st.project)
+      const corner = applyJoint(draft, j, hung, uid, triangular, fitLength)
+      if (!corner) throw new Error('Could not join those trusses. Review existing connections first.')
+      validateDraft(st.project, draft)
+      st.commit((p) => { p.objects = draft.objects })
+      set({ joinPrompt: null, resizePrompt: null, selection: [corner.id], status: 'Added ' + corner.name + ' and joined ' + j.label.replace(' meets ', ' to ') + '.' })
+    } catch (error) { set({ status: (error as Error).message }) }
   },
   frameSelection: () => set({ frameReq: Date.now() }),
   nudge: (dx, dy, dz) => {

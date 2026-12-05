@@ -58,6 +58,16 @@ export function hardwareSchedule(project: Project, analysis: Analysis): Hardware
   }
 
   for (const object of project.objects) {
+    if (object.kind === 'truss' && object.basePlate) {
+      const plate = object.basePlate
+      add({ key: object.id + ':baseplate', kind: 'Base plate', location: object.name, description: 'Upright base plate',
+        part: '', reference: '', notes: [plate.width, plate.depth, plate.thickness].map((n) => Math.round(n * 1000)).join(' × ') +
+          ' mm · ' + round(plate.weightKg) + ' kg' }, [object.typeId, plate])
+    }
+    if (object.kind === 'box' && object.shape === 'beam-clamp') {
+      add({ key: object.id + ':beam-clamp', kind: 'Clamp', location: object.name, description: 'I-beam clamp',
+        part: '', reference: '', notes: 'Layout hardware · confirm the beam, flange fit and load path.' }, [object.size, object.pos])
+    }
     if (object.kind === 'truss' && object.piece === 'cube') {
       const type = findTruss(object.typeId)
       const description = object.triCorner ? 'Triangular corner' : 'Corner cube'
@@ -72,7 +82,8 @@ export function hardwareSchedule(project: Project, analysis: Analysis): Hardware
       if (fixing === 'zip-ties' || fixing === 'magnet') continue
       const mounting = chordDescription(project, object)
       add({ key: object.id + ':clamp', kind: 'Clamp', location: 'Fixture ' + object.fid + ' · ' + object.name,
-        description: object.clampType ? 'Half coupler' : 'Fixture clamp allowance',
+        description: object.clampType === 'hook' ? 'Hook clamp' : object.clampType === 'trigger' ? 'Trigger clamp' :
+          object.clampType === 'half-coupler' ? 'Half coupler' : 'Fixture clamp allowance',
         part: '', reference: '', notes: [mounting === '—' ? '' : mounting, round(object.clampKg) + ' kg allowance'].filter(Boolean).join(' · ') },
       [object.clampType, object.trussMount, object.typeId, object.clampKg, analysis.attached[object.id]])
     }

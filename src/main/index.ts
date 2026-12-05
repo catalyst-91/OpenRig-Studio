@@ -14,6 +14,21 @@ import { spawnSync } from 'node:child_process'
 
 const GDTF_API = 'https://gdtf-share.com/apis/public'
 let win: BrowserWindow | null = null
+let projectDirty = false
+let closeApproved = false
+let quitRequested = false
+ipcMain.on('app:dirty', (event, dirty: boolean) => {
+  if (event.sender === win?.webContents) projectDirty = dirty === true
+})
+ipcMain.on('app:close-approved', (event) => {
+  if (event.sender !== win?.webContents) return
+  closeApproved = true
+  if (quitRequested) app.quit()
+  else win?.close()
+})
+ipcMain.on('app:close-cancelled', (event) => {
+  if (event.sender === win?.webContents) quitRequested = false
+})
 let gdtfCookie = ''
 const dmx = new DmxEngine(() => win)
 const link = new ConsoleLink(() => win)
@@ -37,6 +52,13 @@ function createWindow(): void {
       contextIsolation: true
     }
   })
+  const main = win
+  main.on('close', (event) => {
+    if (process.env.OPENRIG_SMOKE || !projectDirty || closeApproved) return
+    event.preventDefault()
+    main.webContents.send('app:confirm-close')
+  })
+  main.on('closed', () => { projectDirty = false; closeApproved = false; if (win === main) win = null })
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https:\/\//i.test(url)) shell.openExternal(url) // spec-sheet searches, docs; nothing else leaves the app
     return { action: 'deny' }
@@ -252,7 +274,13 @@ ipcMain.handle('autosave:clean', async () => {
   return true
 })
 ipcMain.handle('autosave:openFolder', () => shell.openPath(userDir('autosave')))
-app.on('before-quit', () => {
+app.on('before-quit', (event) => {
+  if (win && projectDirty && !closeApproved && !process.env.OPENRIG_SMOKE) {
+    event.preventDefault()
+    quitRequested = true
+    win.webContents.send('app:confirm-close')
+    return
+  }
   try {
     require('node:fs').rmSync(userDir('session.lock'), { force: true })
   } catch {

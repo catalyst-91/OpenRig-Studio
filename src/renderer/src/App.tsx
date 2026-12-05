@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useStore, WORKFLOW, newProject } from './lib/store'
 import type { Project } from './lib/types'
 import { analyse } from './engine/analysis'
+import { DrawRunPrompt } from './panels/DrawRun'
 import { fixtureReplacementMode, sameFixtureModel } from './engine/fixtureMatching'
 import { checkPatch } from './engine/patchcheck'
 import { profileMachine } from './engine/perf'
@@ -136,6 +137,16 @@ export function App() {
   }, [])
 
   // ---------- file ----------
+  const [closePrompt, setClosePrompt] = useState(false)
+  const [closingSave, setClosingSave] = useState(false)
+  useEffect(() => window.api.onConfirmClose(() => setClosePrompt(true)), [])
+  useEffect(() => {
+    window.api.projectDirty(useStore.getState().dirty)
+    return useStore.subscribe((state, previous) => {
+      if (state.dirty !== previous.dirty) window.api.projectDirty(state.dirty)
+    })
+  }, [])
+  const cancelClose = () => { setClosePrompt(false); window.api.cancelClose() }
   const save = useCallback(async (as = false) => {
     const st = useStore.getState()
     const data = JSON.stringify(st.project, null, 1)
@@ -143,7 +154,8 @@ export function App() {
     if (!path || as) path = await window.api.saveFile(`${st.project.name || 'Show'}.orig`, [{ name: 'OpenRig project', extensions: ['orig'] }], data)
     else await window.api.writeFile(path, data)
     if (path) {
-      useStore.setState({ filePath: path, dirty: false, status: `Saved ${path}` })
+      const current = useStore.getState()
+      if (current.project === st.project) useStore.setState({ filePath: path, dirty: false, status: `Saved ${path}` })
       pushRecent(path, st.project.name)
     }
   }, [])
@@ -245,7 +257,8 @@ export function App() {
       else if (e.key === 'Escape') {
         if (st.drawingCable) st.set({ drawingCable: false, showTools: 'cables' })
         else if (st.measure) { st.set({ measure: false }); useMeasure.setState({ pts: [] }) }
-        else if (st.joinPrompt) st.set({ joinPrompt: null })
+        else if (st.runTool) st.set({ runTool: undefined })
+        else if (st.joinPrompt) st.dismissCorner()
         else if (st.resizePrompt) st.set({ resizePrompt: null })
         else st.set({ placing: undefined, selection: [] })
       }
@@ -349,6 +362,7 @@ export function App() {
             {center === 'plot' && <Boundary name="Plot"><PlotCenter analysis={analysis} /></Boundary>}
             {center === 'patch' && (s.patchView === 'power' ? <PowerTable /> : <PatchTable />)}
             {s.drawingCable && center === '3d' && <div className="placing-hint">Click equipment or the floor to add cable waypoints. Press Esc to finish.</div>}
+            {s.runTool && center === '3d' && <div className="placing-hint">Drag from start to end · Esc to cancel</div>}
             {s.placing && center === '3d' && <div className="placing-hint">Placing: click in the view · Shift-click to place several · Esc to stop</div>}
             {s.measure && center === '3d' && <div className="placing-hint">Measuring: click two points on objects or the floor · Esc to finish</div>}
             {center === '3d' && <JoinPrompt />}
@@ -450,6 +464,22 @@ export function App() {
       )}
       {s.showAssistant && <AssistantModal />}
       {s.showRigCalc && <RigCalcModal analysis={analysis} />}
+      <DrawRunPrompt />
+      {closePrompt && <Modal title="Save changes before closing?" onClose={() => { if (!closingSave) cancelClose() }}>
+        <p>{project.name} has unsaved changes.</p>
+        <div className="btns">
+          <button className="btn primary" disabled={closingSave} onClick={async () => {
+            setClosingSave(true)
+            try {
+              await save()
+              if (!useStore.getState().dirty) window.api.confirmClose()
+            } catch (error) { s.setStatus('Save failed. ' + (error as Error).message) }
+            finally { setClosingSave(false) }
+          }}>Save and close</button>
+          <button className="btn" disabled={closingSave} onClick={cancelClose}>Cancel</button>
+          <button className="btn danger" disabled={closingSave} onClick={() => window.api.confirmClose()}>Discard changes</button>
+        </div>
+      </Modal>}
       {s.showSettings && <SettingsModal />}
       {s.showVenueTemplates && <VenueTemplates />}
       {mvrChoice && <Modal title="Open MVR in this project" onClose={() => setMvrChoice(undefined)}>

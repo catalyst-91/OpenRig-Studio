@@ -179,7 +179,7 @@ function DmxOutput() {
 function ScreenSetup() {
   const sel = useStore((s) => s.selection)
   const objects = useStore((s) => s.project.objects)
-  const screens = useMemo(() => objects.filter((o): o is BoxObj => o.kind === 'box' && o.role === 'screen'), [objects])
+  const screens = useMemo(() => objects.filter((o): o is BoxObj => o.kind === 'box' && (o.role === 'screen' || o.role === 'set' || !!o.projection)), [objects])
   const update = useStore((s) => s.updateObj)
   const scr = screens.find((s) => sel.includes(s.id))
   const [cams, setCams] = useState<{ id: string; label: string }[]>([])
@@ -187,15 +187,15 @@ function ScreenSetup() {
   if (!scr)
     return (
       <div className="section">
-        <h4>LED screens</h4>
-        <p className="hint">{screens.length ? 'Select a screen to set its content.' : 'Add an LED screen in step 1, Venue & Stage.'}</p>
+        <h4>Visual surfaces</h4>
+        <p className="hint">{screens.length ? 'Select a screen or scenic surface to set its content.' : 'Add an LED screen or scenic surface in Venue & Stage.'}</p>
       </div>
     )
   const m: ScreenMedia = scr.media ?? { kind: 'none', brightness: 1 }
   const setM = (patch: Partial<ScreenMedia>) => update(scr.id, { media: { ...m, ...patch } })
   return (
     <div className="section">
-      <h4>Screen content – {scr.name}</h4>
+      <h4>Surface content – {scr.name}</h4>
       <Field label="Source">
         <select value={m.kind} onChange={async (e) => {
           const kind = e.target.value as ScreenMedia['kind']
@@ -254,13 +254,22 @@ function ScreenSetup() {
 function AudienceSetup() {
   const project = useStore((s) => s.project)
   const commit = useStore((s) => s.commit)
-  const a = project.audience ?? { on: false, fill: 0.85, standing: true }
+  const a: import('../views/Audience').AudienceSettings = project.audience ?? { on: false, fill: 0.85, standing: true }
   const chairs = project.objects.filter((o) => o.kind === 'box' && (o.venueModel?.kind === 'banquet-chair' || (!!o.furnitureParts && /chair|seat/i.test(o.name)))).length
   const u = (patch: Partial<typeof a>) => commit((p) => { p.audience = { ...a, ...patch } })
   return (
     <div className="section">
       <h4>Audience</h4>
       <label className="chk"><input type="checkbox" checked={a.on} onChange={(e) => u({ on: e.target.checked })} /> Fill the room with people</label>
+      <button className="btn small" onClick={() => u({ on: true, roomCount: a.roomCount || 60 })}>Generate standing crowd</button>
+      <Field label="Standing guests on floor"><Num value={a.roomCount ?? 0} min={0} max={1000} step={10}
+        onChange={(value) => u({ roomCount: Math.min(1000, Math.max(0, Math.round(value))) })} /></Field>
+      <p className="hint">Uses the imported room outline when available. Otherwise guests fill the downstage area.</p>
+      {!project.underlays.some((u) => u.venueDrawing?.room?.outline.length) && <>
+        <Field label="Standing area width"><Num value={a.roomWidth ?? 12} min={1} unit="m" onChange={(roomWidth) => u({ roomWidth })} /></Field>
+        <Field label="Standing area depth"><Num value={a.roomDepth ?? 10} min={1} unit="m" onChange={(roomDepth) => u({ roomDepth })} /></Field>
+      </>}
+      <label className="chk"><input type="checkbox" checked={!!a.animate} onChange={(e) => u({ animate: e.target.checked })} /> Animate the audience in preview</label>
       <Field label="Seats filled" unit="%"><Num value={Math.round(a.fill * 100)} min={0} max={100} onChange={(v) => u({ fill: Math.max(0, Math.min(1, v / 100)) })} /></Field>
       <label className="chk"><input type="checkbox" checked={a.standing} onChange={(e) => u({ standing: e.target.checked })} /> Guests standing round cocktail tables</label>
       <div className="btns"><button className="btn small" disabled={!a.on} onClick={() => u({ seed: Math.floor(Math.random() * 1e6) })}>Shuffle who sits where</button></div>

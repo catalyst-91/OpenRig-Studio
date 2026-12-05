@@ -1,3 +1,4 @@
+import { DrawRunOverlay } from '../panels/DrawRun'
 import { fixtureEmitters } from '../library/fixtureEmitters'
 import { hydratedFixture, useFixtureEmitterGeometry } from './useFixtureEmitterGeometry'
 import { LoadPathOverlay } from './LoadPathOverlay'
@@ -338,7 +339,16 @@ function FollowFixture(props: Omit<Parameters<typeof FixtureMesh>[0], 'focus'>) 
 }
 
 function CameraFrustums() {
-  const cams = useStore((s) => s.project.cameras) ?? []
+  const p = useStore((s) => s.project)
+  const cams = [...(p.cameras ?? []), ...p.objects.flatMap((o) => {
+    if (o.kind !== 'box' || !o.cameraSymbol || o.cameraSymbol.show === false ||
+      p.layers.find((layer) => layer.name === o.layer)?.visible === false || !classVisible(p, o)) return []
+    const { focalMm = 12, tilt = 0 } = o.cameraSymbol
+    const eye = new THREE.Vector3(0, -o.size.y * .36, o.size.z * .33).applyEuler(eulerOf(o)).add(o.pos)
+    const forward = new THREE.Vector3(0, -Math.cos(tilt * Math.PI / 180), Math.sin(tilt * Math.PI / 180)).applyEuler(eulerOf(o))
+    return [{ id: o.id, name: o.name, pos: eye, target: eye.clone().addScaledVector(forward, 15),
+      sensor: 'b4' as const, focalMm, symbol: true }]
+  })]
   return <>{cams.map((c) => {
     const f = camFov(c.sensor, c.focalMm)
     const L = Math.max(1, Math.hypot(c.target.x - c.pos.x, c.target.y - c.pos.y, c.target.z - c.pos.z))
@@ -351,7 +361,7 @@ function CameraFrustums() {
     })
     const P: [number, number, number] = [c.pos.x, c.pos.y, c.pos.z]
     return <group key={c.id}>
-      <mesh position={P}><boxGeometry args={[0.35, 0.35, 0.3]} /><meshStandardMaterial color="#c43b3b" /></mesh>
+      {!('symbol' in c) && <mesh position={P}><boxGeometry args={[0.35, 0.35, 0.3]} /><meshStandardMaterial color="#c43b3b" /></mesh>}
       <Line points={[P, corners[0], corners[1], P, corners[2], corners[3], P, corners[0], corners[3], corners[2], corners[1]]} color="#e05555" lineWidth={1} />
       <Html center position={[c.pos.x, c.pos.y, c.pos.z + 0.4]} style={{ pointerEvents: 'none' }}><span className="label3d">{c.name} · {c.focalMm} mm</span></Html>
     </group>
@@ -814,9 +824,10 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
 
   const single = selection[0] ?? null
   const selectedObject = project.objects.find((o) => o.id === single)
-  const crossing = useMemo(() => primary && selection.length
-    ? findCouplerCrossings(project, selection, (truss) => layerVis[truss.layer] !== false)[0]
-    : undefined, [primary, project, selection, layerVis])
+  const trussStep = useStore((s) => s.step === 'truss')
+  const crossings = useMemo(() => primary && (trussStep || selection.some((id) => project.objects.some((o) => o.id === id && o.kind === 'truss')))
+    ? findCouplerCrossings(project, selection, (truss) => layerVis[truss.layer] !== false).slice(0, selection.length ? 8 : 12)
+    : [], [primary, trussStep, project, selection, layerVis])
   const showTransform = primary && !!selectedObject && !isLocked(project, selectedObject) && !drawingCable && !placing && !measureScan
   const centrePivot = gizmo === 'rotate' && selectedObject?.kind === 'truss' &&
     selectedObject.piece !== 'cube' && selectedObject.piece !== 'ring' ? selectedObject.length / 2 : 0
@@ -890,7 +901,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
   const transformIds = (id: string) => {
     const ids = new Set(selection.includes(id) ? selection : [id])
     const connectedStarts = project.objects.filter((object) => ids.has(object.id) &&
-      (transformConnected || object.kind === 'truss'))
+      (transformConnected || object.kind === 'truss' || (object.kind === 'box' && object.shape === 'i-beam')))
     if (connectedStarts.length) {
       const graph = rigConnections(project, analysis.attached)
       for (const object of connectedStarts) for (const member of connectedIds(graph, object.id)) ids.add(member)
@@ -928,11 +939,12 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
     }
     const auto = state.autoFixtureLayout
     let trussMount = moving ? undefined : o.trussMount
-    if (!o.directMount && (state.autoHang || (o.kind === 'fixture' && auto)) && moving && (o.kind === 'fixture' || (o.kind === 'box' && o.role === 'load'))) {
+    if (!o.directMount && !(o.kind === 'fixture' && o.floorMounted) && (state.autoHang || (o.kind === 'fixture' && auto)) && moving && (o.kind === 'fixture' || (o.kind === 'box' && o.role === 'load'))) {
       const n = nearestTruss(project, { ...o, pos } as SceneObj, 0.6)
       if (n && (state.autoHang || n.t.id === auto?.trussId)) {
         const chord = n.t.id === o.trussMount?.trussId ? o.trussMount.chord : defaultChord(n.t)?.id
-        if (chord) trussMount = { trussId: n.t.id, chord, station: n.station }
+        if (chord) trussMount = { ...(n.t.id === o.trussMount?.trussId ? o.trussMount : undefined),
+          trussId: n.t.id, chord, station: n.station }
         pos = trussMount ? chordPosition(n.t, trussMount, o) ?? n.pos : n.pos
         object.position.set(pos.x, pos.y, pos.z)
         useStore.getState().setStatus(`Hooked ${o.name} onto ${n.t.name} at ${Math.round(n.station * 1000)} mm`)
@@ -976,7 +988,11 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
       }
     }
     useStore.getState().updateObj(id, changedPosition ? { pos, trussMount, rot } : { rot })
-    if (o.kind === 'truss') { if (o.piece !== 'cube') useStore.getState().checkJoins(id); useStore.getState().checkResize(id) }
+    if (o.kind === 'truss' && !o.piece) {
+      const current = useStore.getState()
+      current.checkJoins(id)
+      if (!useStore.getState().joinPrompt) current.checkResize(id)
+    }
   }
 
   const place = (e: ThreeEvent<PointerEvent>) => {
@@ -1121,7 +1137,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
     st.addObjects(objs)
     if (objs[0]?.kind === 'box' && (objs[0].stageIo || objs[0].ampRack)) st.select([objs[0].id])
     if (!keep) st.set({ placing: undefined, status: `Placed ${objs[0]?.name}` })
-    if (objs[0]?.kind === 'truss') { st.checkJoins(objs[0].id); st.checkResize(objs[0].id) }
+    if (objs[0]?.kind === 'truss') { st.checkJoins(objs[0].id); if (!useStore.getState().joinPrompt) st.checkResize(objs[0].id) }
   }
 
   const placeRef = useRef(placeAt)
@@ -1195,6 +1211,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
       <mesh visible={false} onPointerDown={place}>
         <planeGeometry args={[400, 400]} />
       </mesh>
+      {primary && <DrawRunOverlay />}
       {whiteWireframe && <WhiteWireframe groups={refs} selection={selection} />}
       {!whiteWireframe && project.underlays.map((u) => <UnderlayMesh key={u.id} u={u} onMeasure={measureScan ? addMeasurePoint : undefined} />)}
       {(drawingCable || (!whiteWireframe && showCables)) && project.production?.routes?.map((route) => {
@@ -1331,12 +1348,13 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
           </group>
         )
       })}
-      {crossing && !placing && !drawingCable && <Html position={crossing.crossing.point} center zIndexRange={[25, 21]}>
-        <button className="btn small" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => {
+      {!placing && !drawingCable && crossings.map((crossing) => <Html key={crossing.first.id + ':' + crossing.second.id}
+        position={crossing.crossing.point.clone().add(new THREE.Vector3(0, 0, .12))} center zIndexRange={[29, 26]}>
+        <button className="btn small primary" title={crossing.first.name + " / " + crossing.second.name} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => {
           event.stopPropagation()
           useStore.getState().openCouplerFit(crossing.first.id, crossing.second.id)
         }}>{crossing.crossing.kind === 'fixed' ? 'Fit 90° coupler' : 'Fit swivel coupler'}</button>
-      </Html>}
+      </Html>)}
       {primary && <SnapMarker />}
       {primary && <DeflectedShape analysis={analysis} />}
       <GuyLines />
@@ -1347,10 +1365,12 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
         const color = check.issues.length ? '#ef6b53' : '#7bcce8'
         return <group key={joint.id}>
           {check.b && <Line points={[check.a, check.b]} color={color} lineWidth={2} raycast={() => {}} />}
-          <mesh position={check.a} raycast={() => {}}>
-            <torusGeometry args={[.037, .008, 6, 16]} />
-            <meshBasicMaterial color={color} />
-          </mesh>
+          {([ [check.a, check.u], [check.b, check.v] ] as const).map(([point, axis], index) => point && axis &&
+            <mesh key={index} position={point} quaternion={new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis)} raycast={() => {}}>
+              <torusGeometry args={[.034, .009, 8, 18]} />
+              <meshBasicMaterial color={color} />
+            </mesh>)}
+
         </group>
       })}
       <LoadPathOverlay analysis={analysis} />

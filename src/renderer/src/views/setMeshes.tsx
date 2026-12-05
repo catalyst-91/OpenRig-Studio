@@ -2,6 +2,7 @@ import { artworkAspect, imageFitSize } from '../engine/artworkMapping'
 // Set and stage pieces: shapes (riser, round riser, ramp, stairs, arch, flat, drape), surface
 // materials with procedural textures, and imported pictures for scenic art and cut-outs.
 // Geometry is built in the scene's Z-up frame, centred on the object position, front facing −Y.
+import { ScreenFace } from './media'
 import { ProjectionMesh } from './ProjectionMesh'
 import { useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
@@ -112,6 +113,23 @@ const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new TH
 
 export function setGeometry(o: BoxObj): THREE.BufferGeometry[] {
   const { x: w, y: d, z: h } = o.size
+  if (o.shape === 'beam-clamp') {
+    const jaw = d * .16
+    return [
+      new THREE.BoxGeometry(w, jaw, h * .65).translate(0, (d - jaw) / 2, h * .15),
+      new THREE.BoxGeometry(w, jaw, h * .65).translate(0, -(d - jaw) / 2, h * .15),
+      new THREE.BoxGeometry(w, d, h * .2).translate(0, 0, -h * .22),
+      new THREE.TorusGeometry(h * .13, h * .04, 8, 20).rotateY(Math.PI / 2).translate(0, 0, -h * .38),
+    ]
+  }
+  if (o.shape === 'i-beam') {
+    const flange = h * .08
+    return [
+      new THREE.BoxGeometry(w, d * .13, h - 2 * flange),
+      new THREE.BoxGeometry(w, d, flange).translate(0, 0, (h - flange) / 2),
+      new THREE.BoxGeometry(w, d, flange).translate(0, 0, -(h - flange) / 2),
+    ]
+  }
   if (o.furnitureParts?.length) return o.furnitureParts.map((part) => partGeometry(part, o.size))
   if (hollowDeck(o)) return deckGeometry(o)
   switch (o.shape) {
@@ -224,6 +242,7 @@ export function SetPieceMesh({ o, selected, realistic, selColor }: { o: BoxObj; 
   const cutout = !!img && o.shape === 'flat'
   return (
     <group>
+      {!o.projection && o.media && o.media.kind !== 'none' && <ScreenFace o={o} />}
       {o.projection && <ProjectionMesh screen={o} geometry={geos} />}
       {!cutout && furn && furn.map((f, i) => <mesh key={f.key} geometry={f.geo} material={selected ? sel : furnMats![i]} castShadow={f.finish !== 'glass'} receiveShadow />)}
       {!cutout && !furn && geos.map((g, i) => <mesh key={i} geometry={g} material={selected ? sel : g.userData.part === 'metal' ? (o.deckSystem?.kind === 'layher' ? DECK_GALV : DECK_STEEL) : g.userData.part === 'skirt' ? skirtMat : m} castShadow receiveShadow />)}

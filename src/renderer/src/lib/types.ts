@@ -35,7 +35,7 @@ export interface TrussType {
   id: string
   maker: string
   model: string
-  shape: 'box' | 'tri' | 'ladder'
+  shape: 'box' | 'tri' | 'ladder' | 'pole'
   depth: number // outer size, m
   width?: number // outer width for rectangular sections, m
   sourceUrl?: string
@@ -133,6 +133,7 @@ export interface BaseObj {
 
 export interface TrussObj extends BaseObj {
   customLength?: boolean
+  basePlate?: { width: number; depth: number; thickness: number; weightKg: number }
   /** Local chord centres at each flange of a layout-only triangular corner. */
   triCorner?: { a: Vec3[]; b: Vec3[] }
   kind: 'truss'
@@ -194,7 +195,8 @@ export interface FixtureObj extends BaseObj {
   zoom: number // degrees
   focusId?: string
   clampKg: number
-  clampType?: 'half-coupler'
+  clampType?: 'half-coupler' | 'hook' | 'trigger'
+  floorMounted?: boolean
   // beam visualisation
   gobo?: string // gobo id from library/gobos (undefined = open)
   goboSpin?: number // degrees per second
@@ -291,6 +293,7 @@ export interface BoxObj extends BaseObj {
   media?: ScreenMedia
   artworkSourceId?: string
   imageFit?: import('../engine/artworkMapping').ImageFit
+  cameraSymbol?: { ptz: boolean; show?: boolean; focalMm?: number; tilt?: number }
   led?: LedConfig // LED wall build
   // set design
   shape?: SetShape
@@ -304,7 +307,7 @@ export interface BoxObj extends BaseObj {
   imageFaces?: 'front' | 'front-back' | 'all'
   opacity?: number // 0..1 (scrims, gauze)
 }
-export type SetShape = 'box' | 'cylinder' | 'wedge' | 'stairs' | 'arch' | 'flat' | 'drape' | 'outline'
+export type SetShape = 'beam-clamp' | 'i-beam' | 'box' | 'cylinder' | 'wedge' | 'stairs' | 'arch' | 'flat' | 'drape' | 'outline'
 export type SetMaterial = 'paint' | 'stage-black' | 'marley-black' | 'marley-white' | 'wood' | 'plywood' | 'metal' | 'mirror' | 'glass' | 'gauze' | 'velour' | 'concrete' | 'carpet'
 
 /** LED wall build: panel, processing, rigging and the data/power runs drawn in the LED configuration window. */

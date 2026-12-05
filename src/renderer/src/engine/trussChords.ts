@@ -8,6 +8,7 @@ export interface TrussMount {
   fixing?: 'clamp' | 'zip-ties' | 'magnet'
   /** number of cable ties along the unit */
   ties?: number
+  side?: 'top' | 'under'
 }
 /** Units usually supplied without a clamp: fixed to truss with ties or brackets. */
 export const CLAMPLESS = /pixel\s*(tube|bar|stick)|led\s*(tube|stick|strip)|\btube\b|astera|titan|helios|neon\s*flex|batten\s*tube/i
@@ -19,6 +20,7 @@ export function sectionChords(type: TrussType, ring = false): Chord[] {
   const chord = (id: string, label: string, y: number, z: number) => ({ id, label, y, z })
   const near = ring ? 'inner' : '−Y'
   const far = ring ? 'outer' : '+Y'
+  if (type.shape === 'pole') return [chord('pole', 'Pole', 0, 0)]
   if (type.shape === 'ladder') return [chord('bottom', 'Bottom', 0, -s), chord('top', 'Top', 0, s)]
   if (type.shape === 'tri') return ring ? [
     chord('top-near', 'Top ' + near, -s, s), chord('top-far', 'Top ' + far, s, s), chord('bottom', 'Bottom centre', 0, -s)
@@ -66,13 +68,16 @@ export function chordPosition(t: TrussObj, mount: TrussMount, object?: SceneObj)
   if (!chord) return undefined
   const s = clampStation(t, mount.station)
   const type = findTruss(t.typeId)
-  const local = new Vector3(s, chord.y, chord.z - type.chordD / 2)
+  const local = new Vector3(s, chord.y, chord.z)
+  const top = mount.side === 'top'
   if (t.piece === 'ring') {
     const r = (t.ringDiameter ?? 4) / 2
     const angle = s / r
     local.set((r + chord.y) * Math.cos(angle), (r + chord.y) * Math.sin(angle), local.z)
   }
+  if (!top) local.z -= type.chordD / 2
   const w = local.applyEuler(euler(t))
+  if (top) w.z += type.chordD / 2
   if (object?.kind === 'box') w.sub(new Vector3(0, 0, object.size.z / 2).applyEuler(euler(object)))
   return { x: round(t.pos.x + w.x), y: round(t.pos.y + w.y), z: round(t.pos.z + w.z) }
 }
@@ -89,6 +94,13 @@ export function syncChordMounts(project: Project) {
     if (position) {
       mount.station = clampStation(t, mount.station)
       o.pos = position
+      if (o.kind === 'fixture') {
+        if (mount.fixing === 'magnet' || mount.fixing === 'zip-ties') continue
+        const type = project.fixtureTypes[o.typeId]
+        if (!o.clampType && !CLAMPLESS.test((type?.name ?? '') + ' ' + o.name))
+          o.clampType = mount.side === 'top' || (type?.weightKg ?? 0) >= 15 ? 'half-coupler' :
+            type?.cls === 'moving' ? 'trigger' : 'hook'
+      }
     }
   }
 }

@@ -57,7 +57,7 @@ export function trussGeometry(typeId: string, L: number, detail: TierSettings['t
   const t = findTruss(typeId)
   const s = t.chordSpacing / 2
   let g: THREE.BufferGeometry
-  if (detail === 'box' && t.shape !== 'tri') {
+  if (detail === 'box' && t.shape !== 'tri' && t.shape !== 'pole') {
     g = new THREE.BoxGeometry(L, t.width ?? t.depth, t.depth)
     g.translate(L / 2, 0, 0)
   } else {
@@ -65,7 +65,7 @@ export function trussGeometry(typeId: string, L: number, detail: TierSettings['t
     const all = sectionChords(t)
     const chords = all.filter((c) => c.id !== 'bottom-centre').map(({ y, z }) => [y, z])
     for (const { y, z } of all) parts.push(cyl(new THREE.Vector3(0, y, z), new THREE.Vector3(L, y, z), t.chordD / 2, seg))
-    if (detail === 'full') {
+    if (detail === 'full' && t.shape !== 'pole') {
       const bay = Math.max(t.chordSpacing, 0.25)
       const n = Math.max(1, Math.round(L / bay))
       const step = L / n
@@ -116,6 +116,8 @@ export function cubeGeometry(typeId: string, seg: number) {
     b.translate(x, y, z)
     parts.push(b)
   }
+  for (const x of xs) parts.push(cyl(new THREE.Vector3(x, -h, -h), new THREE.Vector3(x, h, h), t.braceD / 2, seg))
+  for (const z of c) parts.push(cyl(new THREE.Vector3(xs[0], -h, z), new THREE.Vector3(xs[1], h, z), t.braceD / 2, seg))
   const g = mergeGeometries(parts.map((p) => p.toNonIndexed()))!
   parts.forEach((p) => p.dispose())
   cubeCache.set(key, g)
@@ -153,11 +155,23 @@ export function ringTrussGeometry(typeId: string, diameter: number, detail: Tier
 
 function triangularCornerGeometry(o: TrussObj, segments: number) {
   const type = findTruss(o.typeId)
-  const parts = triangularCornerLines(o).flatMap((line, index) => line.slice(1).map((to, i) => {
-    const from = line[i]
-    return cyl(new THREE.Vector3(from.x, from.y, from.z), new THREE.Vector3(to.x, to.y, to.z),
-      (index < 3 ? type.chordD : type.braceD) / 2, segments)
-  }))
+  const lines = triangularCornerLines(o)
+  const tube = (from: Vec3, to: Vec3, radius: number) => cyl(
+    new THREE.Vector3(from.x, from.y, from.z), new THREE.Vector3(to.x, to.y, to.z), radius, segments)
+  const parts: THREE.BufferGeometry[] = lines.flatMap((line, index) => line.slice(1).map((to, i) =>
+    tube(line[i], to, (index < 3 ? type.chordD : type.braceD) / 2)))
+  for (let i = 0; i < Math.min(3, lines.length); i++) {
+    const [from, bend, to] = lines[i]
+    const oppositeBend = lines[(i + 1) % 3][1]
+    parts.push(tube(from, oppositeBend, type.braceD / 2), tube(bend, lines[(i + 1) % 3][2], type.braceD / 2))
+    for (const point of [from, to]) {
+      const origin = new THREE.Vector3(point.x, point.y, point.z)
+      const inside = new THREE.Vector3(bend.x, bend.y, bend.z).sub(origin)
+      if (inside.lengthSq() < 1e-8) continue
+      const seam = origin.clone().add(inside.setLength(type.chordD * .42))
+      parts.push(tube(origin, seam, type.chordD * .56))
+    }
+  }
   const expanded = parts.map((part) => part.toNonIndexed())
   const geometry = expanded.length ? mergeGeometries(expanded)! : new THREE.BufferGeometry()
   for (const part of [...parts, ...expanded]) part.dispose()
@@ -169,7 +183,13 @@ export function TrussMesh({ o, selected, tier }: { o: TrussObj; selected: boolea
     () => (o.triCorner ? triangularCornerGeometry(o, tier.segments) : o.piece === 'ring' ? ringTrussGeometry(o.typeId, o.ringDiameter ?? 4, tier.trussDetail, tier.segments) : o.piece === 'cube' ? cubeGeometry(o.typeId, tier.segments) : trussGeometry(o.typeId, o.length, tier.trussDetail, tier.segments)),
     [o.triCorner, o.piece, o.typeId, o.length, o.ringDiameter, tier.trussDetail, tier.segments]
   )
-  return <mesh geometry={geo} material={selected ? mats.sel : mats.alu} castShadow receiveShadow />
+  const plate = o.basePlate
+  return <group>
+    <mesh geometry={geo} material={selected ? mats.sel : mats.alu} castShadow receiveShadow />
+    {plate && <mesh position={[-plate.thickness / 2, 0, 0]} material={mats.dark} castShadow receiveShadow>
+      <boxGeometry args={[plate.thickness, plate.width, plate.depth]} />
+    </mesh>}
+  </group>
 }
 
 // ---------- hoist ----------
@@ -294,9 +314,12 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spot
     spots[Math.floor(i * spots.length / spotCount)]))
   return (
     <group>
-      {o.clampType === 'half-coupler' && <mesh position={[0, 0, .027]} rotation={[0, Math.PI / 2, 0]} material={mats.dark}>
-        <torusGeometry args={[.026, .009, 8, 16]} />
-      </mesh>}
+      {o.clampType && !o.floorMounted && o.trussMount?.fixing !== 'zip-ties' && o.trussMount?.fixing !== 'magnet' && <group>
+        <mesh position={[0, 0, .027]} rotation={[0, Math.PI / 2, 0]} material={mats.alu}>
+          <torusGeometry args={[.026, .009, 8, 18, o.clampType === 'hook' ? Math.PI * 1.45 : Math.PI * 2]} />
+        </mesh>
+        {o.clampType === 'trigger' && <mesh position={[0, .039, .025]} material={mats.dark}><boxGeometry args={[.038, .022, .023]} /></mesh>}
+      </group>}
       {ft?.renderModel && <group position={[0, 0, -h / 2]}>
         <CustomModel o={{ model: { asset: ft.renderModel }, size: { x: w, y: d, z: h }, color: '#282a30' }} selected={selected} />
       </group>}

@@ -19,6 +19,13 @@ const api = {
     ipcRenderer.invoke('file:pdf', { defaultName, html, landscape, pageSize }),
   renderPdf: (html: string): Promise<Uint8Array> => ipcRenderer.invoke('file:pdf-bytes', html),
   missingFiles: (paths: string[]): Promise<string[]> => ipcRenderer.invoke('file:missing', paths),
+  projectDirty: (dirty: boolean) => ipcRenderer.send('app:dirty', dirty),
+  cancelClose: () => ipcRenderer.send('app:close-cancelled'),
+  confirmClose: () => ipcRenderer.send('app:close-approved'),
+  onConfirmClose: (callback: () => void) => {
+    ipcRenderer.on('app:confirm-close', callback)
+    return () => { ipcRenderer.removeListener('app:confirm-close', callback) }
+  },
   readFile: (p: string) => ipcRenderer.invoke('fs:readFile', p),
   writeFile: (p: string, data: Uint8Array | string) => ipcRenderer.invoke('fs:writeFile', p, data),
   gdtfHasCreds: () => ipcRenderer.invoke('gdtf:hasCreds'),

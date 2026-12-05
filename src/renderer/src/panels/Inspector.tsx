@@ -1,3 +1,7 @@
+import { surfaceBelow } from '../engine/conflicts'
+import { validateDraft } from '../engine/drafting'
+import { createLinks } from '../engine/linkedLayout'
+import { fixtureForProject } from '../library/specRegistry'
 import { resizeRigSpan, rigConnections } from '../engine/rigLayout'
 import { originalSpecId } from '../library/specRegistry'
 import { ConnectionReviewQueue, LoadPathReview } from './LoadPathReview'
@@ -13,7 +17,7 @@ import { ProjectionFields } from './Projection'
 import { offerLedSupport } from './VenueRigging'
 import { housePoints, reviewedHousePoint } from '../engine/houseRigging'
 import { Fragment, useMemo, useState } from 'react'
-import { useStore } from '../lib/store'
+import { makeBox, useStore } from '../lib/store'
 import { SPEAKER_ROLES } from '../lib/types'
 import type { FixtureObj, HoistObj, SceneObj, SlingMaterial, SpeakerArrayObj, TrussObj, Vec3, BoxObj } from '../lib/types'
 import { HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES, findSpeaker, findTruss, bumpersFor, GENERIC_FIXTURES } from '../library/builtin'
@@ -215,6 +219,20 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
           {tt.layoutOnly ? <><span>Structural rating</span><span>Layout only</span></> : <><span>Allow. moment / shear</span><span>{tt.allowMoment} kNm / {tt.allowShear} kN</span></>}
           {analysis.towers[o.id] && <><span>Load from spans</span><span>{analysis.towers[o.id].loadKg.toFixed(1)} kg</span><span>Total to floor</span><span>{(analysis.towers[o.id].loadKg + analysis.towers[o.id].selfKg).toFixed(1)} kg</span></>}
         </div>
+        {isVertical(o) && <div className="section">
+          <h5>Base plate</h5>
+          {!o.basePlate ? <button className="btn small" onClick={() => update(o.id, {
+            basePlate: { width: .8, depth: .8, thickness: .012, weightKg: 0 },
+          })}>Add base plate</button> : <>
+            <div className="xyz">
+              {(['width', 'depth', 'thickness'] as const).map((field) => <Field key={field} label={field}>
+                <MM value={o.basePlate![field]} onChange={(value) => update(o.id, { basePlate: { ...o.basePlate!, [field]: Math.max(.001, value) } })} />
+              </Field>)}
+            </div>
+            <Field label="Plate weight"><Num value={o.basePlate.weightKg} min={0} unit="kg" onChange={(value) => update(o.id, { basePlate: { ...o.basePlate!, weightKg: Math.max(0, value) } })} /></Field>
+            <button className="btn small" onClick={() => update(o.id, { basePlate: undefined })}>Remove plate</button>
+          </>}
+        </div>}
         {isVertical(o) && analysis.towers[o.id] && <UprightStabilityCard id={o.id} analysis={analysis} />}
         {isVertical(o) && !tt.layoutOnly && <GuysEditor o={o} />}
         {!isVertical(o) && !tt.layoutOnly && <LineLoadsEditor o={o} />}
@@ -550,6 +568,30 @@ function FixtureFields({ o, analysis }: { o: FixtureObj; analysis: Analysis }) {
   const update = useStore((s) => s.updateObj)
   const ft = useStore((s) => s.project.fixtureTypes[o.typeId])
   const objects = useStore((s) => s.project.objects)
+  const available = useStore((s) => s.project.fixtureTypes)
+  const downloaded = useStore((s) => s.library.gdtfFiles)
+  const replacements = useMemo(() => [...new Map([...Object.values(available), ...downloaded].map((item) => [item.id, item])).values()]
+    .sort((a, b) => (a.manufacturer + a.name).localeCompare(b.manufacturer + b.name)), [available, downloaded])
+  const replace = (id: string) => {
+    const type = replacements.find((item) => item.id === id)
+    if (!type) return
+    const state = useStore.getState()
+    const draft = structuredClone(state.project)
+    const spec = fixtureForProject(draft.fixtureTypes, type)
+    draft.fixtureTypes[spec.id] = spec
+    const fixture = draft.objects.find((item) => item.id === o.id)
+    if (fixture?.kind !== 'fixture') return
+    const prior = ft?.modes.find((mode) => mode.name === o.mode)
+    const mode = spec.modes.find((entry) => entry.name === prior?.name && entry.footprint === prior.footprint) ??
+      spec.modes.find((entry) => entry.footprint === prior?.footprint) ?? spec.modes[0]
+    fixture.typeId = spec.id
+    fixture.mode = mode?.name ?? 'Default'
+    try {
+      validateDraft(state.project, draft)
+      state.commit((project) => { project.objects = draft.objects; project.fixtureTypes = draft.fixtureTypes })
+      state.setStatus('Replaced fixture ' + o.fid + ' with ' + spec.name + '.')
+    } catch (error) { state.setStatus((error as Error).message) }
+  }
   const focus = useMemo(() => objects.filter((x) => x.kind === 'focus'), [objects])
   const u = (patch: Partial<FixtureObj>) => update(o.id, patch)
   return (
@@ -562,6 +604,10 @@ function FixtureFields({ o, analysis }: { o: FixtureObj; analysis: Analysis }) {
           <span>Photometrics</span><span><Photometrics typeId={o.typeId} /></span>
           <span>Hangs on</span><span>{analysis.attached[o.id] ? useStore.getState().project.objects.find((x) => x.id === analysis.attached[o.id])?.name ?? analysis.attached[o.id] : <span className="warn">nothing</span>}</span>
         </div>
+        <Field label="Replace fixture"><select value="" onChange={(event) => replace(event.target.value)}>
+          <option value="">Choose a fixture type…</option>
+          {replacements.filter((item) => item.id !== o.typeId).map((item) => <option key={item.id} value={item.id}>{item.manufacturer} {item.name}</option>)}
+        </select></Field>
         <Field label="Fixture ID"><Num value={o.fid} onChange={(fid) => u({ fid })} /></Field>
         <Field label="Unit #"><Num value={o.unit} onChange={(unit) => u({ unit })} /></Field>
         <Field label="Position"><Txt value={o.position ?? ''} onChange={(position) => u({ position })} placeholder="e.g. LX1" /></Field>
@@ -576,9 +622,9 @@ function FixtureFields({ o, analysis }: { o: FixtureObj; analysis: Analysis }) {
           <div className="row"><Num value={o.universe} min={1} onChange={(universe) => u({ universe })} /><Num value={o.address} min={0} max={512} onChange={(address) => u({ address })} /></div>
         </Field>
         <Field label="Clamp hardware"><select value={o.clampType ?? ''} onChange={(e) => {
-          const clampType = e.target.value === 'half-coupler' ? 'half-coupler' : undefined
+          const clampType = (['half-coupler', 'hook', 'trigger'].includes(e.target.value) ? e.target.value : undefined) as FixtureObj['clampType']
           u({ clampType, ...(clampType && o.trussMount ? { trussMount: { ...o.trussMount, fixing: 'clamp' } } : {}) })
-        }}><option value="">Weight allowance only</option><option value="half-coupler">Standard half coupler</option></select></Field>
+        }}><option value="">Weight allowance only</option><option value="half-coupler">O clamp / half coupler</option><option value="hook">Hook clamp</option><option value="trigger">Trigger clamp</option></select></Field>
         <Field label="Clamp weight"><Num value={o.clampKg} unit="kg" step={0.1} onChange={(clampKg) => u({ clampKg })} /></Field>
       </div>
       <div className="section">
@@ -787,11 +833,37 @@ function SeatFields({ o }: { o: BoxObj }) {
   )
 }
 
+function BeamClampPicker({ beam }: { beam: BoxObj }) {
+  const [station, setStation] = useState(beam.size.x / 2)
+  return <div className="section">
+    <Field label="Clamp from beam start"><MM value={station} onChange={(value) => setStation(Math.min(beam.size.x, Math.max(0, value)))} /></Field>
+    <button className="btn small" onClick={() => {
+      const state = useStore.getState()
+      const heading = beam.rot.z * Math.PI / 180
+      const offset = Math.min(beam.size.x, station) - beam.size.x / 2
+      const clamp = makeBox('I-beam clamp', {
+        x: beam.pos.x + offset * Math.cos(heading), y: beam.pos.y + offset * Math.sin(heading),
+        z: beam.pos.z - beam.size.z / 2 - .045,
+      }, { x: .14, y: beam.size.y + .04, z: .15 }, 'set', '#414d5c', beam.layer)
+      clamp.shape = 'beam-clamp'
+      clamp.rot = { ...beam.rot }
+      state.commit((p) => {
+        p.objects.push(clamp)
+        p.layoutLinks = createLinks(p, beam.id, [clamp.id], 'offset', uid)
+      })
+      state.select([clamp.id])
+    }}>Add I-beam clamp</button>
+    <p className="hint">Layout hardware. For a hoist load, select a verified beam clamp in its roof attachment stack.</p>
+  </div>
+}
+
 function BoxFields({ o }: { o: BoxObj }) {
   const update = useStore((s) => s.updateObj)
   return (
     <div className="section">
       <h4>Object</h4>
+      {o.shape === 'i-beam' && <BeamClampPicker key={o.id} beam={o} />}
+
       <Field label="Size" unit="mm">
         <div className="xyz">
           <MM value={o.size.x} onChange={(x) => update(o.id, { size: { ...o.size, x } })} />
@@ -868,6 +940,13 @@ function SetFields({ o }: { o: BoxObj }) {
   const update = useStore((s) => s.updateObj)
   return (
     <>
+      {o.cameraSymbol && <div className="section">
+        <h4>{o.cameraSymbol.ptz ? 'PTZ camera' : 'Camera'}</h4>
+        <Field label="Show sight lines"><input type="checkbox" checked={o.cameraSymbol.show !== false} onChange={(event) => update(o.id, { cameraSymbol: { ...o.cameraSymbol!, show: event.target.checked } })} /></Field>
+        <Field label="Focal length"><Num value={o.cameraSymbol.focalMm ?? 12} min={1} unit="mm" onChange={(focalMm) => update(o.id, { cameraSymbol: { ...o.cameraSymbol!, focalMm: Math.max(1, focalMm) } })} /></Field>
+        <Field label="Lens tilt"><Num value={o.cameraSymbol.tilt ?? 0} min={-89} max={89} unit="°" onChange={(tilt) => update(o.id, { cameraSymbol: { ...o.cameraSymbol!, tilt } })} /></Field>
+      </div>}
+
       <Field label="Shape">
         <select value={o.shape ?? 'box'} onChange={(e) => update(o.id, { shape: e.target.value as BoxObj['shape'] })}>
           <option value="box">Block / riser</option>
@@ -971,8 +1050,8 @@ function DirectMountFields({ objects }: { objects: SceneObj[] }) {
   const updateMany = useStore((s) => s.updateMany)
   const ids = objects.map((o) => o.id)
   const first = objects[0]
-  const mode = first.directMount?.surface ?? ''
-  const mixed = objects.some((o) => (o.directMount?.surface ?? '') !== mode)
+  const mode = first.kind === 'fixture' && first.floorMounted ? 'floor' : first.directMount?.surface ?? ''
+  const mixed = objects.some((o) => (o.kind === 'fixture' && o.floorMounted ? 'floor' : o.directMount?.surface ?? '') !== mode)
   const mount = objects.length === 1 ? first.directMount : undefined
   const change = (patch: Partial<NonNullable<SceneObj['directMount']>>) => updateMany(ids, (o) => {
     if (o.directMount) o.directMount = { ...o.directMount, ...patch }
@@ -982,6 +1061,14 @@ function DirectMountFields({ objects }: { objects: SceneObj[] }) {
     <Field label="Support"><select value={mixed ? 'mixed' : mode} onChange={(e) => {
       const surface = e.target.value
       updateMany(ids, (o) => {
+        if (o.kind === 'fixture') {
+          o.floorMounted = surface === 'floor'
+          if (o.floorMounted) {
+            delete o.trussMount
+            o.pos.z = surfaceBelow(useStore.getState().project, { ...o.pos, z: 50 })
+            o.rot = { ...o.rot, x: 180, y: 0 }
+          }
+        }
         if (surface !== 'ceiling' && surface !== 'wall') { delete o.directMount; return }
         if (o.directMount?.surface !== surface) o.directMount = { surface }
         delete o.trussMount
@@ -989,6 +1076,7 @@ function DirectMountFields({ objects }: { objects: SceneObj[] }) {
     }}>
       {mixed && <option value="mixed" disabled>Mixed supports</option>}
       <option value="">Standard placement</option>
+      {objects.every((o) => o.kind === 'fixture') && <option value="floor">Floor or stage deck</option>}
       <option value="ceiling">Direct to ceiling</option>
       <option value="wall">Direct to wall</option>
     </select></Field>

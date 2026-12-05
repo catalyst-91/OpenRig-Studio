@@ -325,6 +325,8 @@ function SetDesign() {
   return (
     <div className="section">
       <h4>Set design</h4>
+      <Field label="Wall height"><MM value={opt.height} onChange={(height) => setOpt({ ...opt, height: Math.max(.1, height) })} /></Field>
+      <button className="btn" onClick={() => set({ camView: 'top', placing: undefined, runTool: { kind: 'wall', elevation: opt.height } })}>Draw wall</button>
       <div className="set-pick">
         {SET_PIECES.map((x) => (
           <button key={x.id} className="btn small" {...sceneryDrag(() => makeSetPiece(x.id, stageTop(objects)))} onClick={() => addObjects(makeSetPiece(x.id, stageTop(objects)))}>{x.label}</button>
@@ -466,7 +468,7 @@ function TrussStep() {
         </div>
         <div className="list" style={{ maxHeight: 280 }}>
           {TRUSS_TYPES.map((t) => (
-            <div key={t.id} {...placementDrag({ kind: 'truss', typeId: t.id, vertical })} className={`li${placing?.typeId === t.id ? ' on' : ''}`} onClick={() => set({ placing: { kind: 'truss', typeId: t.id, vertical }, status: `Click in the view to place ${vertical ? 'an upright' : 'a run'} of ${t.model}` })}>
+            <div key={t.id} {...placementDrag({ kind: 'truss', typeId: t.id, vertical })} className={`li${placing?.typeId === t.id ? ' on' : ''}`} onClick={() => { setQ((current) => ({ ...current, type: t.id })); set({ placing: { kind: 'truss', typeId: t.id, vertical }, status: `Click in the view to place ${vertical ? 'an upright' : 'a run'} of ${t.model}` }) }}>
               <Tile cat="truss">{vertical ? <Glyph.upright /> : <Glyph.truss />}</Tile>
               <div className="t"><div className="a">{t.maker} {t.model}</div><div className="b">{t.layoutOnly ? 'Layout geometry only' : `${t.weightPerM} kg/m · M ${t.allowMoment} kNm · V ${t.allowShear} kN`}</div></div>
               {t.sourceUrl && <a href={t.sourceUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Specs ↗</a>}
@@ -477,8 +479,10 @@ function TrussStep() {
         <p className="hint" style={{ marginTop: 6 }}>Allowable values are indicative. Enter your manufacturer's certified figures for sign-off.</p>
       </div>
       <div className="section">
-        <h4>Quick straight run</h4>
-        <Field label="Type"><select value={q.type} onChange={(e) => setQ({ ...q, type: e.target.value })}>{TRUSS_TYPES.map((t) => <option key={t.id} value={t.id}>{t.maker} {t.model}</option>)}</select></Field>
+        <h4>Draw or add a straight run</h4>
+        <Field label="Type"><select value={q.type} onChange={(e) => setQ({ ...q, type: e.target.value })}>{TRUSS_TYPES.map((t) => <option key={t.id} value={t.id}>{t.fifthChord ? '5 chord' : t.shape} · {t.maker} {t.model}</option>)}</select></Field>
+        <button className="btn primary" onClick={() => set({ camView: 'top', placing: undefined, runTool: { kind: 'truss', typeId: q.type, elevation: q.trim } })}>Draw truss line</button>
+        <button className="btn" onClick={() => set({ camView: 'top', placing: undefined, runTool: { kind: 'steel', elevation: q.trim } })}>Draw ceiling I-beam at trim</button>
         <Field label="Length"><MM value={q.len} onChange={(len) => setQ({ ...q, len })} /></Field>
         <Field label="Trim"><MM value={q.trim} onChange={(trim) => setQ({ ...q, trim })} /></Field>
         <Field label="Upstage Y"><MM value={q.y} onChange={(y) => setQ({ ...q, y })} /></Field>
@@ -514,7 +518,7 @@ function TrussJoints() {
   const select = useStore((s) => s.select)
   const openFit = useStore((s) => s.openCouplerFit)
   const selection = useStore((s) => s.selection)
-  const list = useMemo(() => findJoints(p), [p])
+  const list = useMemo(() => findJoints(p, undefined, .35, true), [p])
   const crossings = useMemo(() => findCouplerCrossings(p, selection, (truss) =>
     p.layers.find((layer) => layer.name === truss.layer)?.visible !== false), [p, selection])
   return (

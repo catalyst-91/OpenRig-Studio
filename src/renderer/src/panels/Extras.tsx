@@ -82,6 +82,7 @@ export function JoinPrompt() {
   const p = useStore((s) => s.project)
   const set = useStore((s) => s.set)
   const join = useStore((s) => s.joinTrusses)
+  const [fitLength, setFitLength] = useState(true)
   if (!j) return null
   const A = p.objects.find((o) => o.id === j.a)
   const B = p.objects.find((o) => o.id === j.b)
@@ -98,17 +99,18 @@ export function JoinPrompt() {
         <div className="hint" style={{ marginTop: 4 }}>
           {upLen != null
             ? `${B.name} moves under the corner and becomes ${Math.round(upLen * 1000)} mm long so it stands on the floor (was ${Math.round(B.length * 1000)} mm).`
-            : `${B.name} and anything hung on it move to meet the corner. Both truss lengths stay the same.`}
+            : `${B.name} and anything hung on it move to meet the corner. Review the updated run makeup in the Inspector.`}
         </div>
       </div>
       <div className="btns" style={{ justifyContent: 'flex-end' }}>
-        <button className="btn small" onClick={() => set({ joinPrompt: null })}>Not now</button>
+        {upLen == null && <label className="chk"><input type="checkbox" checked={fitLength} onChange={(event) => setFitLength(event.target.checked)} /> Fit run length</label>}
+        <button className="btn small" onClick={() => useStore.getState().dismissCorner()}>Not now</button>
         <button className="btn small" onClick={() => { set({ joinPrompt: null, status: 'Corner prompts turned off (turn back on in Truss).' }); useStore.getState().setUi({ askJoins: false }) }}>Don't ask again</button>
-        <button className={j.triangular ? 'btn small' : 'btn small primary'} autoFocus={!j.triangular} onClick={() => join(j)}>Add cube & join</button>
+        <button className={j.triangular ? 'btn small' : 'btn small primary'} autoFocus={!j.triangular} onClick={() => join(j, false, fitLength)}>Add cube & join</button>
         {crossing && <button className="btn small" onClick={() => useStore.getState().openCouplerFit(A.id, B.id)}>
           {crossing.kind === 'fixed' ? 'Review 90° coupler' : 'Review swivel coupler'}
         </button>}
-        {j.triangular && <button className="btn small primary" autoFocus onClick={() => join(j, true)}>Add triangular corner & join</button>}
+        {j.triangular && <button className="btn small primary" autoFocus onClick={() => join(j, true, fitLength)}>Add triangular corner & join</button>}
       </div>
     </div>
   )
@@ -121,10 +123,10 @@ export function ResizePrompt() {
   const set = useStore((s) => s.set)
   const setUi = useStore((s) => s.setUi)
   const joinOpen = useStore((s) => !!s.joinPrompt)
-  if (!rs?.length) return null
+  if (joinOpen || !rs?.length) return null
   const verb = (r: { from: number; to: number }) => (r.to > r.from ? 'Stretch' : 'Shorten')
   return (
-    <div className="join-prompt resize-prompt" style={joinOpen ? { top: 170 } : undefined}>
+    <div className="join-prompt resize-prompt">
       <div className="jp-t">{rs[0].reason === 'follow' ? 'Keep joined truss joined?' : 'Close the gap between trusses?'}</div>
       <div className="jp-b">
         {rs.map((r) => (
