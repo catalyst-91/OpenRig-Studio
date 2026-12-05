@@ -205,7 +205,7 @@ function buildModel(p: Project, a: Analysis): Model {
   const memberNodes = new Map<string, number[]>()
   const hoistNode = new Map<string, number>(), baseNode = new Map<string, number>()
   const trusses = p.objects.filter((o): o is TrussObj => o.kind === 'truss' && !o.directMount && !o.ballastFor && !findTruss(o.typeId).layoutOnly && o.piece !== 'ring')
-  const beams = trusses.filter(isBeam), towers = trusses.filter(isVertical), cubes = trusses.filter(isCube)
+  const beams = trusses.filter(isBeam), towers = trusses.filter(isVertical), cubes = trusses.filter((t) => isCube(t) && !t.triCorner)
   const hoists = new Map(p.objects.filter((o): o is HoistObj => o.kind === 'hoist').map((h) => [h.id, h]))
   const towerIds = new Set(towers.map((t) => t.id))
   const addElem = (na: number, nb: number, obj: string, typeId: string | undefined, rigid = false) => {

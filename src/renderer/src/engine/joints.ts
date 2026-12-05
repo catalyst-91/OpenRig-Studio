@@ -1,5 +1,7 @@
 // Truss joints: finds truss ends that meet at an angle (tower + horizontal, or a corner)
 // and joins them with a corner cube (box corner / universal junction block).
+import { Euler, Vector3 } from 'three'
+import { sectionChords } from './trussChords'
 import type { Project, TrussObj, Vec3 } from '../lib/types'
 import { findTruss } from '../library/builtin'
 
@@ -28,6 +30,35 @@ export function trussEnds3(t: TrussObj): [Vec3, Vec3] {
   return [t.pos, add(t.pos, mul(trussAxis(t), t.length))]
 }
 
+/** The three chord paths and the two triangular flanges, in corner-local coordinates. */
+export function triangularCornerLines(t: TrussObj) {
+  if (!t.triCorner || t.triCorner.a.length !== 3 || t.triCorner.b.length !== 3) return []
+  const { a, b } = t.triCorner
+  const centre = { x: t.length / 2, y: 0, z: 0 }
+  const axis = (face: Vec3[]) => {
+    const mid = mul(face.reduce(add), 1 / 3)
+    const towards = sub(centre, mid)
+    return mul(towards, 1 / (len(towards) || 1))
+  }
+  const u = axis(a), v = axis(b)
+  const along = dot(u, v)
+  const permutations = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
+  const mates = permutations.map((order) => {
+    let score = 0
+    const paths = a.map((from, i) => {
+      const to = b[order[i]]
+      const delta = sub(to, from)
+      const divisor = Math.max(.01, 1 - along * along)
+      const p = add(from, mul(u, (dot(delta, u) - along * dot(delta, v)) / divisor))
+      const q = add(to, mul(v, (along * dot(delta, u) - dot(delta, v)) / divisor))
+      score += len(sub(p, q)) * 2 + len(sub(p, from)) + len(sub(q, to))
+      return [from, mul(add(p, q), .5), to]
+    })
+    return { score, paths }
+  }).sort((x, y) => x.score - y.score)[0]
+  return [...mates.paths, [...a, a[0]], [...b, b[0]]]
+}
+
 /** New upright length if joining would stand it on the floor (null if B keeps its length). */
 export function uprightLengthAfter(p: Project, j: JointCandidate): number | null {
   const A = p.objects.find((o) => o.id === j.a) as TrussObj | undefined
@@ -45,6 +76,7 @@ export interface JointCandidate {
   kb: 0 | 1
   gap: number // m between the two ends now
   kind: 'tower' | 'corner'
+  triangular?: boolean
   label: string
 }
 
@@ -86,7 +118,9 @@ export function findJoints(p: Project, movedId?: string, reach = 1.5): JointCand
           let a = A, b = B, kaa = ka, kbb = kb
           if (!movedId && isVertical(B) && !isVertical(A)) [a, b, kaa, kbb] = [B, A, kb, ka]
           const tower = isVertical(a) || isVertical(b)
-          out.push({ a: a.id, ka: kaa, b: b.id, kb: kbb, gap, kind: tower ? 'tower' : 'corner', label: `${b.name} meets ${a.name}` })
+          const triangular = findTruss(A.typeId).shape === 'tri' && findTruss(B.typeId).shape === 'tri' &&
+            Math.abs(dot(ua, ub)) <= Math.sin(D2R)
+          out.push({ triangular, a: a.id, ka: kaa, b: b.id, kb: kbb, gap, kind: tower ? 'tower' : 'corner', label: `${b.name} meets ${a.name}` })
         }
     }
   return out.sort((x, y) => x.gap - y.gap)
@@ -96,7 +130,7 @@ export function findJoints(p: Project, movedId?: string, reach = 1.5): JointCand
  * Adds a corner cube at A's end and moves B (with everything hung on it) so its end butts the cube face.
  * Mutates the project draft. Both truss lengths are kept, so stock sections stay valid.
  */
-export function applyJoint(p: Project, j: JointCandidate, alsoMove: string[] = [], newId: () => string): TrussObj | null {
+export function applyJoint(p: Project, j: JointCandidate, alsoMove: string[] = [], newId: () => string, triangular = false): TrussObj | null {
   const A = p.objects.find((o) => o.id === j.a) as TrussObj | undefined
   const B = p.objects.find((o) => o.id === j.b) as TrussObj | undefined
   if (!A || !B) return null
@@ -104,6 +138,8 @@ export function applyJoint(p: Project, j: JointCandidate, alsoMove: string[] = [
   const d = findTruss(typeId).depth
   const ua = mul(trussAxis(A), j.ka === 1 ? 1 : -1) // pointing out of A at the joint end
   const ub = mul(trussAxis(B), j.kb === 1 ? 1 : -1)
+  const typeA = findTruss(A.typeId), typeB = findTruss(B.typeId)
+  if (triangular && (typeA.shape !== 'tri' || typeB.shape !== 'tri' || Math.abs(dot(ua, ub)) > Math.sin(D2R))) return null
   const endA = trussEnds3(A)[j.ka]
   const centre = add(endA, mul(ua, d / 2))
   const endB = trussEnds3(B)[j.kb]
@@ -124,10 +160,10 @@ export function applyJoint(p: Project, j: JointCandidate, alsoMove: string[] = [
   }
   // cube aligned with whichever member is horizontal
   const horiz = isVertical(A) ? B : A
-  const rot = { x: 0, y: 0, z: horiz.rot.z }
+  const rot = { x: 0, y: 0, z: triangular ? 0 : horiz.rot.z }
   const cube: TrussObj = {
     id: newId(),
-    name: `Cube ${p.objects.filter((o) => o.kind === 'truss' && o.piece === 'cube').length + 1}`,
+    name: `${triangular ? 'Triangle corner' : 'Cube'} ${p.objects.filter((o) => o.kind === 'truss' && o.piece === 'cube').length + 1}`,
     kind: 'truss',
     piece: 'cube',
     layer: A.layer,
@@ -137,6 +173,15 @@ export function applyJoint(p: Project, j: JointCandidate, alsoMove: string[] = [
     rot,
     extraKg: 0
   } as TrussObj
+  if (triangular) {
+    const flange = (run: TrussObj, end: 0 | 1) => {
+      const rotation = new Euler(run.rot.x * D2R, run.rot.y * D2R, run.rot.z * D2R)
+      const local = sub(trussEnds3(run)[end], cube.pos)
+      return sectionChords(findTruss(run.typeId)).map(({ y, z }) =>
+        add(local, new Vector3(0, y, z).applyEuler(rotation)))
+    }
+    cube.triCorner = { a: flange(A, j.ka), b: flange(B, j.kb) }
+  }
   p.objects.push(cube)
   return cube
 }

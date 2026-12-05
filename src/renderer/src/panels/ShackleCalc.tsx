@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import type { Analysis } from '../engine/analysis'
 import { checkShackles, shackleAngles, shackleSource } from '../engine/rigHardwareSelection'
-import { useStore } from '../lib/store'
+import { uid, useStore } from '../lib/store'
 import { Field, Num } from './ui'
 
 export function ShackleCalc({ analysis }: { analysis: Analysis }) {
   const objects = useStore((s) => s.project.objects)
   const [source, setSource] = useState('')
+  const [location, setLocation] = useState('')
+  const [message, setMessage] = useState('')
   const [demand, setDemand] = useState(0)
   const [angle, setAngle] = useState(0)
   const [centred, setCentred] = useState(false)
@@ -26,6 +28,7 @@ export function ShackleCalc({ analysis }: { analysis: Analysis }) {
       </select></Field>
       {result ? <p>Roof-side design load {load.toFixed(1)} kg, including motor and rigging weight.</p>
         : <Field label="Design load at this shackle"><Num value={demand} min={0} unit="kg" onChange={setDemand} /></Field>}
+      {!result && <Field label="Schedule location"><input value={location} maxLength={100} onChange={(e) => setLocation(e.target.value)} placeholder="Drawing label or connection" /></Field>}
       <Field label="Angle from shackle in-line axis"><Num value={angle} min={0} max={90} unit="°" onChange={setAngle} /></Field>
       <Field label="Mating hole diameter (optional)"><Num value={hole} min={0} unit="mm" onChange={setHole} /></Field>
       <Field label="Mating plate thickness (optional)"><Num value={plate} min={0} unit="mm" onChange={setPlate} /></Field>
@@ -45,11 +48,21 @@ export function ShackleCalc({ analysis }: { analysis: Analysis }) {
       </svg>
       {checked ? <>
         <p>Crosby G-2130 bolt-type bow shackles · {(checked.factor * 100).toFixed(0)}% of nominal WLL at this angle</p>
-        {checked.candidates.length ? <div className="production-table"><table><thead><tr><th>Stock / size</th><th>Adjusted kg</th><th>Pin / min. opening mm</th></tr></thead><tbody>
+        {checked.candidates.length ? <div className="production-table"><table><thead><tr><th>Stock / size</th><th>Adjusted kg</th><th>Pin / min. opening mm</th><th>Schedule</th></tr></thead><tbody>
           {checked.candidates.slice(0, 3).map((shackle) => <tr key={shackle.id}><td>{shackle.id} · {shackle.size}″</td>
-            <td>{Math.round(shackle.adjustedKg)}</td><td>{shackle.pinMm} / {shackle.openingMm}</td></tr>)}
+            <td>{Math.round(shackle.adjustedKg)}</td><td>{shackle.pinMm} / {shackle.openingMm}</td>
+            <td><button className="btn small" disabled={!result && !location.trim()} onClick={() => {
+              useStore.getState().commit((p) => {
+                const schedule = (p.riggingHardware ??= {})
+                const shackles = (schedule.shackles ??= [])
+                shackles.push({ id: uid(), location: location.trim(), hoistId: result ? source : undefined,
+                  part: shackle.id, demandKg: load, angle, holeMm: hole, plateMm: plate })
+              })
+              setMessage('Added ' + shackle.id + ' to the rigging hardware schedule.')
+            }}>Add to schedule</button></td></tr>)}
         </tbody></table></div> : <p className="warn">No catalogue candidate meets the entered load and dimensions.</p>}
       </> : <p className="hint">Confirm the single in-plane pull and enter a positive load to see candidates. Multi-leg, eccentric and out-of-plane loading require separate review.</p>}
+      {message && <p role="status">{message}</p>}
       <p className="hint">Check actual pin and bow fit, contact, and part markings before using a candidate.</p>
       <div className="btns">
         <a className="btn small" href={shackleSource} target="_blank" rel="noreferrer">Manufacturer sizes</a>

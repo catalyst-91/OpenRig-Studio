@@ -39,6 +39,16 @@ const clampStation = (t: TrussObj, value: number) => Math.max(0, Math.min(chordL
 const euler = (t: Pick<SceneObj, 'rot'>) => new Euler(t.rot.x * Math.PI / 180, t.rot.y * Math.PI / 180, t.rot.z * Math.PI / 180)
 const round = (n: number) => Math.round(n * 1000) / 1000
 
+/** Set the triangle’s apex relative to world vertical without changing the span axis. */
+export function triangleRoll(t: TrussObj, apexUp: boolean): Vec3 | undefined {
+  const q = new Quaternion().setFromEuler(euler(t))
+  const up = new Vector3(0, 0, apexUp ? 1 : -1).applyQuaternion(q.clone().invert())
+  if (Math.hypot(up.y, up.z) < .001) return undefined
+  q.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.atan2(-up.y, up.z)))
+  const rot = new Euler().setFromQuaternion(q)
+  return { x: rot.x * 180 / Math.PI, y: rot.y * 180 / Math.PI, z: rot.z * 180 / Math.PI }
+}
+
 export function defaultChord(t: TrussObj) {
   return trussChords(t).find((c) => c.id === 'bottom-centre') ?? [...trussChords(t)].sort((a, b) => a.z - b.z)[0]
 }

@@ -676,3 +676,13 @@ table.keys td:first-child { width: 150px; }
 .load-path li { position: relative; margin: 0; padding: 5px 6px 7px 13px; border-left: 2px solid #526e88; }
 .load-path li::before { content: ''; position: absolute; left: -5px; top: 11px; width: 8px; height: 8px; border-radius: 50%; background: #7eb3dd; }
 .load-path small { display: block; margin-top: 3px; }
+
+.check-mark.has-details { pointer-events: auto; cursor: help; }
+.rig-layout-card { border: 1px solid var(--line, #3a424d); border-radius: 6px; padding: 10px; }
+.rig-layout-card summary { cursor: pointer; font-weight: 600; }
+
+.doc-view .hardware-schedule { table-layout: fixed; overflow-wrap: anywhere; }
+.doc-view .hardware-schedule th:first-child { width: 34%; }
+.doc-view .hardware-schedule input { width: 100%; min-width: 0; }
+.doc-view details.sheet > summary { cursor: pointer; }
+.doc-view details.sheet .chk { color: #282d35; }

@@ -1,5 +1,5 @@
 import { LoadPathOverlay } from './LoadPathOverlay'
-import { inspectCoupler } from '../engine/rigHardwareSelection'
+import { couplerCrossing, inspectCoupler } from '../engine/rigHardwareSelection'
 import { arrangeFixtures, assertMovable, connectedIds, moveRig, rigConnections, rigTransform } from '../engine/rigLayout'
 import { validateDraft } from '../engine/drafting'
 import { stageBoxFor } from '../library/db/stageBoxes'
@@ -144,11 +144,11 @@ function Capture() {
 
 const utilColor = (u: number) => (u > 1 ? '#d64545' : u > 0.85 ? '#e0a030' : u > 0.6 ? '#c9c34a' : '#4fae6a')
 
-const NO_MARKS: Record<string, 'error' | 'warn'> = {}
+const NO_MARKS: Record<string, { level: 'error' | 'warn'; text?: string }> = {}
 const VIEW_LABEL: Record<CamView, string> = { persp: 'Perspective', top: 'Top', front: 'Front', side: 'Side', iso: 'Isometric' }
 
 export function Viewport3D({ analysis, checkMarks, paused = false }: {
-  analysis: Analysis; checkMarks: Record<string, 'error' | 'warn'>; paused?: boolean
+  analysis: Analysis; checkMarks: Record<string, { level: 'error' | 'warn'; text?: string }>; paused?: boolean
 }) {
   const layout = useStore((s) => s.viewLayout)
   const paneViews = useStore((s) => s.paneViews)
@@ -174,7 +174,7 @@ export function Viewport3D({ analysis, checkMarks, paused = false }: {
 }
 
 function Pane({ analysis, checkMarks, paused, primary, view }: {
-  analysis: Analysis; checkMarks: Record<string, 'error' | 'warn'>; paused?: boolean; primary: boolean; view: CamView
+  analysis: Analysis; checkMarks: Record<string, { level: 'error' | 'warn'; text?: string }>; paused?: boolean; primary: boolean; view: CamView
 }) {
   const tierName = useStore((s) => s.tier)
   const tierAuto = useStore((s) => s.tierAuto)
@@ -193,7 +193,7 @@ function Pane({ analysis, checkMarks, paused, primary, view }: {
         shadows={tier.shadows && (renderMode === 'render' || renderMode === 'real') ? 'percentage' : false}
         dpr={tier.dpr}
         gl={{ antialias: tier.antialias, preserveDrawingBuffer: true, toneMapping: renderMode === 'render' || renderMode === 'real' ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping }}
-        onPointerMissed={(e) => e.button === 0 && !useStore.getState().placing && !useStore.getState().measure && set({ selection: [] })}
+        onPointerMissed={(e) => e.target instanceof HTMLCanvasElement && e.button === 0 && !useStore.getState().placing && !useStore.getState().measure && set({ selection: [] })}
       >
         {primary && <Capture />}
         {primary && <CameraSync />}
@@ -740,13 +740,13 @@ function WhiteWireframe({ groups, selection }: {
   return null
 }
 
-function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analysis; checkMarks: Record<string, 'error' | 'warn'>; primary?: boolean; view: CamView }) {
+function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analysis; checkMarks: Record<string, { level: 'error' | 'warn'; text?: string }>; primary?: boolean; view: CamView }) {
   const project = useStore((s) => s.project)
   const directDrag = useStore((s) => s.directDrag)
   const measureScan = useStore((s) => s.measure)
   const { gl, camera, scene } = useThree()
   const controls = useThree((state) => state.controls) as { enabled: boolean } | null
-  const drag = useRef<{ id: string; object: THREE.Group; plane: THREE.Plane; start: THREE.Vector3; origin: THREE.Vector3 } | null>(null)
+  const drag = useRef<{ id: string; object: THREE.Group; plane: THREE.Plane; start: THREE.Vector3; origin: THREE.Vector3; ids: Set<string> } | null>(null)
   const drawingCable = useStore((s) => s.drawingCable)
   const showCables = useStore((s) => s.showCables)
   const cableRoute = useStore((s) => s.cableRoute)
@@ -785,8 +785,13 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
     return new Set(fx.sort((a, b) => b.intensity - a.intensity).slice(0, tier.maxSpotLights).map((f) => f.id))
   }, [project.objects, mode, tier.maxSpotLights])
 
-  const single = selection.length === 1 ? selection[0] : null
+  const single = selection[0] ?? null
   const selectedObject = project.objects.find((o) => o.id === single)
+  const secondTruss = selection.length === 2 ? project.objects.find((o) => o.id === selection[1]) : undefined
+  const crossing = primary && selectedObject?.kind === 'truss' && secondTruss?.kind === 'truss' && layerVis[selectedObject.layer] !== false &&
+    layerVis[secondTruss.layer] !== false && !project.trussCouplers?.some((joint) =>
+      joint.b && selection.includes(joint.a.trussId) && selection.includes(joint.b.trussId))
+    ? couplerCrossing(selectedObject, secondTruss) : undefined
   const showTransform = primary && !!selectedObject && !isLocked(project, selectedObject) && !drawingCable && !placing && !measureScan
   const centrePivot = gizmo === 'rotate' && selectedObject?.kind === 'truss' &&
     selectedObject.piece !== 'cube' && selectedObject.piece !== 'ring' ? selectedObject.length / 2 : 0
@@ -833,7 +838,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
       if (e.button === 0) addMeasurePoint({ x: e.point.x, y: -e.point.z, z: e.point.y })
       return
     }
-    if (directDrag && e.button === 0) {
+    if (directDrag && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
       const object = refs.current[id]
       const obj = project.objects.find((o) => o.id === id)
       if (object && obj && !isLocked(project, obj)) {
@@ -842,13 +847,30 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
         const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, e.point)
         const start = e.ray.intersectPlane(plane, new THREE.Vector3())
         if (start) {
+          const ids = transformIds(id)
+          if (ids.size > 1) {
+            try { assertMovable(project, ids) }
+            catch (error) { useStore.getState().setStatus((error as Error).message); return }
+          }
           ;(e.target as Element | null)?.setPointerCapture(e.pointerId)
-          drag.current = { id, object, plane, start, origin: object.position.clone() }
+          drag.current = { id, object, plane, start, origin: object.position.clone(), ids }
           if (controls) controls.enabled = false
         }
       }
     }
-    select([id], e.shiftKey || e.metaKey || e.ctrlKey)
+    const additive = e.shiftKey || e.metaKey || e.ctrlKey
+    if (!directDrag || additive || !selection.includes(id)) select([id], additive)
+  }
+
+  const transformIds = (id: string) => {
+    const ids = new Set(selection.includes(id) ? selection : [id])
+    const connectedStarts = project.objects.filter((object) => ids.has(object.id) &&
+      (transformConnected || object.kind === 'truss'))
+    if (connectedStarts.length) {
+      const graph = rigConnections(project, analysis.attached)
+      for (const object of connectedStarts) for (const member of connectedIds(graph, object.id)) ids.add(member)
+    }
+    return ids
   }
 
   const commitTransform = (object = target, id = single, moving = gizmo === 'translate') => {
@@ -861,13 +883,13 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
     const changedPosition = pos.x !== o.pos.x || pos.y !== o.pos.y || pos.z !== o.pos.z
     if (!changedPosition && rot.x === o.rot.x && rot.y === o.rot.y && rot.z === o.rot.z) return
     const state = useStore.getState()
-    if (transformConnected) {
-      const ids = liveRig.current ?? connectedIds(rigConnections(project, analysis.attached), id)
+    {
+      const ids = liveRig.current ?? transformIds(id)
       if (ids.size > 1) {
         try {
           const draft = moveRig(project, o, ids, pos, rot)
           state.commit((p) => { p.objects = draft.objects })
-          state.setStatus('Transformed ' + ids.size + ' connected objects.')
+          state.setStatus('Transformed ' + ids.size + ' objects together.')
         } catch (error) {
           syncRigPreview(ids)
           if (centrePivot && target) {
@@ -1235,6 +1257,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
               const sn = snap || .001
               const round = (v: number) => Math.round(v / sn) * sn
               active.object.position.set(round(active.origin.x + delta.x), round(active.origin.y - delta.z), round(active.origin.z + delta.y))
+              if (active.ids.size > 1) syncRigPreview(active.ids, rigTransform(o, active.object.position, o.rot), o.id)
             }}
             onPointerUp={(e) => {
               const active = drag.current
@@ -1247,7 +1270,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
             }}
             onLostPointerCapture={() => {
               if (drag.current?.id !== o.id) return
-              drag.current.object.position.copy(drag.current.origin)
+              syncRigPreview(drag.current.ids)
               drag.current = null
               if (controls) controls.enabled = true
             }}
@@ -1268,8 +1291,8 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
               </div>
             </Html>}
             {checkMarks[o.id] && <Html position={[0, 0, o.kind === 'box' ? o.size.z / 2 + .15 : .45]} center
-              className={'check-mark ' + checkMarks[o.id]} zIndexRange={[20, 11]}>
-              {checkMarks[o.id] === 'error' ? 'Error' : 'Warning'}
+              className={'check-mark ' + checkMarks[o.id].level + (checkMarks[o.id].text ? ' has-details' : '')} zIndexRange={[20, 11]}>
+              <span title={checkMarks[o.id].text}>{checkMarks[o.id].level === 'error' ? 'Error' : 'Warning'}</span>
             </Html>}
             {showLabels && label && project.objects.length < 600 && (
               <Html position={[0, 0, o.kind === 'hoist' ? 0.6 : o.kind === 'fixture' ? 0.15 : 0.3]} center className={`lbl lbl-${o.kind}${sel ? ' sel' : ''}`} zIndexRange={[10, 0]}>
@@ -1279,6 +1302,12 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
           </group>
         )
       })}
+      {crossing && !placing && !drawingCable && <Html position={crossing.point} center zIndexRange={[25, 21]}>
+        <button className="btn small" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => {
+          event.stopPropagation()
+          useStore.getState().set({ couplerPick: { first: selection[0], second: selection[1], revision: uid() } })
+        }}>{crossing.kind === 'fixed' ? 'Fit 90° coupler' : 'Fit swivel coupler'}</button>
+      </Html>}
       {primary && <SnapMarker />}
       {primary && <DeflectedShape analysis={analysis} />}
       <GuyLines />
@@ -1314,8 +1343,8 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
           rotationSnap={rotationSnap ? THREE.MathUtils.degToRad(rotationSnap) : null}
           size={0.8}
           onMouseDown={() => {
-            if (!transformConnected || !selectedObject) return
-            const ids = connectedIds(rigConnections(project, analysis.attached), selectedObject.id)
+            if (!selectedObject) return
+            const ids = transformIds(selectedObject.id)
             if (ids.size < 2) return
             try { assertMovable(project, ids); liveRig.current = ids }
             catch { /* The commit reports the fixed support and restores the selected object. */ }

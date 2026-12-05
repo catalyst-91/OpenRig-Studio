@@ -23,6 +23,7 @@ export interface FixtureType {
   /** IES LM-63 photometric file, as text */
   ies?: string
   iesName?: string
+  renderModel?: import('../library/customModels').ModelAsset
   gdtfGuid?: string
   gdtfPath?: string // local cache file
   gdtfRid?: number
@@ -130,6 +131,9 @@ export interface BaseObj {
 }
 
 export interface TrussObj extends BaseObj {
+  customLength?: boolean
+  /** Local chord centres at each flange of a layout-only triangular corner. */
+  triCorner?: { a: Vec3[]; b: Vec3[] }
   kind: 'truss'
   typeId: string
   length: number // m, along local +X
@@ -189,6 +193,7 @@ export interface FixtureObj extends BaseObj {
   zoom: number // degrees
   focusId?: string
   clampKg: number
+  clampType?: 'half-coupler'
   // beam visualisation
   gobo?: string // gobo id from library/gobos (undefined = open)
   goboSpin?: number // degrees per second
@@ -303,6 +308,8 @@ export type SetMaterial = 'paint' | 'stage-black' | 'marley-black' | 'marley-whi
 
 /** LED wall build: panel, processing, rigging and the data/power runs drawn in the LED configuration window. */
 export interface LedConfig {
+  /** Configurable horizontal pixel count for a custom strip. */
+  stripPixels?: number
   receiverRotation?: number
   receiverAddress?: string
   receiverOrigin?: { x: number; y: number }
@@ -412,6 +419,7 @@ export interface Project {
   showDay?: import('../engine/showDay').ShowDay
   problemSnapshots?: import('../export/problemSnapshots').ProblemSnapshot[]
   connectionReviews?: Record<string, import('../engine/loadPaths').ConnectionReview>
+  riggingHardware?: import('../engine/hardwareSchedule').HardwareSchedule
   trussCouplers?: import('../engine/rigHardwareSelection').TrussCoupler[]
   layoutLinks?: import('../engine/linkedLayout').LayoutLink[]
   specHistory?: import('../engine/specReview').SpecDecision[]

@@ -216,6 +216,10 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
   const towerSupports: Record<string, { from: string; kg: number }[]> = Object.fromEntries(towers.map((t) => [t.id, []]))
   const cubeLoads: { id: string; kg: number; label: string; to: { kind: 'hoist' | 'tower' | 'truss' | 'ground'; id?: string; s?: number } }[] = []
   for (const c of allTruss.filter(isCube)) {
+    if (c.triCorner) {
+      warnings.push({ id: c.id, level: 'warn', text: c.name + ': layout-only corner. Verify the manufacturer’s joint, weight and load path separately.' })
+      continue
+    }
     if (c.directMount) {
       directKg += registerDirect(c, cubeKg(c.typeId))
       warnings.push({ id: c.id, level: 'warn', text: `${c.name}: direct-mounted corner cube, confirm the mounting assembly and any connected spans separately.` })

@@ -6,13 +6,20 @@ import { LayersPanel } from './LayersPanel'
 import { SpecialEffects } from './SpecialEffects'
 import { placementDrag, sceneryDrag } from '../lib/placementDrag'
 import { ImagePickerButton, ObjectArtwork } from './ImagePicker'
+import { planFixtureReplacements, sameFixtureModel } from '../engine/fixtureMatching'
+import { validateDraft } from '../engine/drafting'
+import { fixtureForProject } from '../library/specRegistry'
+import { rigConnections, moveRig } from '../engine/rigLayout'
+import { selectionCentre } from '../engine/transforms'
+import { toWorld } from '../engine/rigChanges'
+import { importModel, MODEL_EXTENSIONS } from '../library/customModels'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ProjectionSide } from './Projection'
 import { offerLedSupport } from './VenueRigging'
 import { housePoints, reviewedHousePoint } from '../engine/houseRigging'
 import { ledBuild, elecOf } from '../engine/led'
 import { MATERIALS, loadSetImage } from '../views/setMeshes'
-import { useStore, makeBox, makeTruss, autoPatch } from '../lib/store'
+import { useStore, makeBox, makeTruss, autoPatch, uid } from '../lib/store'
 import { DECK_KINDS, DECK_MODULES, type DeckKind, type SkirtSides } from '../engine/deckSystem'
 import type { BoxObj, FixtureObj, FixtureType, HoistObj, SceneObj, SetMaterial, SpeakerType, Vec3 } from '../lib/types'
 import { ROOF_ATTACH, TRUSS_ATTACH, motorSpec, rigStack } from '../library/hardware'
@@ -83,6 +90,29 @@ function VenueStep() {
   const commit = useStore((s) => s.commit)
   const set = useStore((s) => s.set)
   const addObjects = useStore((s) => s.addObjects)
+  const drawingId = useStore((s) => s.venueDrawingId)
+  const room = p.underlays.find((u) => u.id === drawingId && u.venueDrawing?.room?.outline.length) ??
+    p.underlays.find((u) => u.venueDrawing?.room?.outline.length)
+  const walls = p.objects.filter((o) => o.layer === 'Venue walls')
+  const centreDesign = () => {
+    const objects = p.objects.filter((o) => !o.layer.startsWith('Venue walls') && !(o.kind === 'hoist' && o.housePointId))
+    const anchor = objects[0]
+    if (!anchor) return
+    const points = room?.venueDrawing?.room?.outline.map(toWorld(room))
+    const mid = (values: number[]) => (Math.min(...values) + Math.max(...values)) / 2
+    const target = points?.length ? { x: mid(points.map((q) => q.x)), y: mid(points.map((q) => q.y)) } : selectionCentre(walls)
+    const centre = selectionCentre(objects)
+    try {
+      const ids = new Set(objects.map((o) => o.id))
+      const graph = rigConnections(p, analyse(p, useStore.getState().library.userSpeakers).attached)
+      for (const member of ids) for (const connected of graph.get(member) ?? []) {
+        if (!ids.has(connected)) throw new Error('A design item is connected to a fixed venue object. Review the connection before centring.')
+      }
+      const draft = moveRig(p, anchor, ids, { x: anchor.pos.x + target.x - centre.x, y: anchor.pos.y + target.y - centre.y, z: anchor.pos.z }, anchor.rot)
+      commit((project) => { project.objects = draft.objects })
+      set({ status: 'Centred the design in the room.' })
+    } catch (error) { set({ status: (error as Error).message }) }
+  }
   const tv = p.titleBlock.values
   const setTV = (k: keyof typeof tv, v: string) => commit((x) => { x.titleBlock.values[k] = v; if (k === 'show') x.name = v })
   return (
@@ -95,6 +125,7 @@ function VenueStep() {
         <Field label="Designer"><Txt value={tv.designer ?? ''} onChange={(v) => setTV('designer', v)} /></Field>
       </div>
       <StageBuilder />
+      <button className="btn" disabled={!room && !walls.length} onClick={centreDesign}>Centre design in room</button>
       <WeatherPanel />
       <SetDesign />
       <StageDetails floor={stageTop(p.objects)} />
@@ -484,7 +515,7 @@ function TrussJoints() {
   return (
     <div className="section warnlist">
       <h4>Corners & joints</h4>
-      <label className="chk"><input type="checkbox" checked={askJoins} onChange={(e) => setUi({ askJoins: e.target.checked })} /> Offer a corner cube when trusses meet</label>
+      <label className="chk"><input type="checkbox" checked={askJoins} onChange={(e) => setUi({ askJoins: e.target.checked })} /> Offer a corner piece when trusses meet</label>
       <label className="row" style={{ gap: 6, margin: '4px 0' }}>Resize joined truss
         <select value={ui.trussResize} onChange={(e) => setUi({ trussResize: e.target.value as typeof ui.trussResize })}>
           <option value="ask">Ask each time</option><option value="auto">Automatically</option><option value="off">Never</option>
@@ -494,6 +525,7 @@ function TrussJoints() {
         <div key={j.a + j.ka + j.b + j.kb} className="w info" style={{ display: 'flex', alignItems: 'center', gap: 6 }} onClick={() => select([j.a, j.b])}>
           <span style={{ flex: 1 }}>{j.label} – {Math.round(j.gap * 1000)} mm apart{j.kind === 'tower' ? ' (upright)' : ''}</span>
           <button className="btn small" onClick={(e) => { e.stopPropagation(); join(j) }}>Add cube & join</button>
+          {j.triangular && <button className="btn small" onClick={(e) => { e.stopPropagation(); join(j, true) }}>Add triangular corner</button>}
         </div>
       ))}
     </div>
@@ -524,6 +556,14 @@ function LightingStep() {
       <div className="btns" style={{ marginTop: 10 }}>
         <button className="btn" {...placementDrag({ kind: 'focus', typeId: 'focus' })} onClick={() => set({ placing: { kind: 'focus', typeId: 'focus' }, status: 'Click to place a focus point' })}>Place focus point</button>
       </div>
+      <div className="btns"><button className="btn" onClick={() => {
+        const state = useStore.getState()
+        const strip = makeBox('1 m LED pixel strip', { x: 0, y: 0, z: .03 }, { x: 1, y: .025, z: .025 }, 'screen', '#202226', 'Lighting')
+        strip.led = { panelId: 'generic-pixel-strip', mount: 'floor' }
+        strip.media = { kind: 'none', brightness: 1 }
+        state.addObjects([strip])
+        state.set({ selection: [strip.id], status: 'Added a video-mappable LED pixel strip. Set its hardware and artwork in the Inspector.' })
+      }}>Add 1 m LED pixel strip</button></div>
       <LightingHang />
     </>
   )
@@ -708,6 +748,7 @@ function GdtfFiles({ query }: { query: string }) {
   const types = useStore((s) => s.library.gdtfFiles)
   const set = useStore((s) => s.set)
   const [busy, setBusy] = useState(false)
+  const [replace, setReplace] = useState(false)
   const loading = useRef(false)
   const loadLocal = async () => {
     if (loading.current) return
@@ -747,6 +788,48 @@ function GdtfFiles({ query }: { query: string }) {
     }
     const library = useStore.getState().library
     set({ library: { ...library, gdtfFiles: mergeGdtfFiles(types, library.gdtfFiles) } })
+    if (!replace) return
+    const state = useStore.getState()
+    const plan = planFixtureReplacements(state.project, types)
+    const ready = plan.filter((entry) => !!entry.mode)
+    const skipped = plan.length - ready.length
+    if (!ready.length) {
+      state.setStatus(skipped ? 'Matching fixtures have no compatible DMX mode.' : 'No unambiguous fixture matches in this drawing.')
+      return
+    }
+    if (!window.confirm('Replace ' + ready.length + ' fixtures with imported GDTF? ' + skipped + ' with incompatible DMX modes will be skipped.')) return
+    try {
+      const draft = structuredClone(state.project)
+      for (const { fixture, type, mode } of ready) {
+        const current = draft.objects.find((o) => o.id === fixture.id)
+        if (current?.kind !== 'fixture' || !mode) continue
+        const spec = fixtureForProject(draft.fixtureTypes, type)
+        draft.fixtureTypes[spec.id] = spec
+        current.typeId = spec.id
+        current.mode = mode.name
+      }
+      validateDraft(state.project, draft)
+      state.commit((p) => { p.objects = draft.objects; p.fixtureTypes = draft.fixtureTypes })
+      state.setStatus('Replaced ' + ready.length + ' fixtures with GDTF. Skipped ' + skipped + ' incompatible modes.')
+    } catch (error) { state.setStatus((error as Error).message) }
+  }
+  const importFixtureModel = async () => {
+    try {
+      const [file] = await window.api.openFiles([{ name: 'Fixture geometry', extensions: MODEL_EXTENSIONS }])
+      if (!file) return
+      const asset = await importModel(file, uid())
+      const name = asset.name
+      const state = useStore.getState()
+      const matches = Object.values(state.project.fixtureTypes).filter((type) =>
+        sameFixtureModel(type, { ...type, name, shortName: undefined }))
+      if (!matches.length) throw new Error('No matching fixture types. Use the fixture model name as the geometry filename.')
+      const ids = new Set(matches.map((type) => type.id))
+      const count = state.project.objects.filter((o) => o.kind === 'fixture' && ids.has(o.typeId)).length
+      if (count && window.confirm('Use this geometry for ' + count + ' fixtures? DMX modes and addresses are preserved.')) {
+        state.commit((p) => { for (const id of ids) p.fixtureTypes[id].renderModel = asset })
+        state.setStatus('Updated geometry for ' + count + ' fixtures.')
+      }
+    } catch (error) { set({ status: (error as Error).message }) }
   }
   useEffect(() => {
     void loadLocal()
@@ -757,6 +840,8 @@ function GdtfFiles({ query }: { query: string }) {
         <button className="btn primary" onClick={importFiles}>Import .gdtf…</button>
         <button className="btn" disabled={busy} onClick={() => void loadLocal()}>{busy ? 'Scanning…' : 'Refresh files'}</button>
       </div>
+      <label className="chk"><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} /> Replace matching fixtures on GDTF import</label>
+      <button className="btn" onClick={() => void importFixtureModel()}>Import geometry for matching fixtures…</button>
       <p className="hint">{types.length} local fixture types · Downloads and OpenRig’s GDTF cache</p>
       <FixtureList types={types} query={query} />
     </>

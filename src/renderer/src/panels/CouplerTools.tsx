@@ -1,6 +1,6 @@
 import { positionCoupler } from '../engine/rigLayout'
 import { useState } from 'react'
-import { couplerModels, inspectCoupler, type TrussCoupler } from '../engine/rigHardwareSelection'
+import { couplerCrossing, couplerModels, inspectCoupler, type TrussCoupler } from '../engine/rigHardwareSelection'
 import { chordLength, defaultChord, trussChords, type TrussMount } from '../engine/trussChords'
 import { isLocked } from '../engine/classes'
 import { uid, useStore } from '../lib/store'
@@ -8,11 +8,20 @@ import type { TrussObj } from '../lib/types'
 import { Field, MM } from './ui'
 
 export function CouplerTools({ first, second, attached }: { first: TrussObj; second?: TrussObj; attached: Record<string, string> }) {
+  const pick = useStore((s) => s.couplerPick)
+  const activePick = pick?.first === first.id && pick?.second === second?.id ? pick : undefined
+  return <CouplerForm key={activePick?.revision ?? 'manual'} first={first} second={second} attached={attached}
+    crossing={activePick && second ? couplerCrossing(first, second) : undefined} />
+}
+
+function CouplerForm({ first, second, attached, crossing }: {
+  first: TrussObj; second?: TrussObj; attached: Record<string, string>; crossing?: ReturnType<typeof couplerCrossing>
+}) {
   const project = useStore((s) => s.project)
   const commit = useStore((s) => s.commit)
-  const [kind, setKind] = useState<TrussCoupler['kind']>(second ? 'fixed' : 'eye')
-  const [a, setA] = useState<TrussMount>({ trussId: first.id, chord: defaultChord(first)?.id ?? '', station: chordLength(first) / 2 })
-  const [b, setB] = useState<TrussMount | undefined>(second && { trussId: second.id, chord: defaultChord(second)?.id ?? '', station: chordLength(second) / 2 })
+  const [kind, setKind] = useState<TrussCoupler['kind']>(crossing?.kind ?? (second ? 'fixed' : 'eye'))
+  const [a, setA] = useState<TrussMount>(crossing?.a ?? { trussId: first.id, chord: defaultChord(first)?.id ?? '', station: chordLength(first) / 2 })
+  const [b, setB] = useState<TrussMount | undefined>(crossing?.b ?? (second && { trussId: second.id, chord: defaultChord(second)?.id ?? '', station: chordLength(second) / 2 }))
   const [space, setSpace] = useState(0)
   const [reference, setReference] = useState('')
   const [message, setMessage] = useState('')
@@ -41,8 +50,9 @@ export function CouplerTools({ first, second, attached }: { first: TrussObj; sec
       setMessage(!position && check.issues.length ? 'Saved for review. Resolve the geometry flags before moving it as a connected unit.' : 'Coupler recorded.')
     } catch (error) { setMessage((error as Error).message) }
   }
-  return <details className="section">
+  return <details className="section" open={crossing ? true : undefined}>
     <summary>Truss couplers and eye bolts</summary>
+    {crossing && <p className="hint">Stations are suggested from the modelled webbing. Confirm actual brace clearance and tube centres before positioning.</p>}
     <Field label="Hardware type"><select value={kind} onChange={(e) => setKind(e.target.value as TrussCoupler['kind'])}>
       {Object.entries(couplerModels).map(([id, model]) => <option key={id} value={id}>{model.name}</option>)}
     </select></Field>

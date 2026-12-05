@@ -1,3 +1,4 @@
+import { hardwareSchedule } from '../engine/hardwareSchedule'
 import { useEffect, useMemo, useState } from 'react'
 import JSZip from 'jszip'
 import { departments, departmentSignature, sourceRows } from '../engine/showDay'
@@ -29,12 +30,14 @@ export function IssuePack() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [signatures, setSignatures] = useState<Record<string, string>>()
-  const available = PAGES.filter((page) => page.group !== '3D views' && (page.needs === 'led'
+  const analysis = useMemo(() => analyse(p, speakers), [p, speakers])
+  const hasHardware = useMemo(() => hardwareSchedule(p, analysis).length > 0, [p, analysis])
+  const available = PAGES.filter((page) => page.group !== '3D views' && (page.needs === 'hardware' ? hasHardware : page.needs === 'led'
     ? p.objects.some((o) => o.kind === 'box' && o.led)
     : page.needs === 'projection' ? p.objects.some((o) => o.kind === 'box' && o.projection)
       : page.needs === 'speaker' ? p.objects.some((o) => o.kind === 'speaker')
         : page.needs === 'custom-drawings' ? !!p.drafting?.sheets?.length : page.needs === 'stagebox' ? p.objects.some((o) => o.kind === 'box' && o.stageIo) : true))
-  const [pages, setPages] = useState<PageId[]>(() => p.drafting?.defaultPages ?? ['lighting', 'rigging', 'front', 'schedule', 'patch', 'power', 'warnings', 'custom-drawings'])
+  const [pages, setPages] = useState<PageId[]>(() => p.drafting?.defaultPages ?? ['lighting', 'rigging', 'front', 'schedule', 'patch', 'power', 'warnings', 'custom-drawings', 'hardware-schedule'])
   const last = p.issues?.at(-1)
   const missingSources = useMemo(() => sourceRows(p).filter((row) => row.flags.some((flag) => /missing|unconfirmed/i.test(flag))), [p])
   useEffect(() => {
@@ -67,7 +70,7 @@ export function IssuePack() {
         const stem = (p.name + ' - ' + rev).replace(/[^a-z0-9 _.-]/gi, '_').replace(/^\.+/, '') || 'Show'
         const at = new Date().toISOString()
         const [pdf, consoleFile, signatures] = await Promise.all([
-          window.api.renderPdf(buildPdfHtml(snapshot, analyse(snapshot, speakers), available.filter((page) => pages.includes(page.id)).map((page) => page.id), {}, speakers, attachmentPages(snapshot.paperwork))),
+          window.api.renderPdf(buildPdfHtml(snapshot, analysis, available.filter((page) => pages.includes(page.id)).map((page) => page.id), {}, speakers, attachmentPages(snapshot.paperwork))),
           exportMVR(snapshot, speakers, 'ma3'),
           issueSignatures(p, speakers)
         ])

@@ -35,7 +35,7 @@ export function snapPoints(p: Project, toggles: SnapToggles, exclude: Set<string
       if (toggles.end) out.push({ pos: a, kind: 'end', label: `${o.name} start`, targetId: o.id }, { pos: b, kind: 'end', label: `${o.name} end`, targetId: o.id })
       if (toggles.centre) out.push({ pos: mul(add(a, b), 0.5), kind: 'centre', label: `${o.name} centre`, targetId: o.id })
       if (toggles.mount) {
-        const joints = jointStations(o.length)
+        const joints = (o.customLength ? [] : jointStations(o.length))
         const chords = trussChords(o).filter((c) => c.z <= 0) // lower chords carry fixtures
         for (const chord of chords)
           for (let s = MOUNT_PITCH; s < chordLength(o) - 0.05; s += MOUNT_PITCH) {

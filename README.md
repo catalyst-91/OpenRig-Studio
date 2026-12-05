@@ -90,6 +90,7 @@ Open **Plot & Paperwork → Show paperwork → Production details** for individu
 - **LED Setup → Ports → Mixed cabinets & receiver map** adds cabinet sections on a shared raster and exports the mapped offsets, receiver orientation and port allocations.
 - **Projection → Calibration & masks** offers grid, crosshair and blend patterns. Save a planned alignment before making site adjustments. Floating projector checks can open provisional support planning.
 - **Load-in** includes temporary support notes and visual references for each step. The offline crew view accepts object-linked notes and photos for import back into the project.
+- Open **Plot & Paperwork → Paperwork → Rigging Hardware Schedule** to review corners, couplers, fixture clamps, attachments and selected shackles. Enter a part number and document reference for each item, then record its review. The schedule is available in the PDF and issued show packs. Add individual shackles from **Rigging Calculator → Shackles**.
 - An overloaded hoist can show a replacement in **Checks** when the existing reviewed roof point and attachment stack allow the proposed change.
 
 ## Walkthroughs and client review

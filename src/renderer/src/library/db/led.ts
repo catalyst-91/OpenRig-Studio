@@ -200,6 +200,7 @@ export const LED_DB: LedPanel[] = [
   P('generic-500', 'Generic', 'Indoor', '500 × 500 indoor 2.6', 500, 500, 2.6, 180, 60, 8, 'touring', 'generic', 20, 20),
   P('generic-500x1000', 'Generic', 'Outdoor', '500 × 1000 outdoor 3.9', 500, 1000, 3.9, 400, 135, 14, 'outdoor', 'generic', 8, 12),
   P('generic-500x1000-in', 'Generic', 'Indoor', '500 × 1000 indoor 3.9', 500, 1000, 3.9, 300, 100, 12.5, 'touring', 'generic', 10, 12),
+  P('generic-pixel-strip', 'Generic', 'Pixel strips', '1 m RGB pixel strip', 1000, 25, 1000 / 60, 0, 0, 0, 'flex', 'generic', 1, 1, [], { pxW: 60, pxH: 1, powerConn: 'Enter strip power specification', dataConn: 'Pixel controller' }),
   P('generic-600x337', 'Generic', 'Fine pitch', '600 × 337.5 fine pitch 1.5', 600, 337.5, 1.5625, 120, 40, 7, 'fine-pitch', 'generic', 16, 0, [], { pxW: 384, pxH: 216 }),
   P('generic-floor-500', 'Generic', 'Floor', '500 × 500 floor 3.9', 500, 500, 3.9, 150, 50, 11, 'floor', 'generic', 16, 0),
   P('generic-mesh-1000', 'Generic', 'Mesh', '1000 × 1000 transparent 15.6', 1000, 1000, 15.625, 200, 70, 9, 'transparent', 'generic', 12, 20),

@@ -1,3 +1,5 @@
+import { hardwareSchedule } from '../engine/hardwareSchedule'
+import { hardwareScheduleSheets } from './hardwareSchedule'
 import { connectionDetailPages } from './connectionDetails'
 import { stageBoxPages } from './stageBoxPatch'
 import { drawingSheetSvg } from './drawingSheet'
@@ -18,9 +20,9 @@ import {
 export type PageId =
   | 'lighting' | 'rigging' | 'audio' | 'audio-spl' | 'front' | 'side'
   | '3d-current' | '3d-iso' | '3d-front' | '3d-top'
-  | 'schedule' | 'hoists' | 'rigstack' | 'truss' | 'bridles' | 'speakers' | 'patch' | 'weights' | 'power' | 'led-build' | 'led-data' | 'led-power' | 'projection' | 'warnings' | 'power-line' | 'data-sources' | 'signal-schematic' | 'stagebox-outs' | 'connection-details' | 'camera' | 'custom-drawings'
+  | 'schedule' | 'hoists' | 'rigstack' | 'hardware-schedule' | 'truss' | 'bridles' | 'speakers' | 'patch' | 'weights' | 'power' | 'led-build' | 'led-data' | 'led-power' | 'projection' | 'warnings' | 'power-line' | 'data-sources' | 'signal-schematic' | 'stagebox-outs' | 'connection-details' | 'camera' | 'custom-drawings'
 
-export const PAGES: { id: PageId; title: string; group: 'Drawings' | '3D views' | 'Paperwork'; needs?: 'led' | 'projection' | 'speaker' | 'custom-drawings' | 'stagebox' | 'connections' }[] = [
+export const PAGES: { id: PageId; title: string; group: 'Drawings' | '3D views' | 'Paperwork'; needs?: 'led' | 'projection' | 'speaker' | 'custom-drawings' | 'stagebox' | 'connections' | 'hardware' }[] = [
   { id: 'custom-drawings', title: 'Custom Drawing Sheets', group: 'Drawings', needs: 'custom-drawings' },
   { id: 'lighting', title: 'Lighting Plot', group: 'Drawings' },
   { id: 'rigging', title: 'Rigging Plot', group: 'Drawings' },
@@ -36,6 +38,7 @@ export const PAGES: { id: PageId; title: string; group: 'Drawings' | '3D views' 
   { id: 'schedule', title: 'Instrument Schedule', group: 'Paperwork' },
   { id: 'hoists', title: 'Hoist & Rig Point Report', group: 'Paperwork' },
   { id: 'rigstack', title: 'Motors, Chain & Attachments', group: 'Paperwork' },
+  { id: 'hardware-schedule', title: 'Rigging Hardware Schedule', group: 'Paperwork', needs: 'hardware' },
   { id: 'connection-details', title: 'Connection Detail Sheets', group: 'Paperwork', needs: 'connections' },
   { id: 'truss', title: 'Truss Structural Report', group: 'Paperwork' },
   { id: 'bridles', title: 'Bridle & Steel Report', group: 'Paperwork' },
@@ -111,6 +114,7 @@ export function buildPdfHtml(p: Project, a: Analysis, pages: PageId[], images: P
         return ledCablingReport(p, 'data')
       case 'led-power':
         return ledCablingReport(p, 'power')
+      case 'hardware-schedule':
       case 'connection-details':
       case 'stagebox-outs':
       case 'custom-drawings':
@@ -126,6 +130,9 @@ export function buildPdfHtml(p: Project, a: Analysis, pages: PageId[], images: P
       title: sheet.name, heading: escape(sheet.name), contents: '<div class="drawing">' + drawingSheetSvg(p, a, sheet, user) + '</div>', isTable: false
     }))
     if (id === 'connection-details') return connectionDetailPages(p, a).map((page) => ({
+      title: page.title, heading: escape(page.title), contents: page.body, isTable: true
+    }))
+    if (id === 'hardware-schedule') return hardwareScheduleSheets(hardwareSchedule(p, a)).map((page) => ({
       title: page.title, heading: escape(page.title), contents: page.body, isTable: true
     }))
     if (id === 'stagebox-outs') return stageBoxPages(p).map((page) => ({ title: page.title, heading: escape(page.title), contents: page.body, isTable: true }))

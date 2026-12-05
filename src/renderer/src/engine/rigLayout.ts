@@ -4,7 +4,7 @@ import type { FixtureObj, Project, SceneObj, TrussObj, Vec3 } from '../lib/types
 import { isLocked } from './classes'
 import { validateDraft } from './drafting'
 import { trussEnds3 } from './joints'
-import { chordLength, mountStation, trussChords } from './trussChords'
+import { chordLength, chordPosition, mountStation, trussChords } from './trussChords'
 import { findTruss } from '../library/builtin'
 
 const vector = (v: Vec3) => new Vector3(v.x, v.y, v.z)
@@ -84,6 +84,20 @@ export function moveRig(project: Project, anchor: SceneObj, ids: Set<string>, po
   const draft = structuredClone(project)
   for (const o of draft.objects) if (ids.has(o.id)) {
     const pose = transformed(o)
+    const mount = o.trussMount
+    if (mount && !ids.has(mount.trussId)) {
+      const support = draft.objects.find((member): member is TrussObj => member.kind === 'truss' && member.id === mount.trussId)
+      if (support) {
+        const before = chordPosition(support, mount)
+        const offset = before ? vector(o.pos).sub(vector(before)) : new Vector3()
+        const station = mountStation(support, vector(pose.pos).sub(offset))
+        const nextMount = { ...mount, station }
+        const after = chordPosition(support, nextMount)
+        if (!after || vector(after).add(offset).distanceTo(pose.pos) > .003)
+          throw new Error(o.name + ' is fixed to a truss chord. Move along the chord or include its truss.')
+        o.trussMount = nextMount
+      }
+    }
     moveObject(o, pose.pos, pose.rot)
   }
   return validateDraft(project, draft)

@@ -1,3 +1,6 @@
+import { HardwareSchedulePanel } from './HardwareSchedule'
+import { hardwareSchedule } from '../engine/hardwareSchedule'
+import { hardwareScheduleSheetCount } from '../export/hardwareSchedule'
 import { connectionDetailCount } from '../export/connectionDetails'
 import { stageBoxPages } from '../export/stageBoxPatch'
 import { PaperworkImport } from './PaperworkImport'
@@ -175,6 +178,7 @@ export function PlotCenter({ analysis }: { analysis: Analysis }) {
       </div>
       {tab === 'paperwork' ? (
         <div className="doc-view">
+          <HardwareSchedulePanel analysis={analysis} />
           {[
             ['Instrument schedule', instrumentSchedule(p)],
             ['Hoist & rig point report', hoistReport(p, analysis)],
@@ -200,7 +204,7 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
   const set = useStore((s) => s.set)
   const p = useStore((s) => s.project)
   const user = useStore((s) => s.library.userSpeakers)
-  const [pages, setPages] = useState<Set<PageId>>(() => new Set<PageId>(p.drafting?.defaultPages ?? ['lighting', 'rigging', 'front', '3d-iso', 'schedule', 'hoists', 'truss', 'weights', ...(p.drafting?.sheets?.length ? ['custom-drawings'] as PageId[] : []), ...(hasLedData(p) ? (['led-build', 'led-data', 'led-power'] as PageId[]) : [])]))
+  const [pages, setPages] = useState<Set<PageId>>(() => new Set<PageId>(p.drafting?.defaultPages ?? ['lighting', 'rigging', 'front', '3d-iso', 'schedule', 'hoists', 'truss', 'weights', 'hardware-schedule', ...(p.drafting?.sheets?.length ? ['custom-drawings'] as PageId[] : []), ...(hasLedData(p) ? (['led-build', 'led-data', 'led-power'] as PageId[]) : [])]))
   const attached = attachmentPages(p.paperwork)
   const [chosenAttachments, setChosenAttachments] = useState(() => new Set(attached.map((item) => item.id)))
   const included = attached.filter((item) => chosenAttachments.has(item.id))
@@ -211,8 +215,9 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
   const led = hasLedData(p)
   const stageOuts = stageBoxPages(p).length
   const connectionSheets = connectionDetailCount(p)
-  const available = (page: (typeof PAGES)[number]) => page.needs === 'connections' ? connectionSheets > 0 : page.needs === 'custom-drawings' ? !!p.drafting?.sheets?.length : page.needs === 'led' ? led : page.needs === 'projection' ? projectionScreens(p).length > 0 : page.needs === 'speaker' ? p.objects.some((o) => o.kind === 'speaker') : page.needs === 'stagebox' ? stageOuts > 0 : true
-  const count = [...pages].filter((id) => PAGES.some((page) => page.id === id && available(page))).reduce((sum, id) => sum + (id === 'custom-drawings' ? p.drafting?.sheets?.length ?? 0 : id === 'signal-schematic' ? p.preview?.schematics?.length || 1 : id === 'stagebox-outs' ? stageOuts : id === 'connection-details' ? connectionSheets : 1), included.length)
+  const hardwareSheets = useMemo(() => hardwareScheduleSheetCount(hardwareSchedule(p, analysis)), [p, analysis])
+  const available = (page: (typeof PAGES)[number]) => page.needs === 'hardware' ? hardwareSheets > 0 : page.needs === 'connections' ? connectionSheets > 0 : page.needs === 'custom-drawings' ? !!p.drafting?.sheets?.length : page.needs === 'led' ? led : page.needs === 'projection' ? projectionScreens(p).length > 0 : page.needs === 'speaker' ? p.objects.some((o) => o.kind === 'speaker') : page.needs === 'stagebox' ? stageOuts > 0 : true
+  const count = [...pages].filter((id) => PAGES.some((page) => page.id === id && available(page))).reduce((sum, id) => sum + (id === 'custom-drawings' ? p.drafting?.sheets?.length ?? 0 : id === 'signal-schematic' ? p.preview?.schematics?.length || 1 : id === 'stagebox-outs' ? stageOuts : id === 'connection-details' ? connectionSheets : id === 'hardware-schedule' ? hardwareSheets : 1), included.length)
   const [error, setError] = useState('')
   const run = async () => {
     setBusy(true)

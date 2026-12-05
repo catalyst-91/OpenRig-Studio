@@ -1,3 +1,4 @@
+import { triangularCornerLines } from '../engine/joints'
 // Hybrid 2D plan symbols drawn over the 3D objects in the Top view.
 import { Line } from '@react-three/drei'
 import type { FixtureObj, FixtureType, SceneObj, TrussObj } from '../lib/types'
@@ -17,6 +18,7 @@ function L({ pts, color, w = 1.6, dashed = false }: { pts: P[]; color: string; w
 
 export function TrussSymbol({ o, color }: { o: TrussObj; color: string }) {
   const d = findTruss(o.typeId).depth
+  if (o.triCorner) return <>{triangularCornerLines(o).map((line, i) => <L key={i} pts={line.map(({ x, y, z }) => [x, y, z])} color={color} />)}</>
   if (isCube(o)) return <><L pts={rect(0, -d / 2, o.length, d / 2)} color={color} /><L pts={[[0, -d / 2, Z], [o.length, d / 2, Z]]} color={color} w={1} /><L pts={[[0, d / 2, Z], [o.length, -d / 2, Z]]} color={color} w={1} /></>
   if (isVertical(o)) return <><L pts={rect(-d / 2, -d / 2, d / 2, d / 2, o.length + 0.05)} color={color} /><L pts={[[-d / 2, -d / 2, o.length + 0.05], [d / 2, d / 2, o.length + 0.05]]} color={color} w={1} /></>
   if (o.piece === 'ring') {
@@ -33,7 +35,7 @@ export function TrussSymbol({ o, color }: { o: TrussObj; color: string }) {
       <L pts={zig} color={color} w={0.8} />
       <L pts={[[0, -d / 2, Z], [0, d / 2, Z]]} color={color} w={2} />
       <L pts={[[o.length, -d / 2, Z], [o.length, d / 2, Z]]} color={color} w={2} />
-      {jointStations(o.length).map((s) => <L key={s} pts={[[s, -d / 2 - 0.06, Z], [s, d / 2 + 0.06, Z]]} color="#f4b942" w={2.2} />)}
+      {(o.customLength ? [] : jointStations(o.length)).map((s) => <L key={s} pts={[[s, -d / 2 - 0.06, Z], [s, d / 2 + 0.06, Z]]} color="#f4b942" w={2.2} />)}
     </>
   )
 }

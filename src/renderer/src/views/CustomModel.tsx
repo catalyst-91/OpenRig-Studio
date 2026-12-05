@@ -4,7 +4,7 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { loadModel } from '../library/customModels'
 import type { BoxObj } from '../lib/types'
 
-export function CustomModel({ o, selected }: { o: BoxObj; selected: boolean }) {
+export function CustomModel({ o, selected }: { o: Pick<BoxObj, 'model' | 'size' | 'color'>; selected: boolean }) {
   const config = o.model!
   const [model, setModel] = useState<Object3D>()
   useEffect(() => {

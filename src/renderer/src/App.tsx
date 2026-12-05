@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useStore, WORKFLOW, newProject } from './lib/store'
 import type { Project } from './lib/types'
 import { analyse } from './engine/analysis'
+import { fixtureReplacementMode, sameFixtureModel } from './engine/fixtureMatching'
 import { checkPatch } from './engine/patchcheck'
 import { profileMachine } from './engine/perf'
 import { Viewport3D } from './views/Viewport3D'
@@ -68,18 +69,25 @@ export function App() {
   })), [project, analysis])
   const patch = useMemo(() => checkPatch(project), [project])
   const [mvrChoice, setMvrChoice] = useState<ConsoleUpdateFile>()
+  const [preferKnownFixtures, setPreferKnownFixtures] = useState(false)
   const [consoleUpdate, setConsoleUpdate] = useState<ConsoleUpdateFile>()
   const [checkFilter, setCheckFilter] = useState<'both' | 'error' | 'warn'>('both')
   const [showChecks, setShowChecks] = useState(false)
+  const [showCheckDetails, setShowCheckDetails] = useState(true)
   const listedChecks = useMemo(() => [...analysis.warnings, ...patch.issues].filter((item) =>
     checkFilter === 'both' ? item.level !== 'info' : item.level === checkFilter), [analysis.warnings, patch.issues, checkFilter])
   const checkMarks = useMemo(() => {
-    const marks: Record<string, 'error' | 'warn'> = {}
+    const marks: Record<string, { level: 'error' | 'warn'; text?: string }> = {}
     if (showChecks) for (const item of listedChecks) {
-      if (item.id && item.level !== 'info' && (item.level === 'error' || !marks[item.id])) marks[item.id] = item.level
+      if (!item.id || item.level === 'info') continue
+      const previous = marks[item.id]
+      marks[item.id] = {
+        level: previous?.level === 'error' ? 'error' : item.level,
+        text: showCheckDetails ? [previous?.text, item.text].filter(Boolean).join('\n') : undefined,
+      }
     }
     return marks
-  }, [listedChecks, showChecks])
+  }, [listedChecks, showChecks, showCheckDetails])
   const [update, setUpdate] = useState<{ state: string; version?: string; percent?: number; message?: string } | null>(null)
   const [recovery, setRecovery] = useState<{ file: string; name: string; time: number } | null>(null)
 
@@ -152,14 +160,30 @@ export function App() {
       useStore.setState({ status: `Could not open: ${e}` })
     }
   }, [])
-  const addMvrContents = useCallback(async (file: ConsoleUpdateFile) => {
+  const addMvrContents = useCallback(async (file: ConsoleUpdateFile, preferKnown = false) => {
     try {
       const original = useStore.getState().project
       const r = await importMVR(file.data, original)
       if (r.objects.length) await saveRestorePoint(original, 'Before MVR import')
       if (useStore.getState().project !== original) throw new Error('The drawing changed during import. Import the file again.')
       const revisions = new Map(r.types.map((t) => [t.id, useStore.getState().addFixtureType(t)]))
-      useStore.getState().addObjects(r.objects.map((o) => o.kind === 'fixture' ? { ...o, typeId: revisions.get(o.typeId) ?? o.typeId } : o))
+      const known = [...Object.values(original.fixtureTypes), ...useStore.getState().library.gdtfFiles]
+      const incoming = new Map(r.types.map((type) => [type.id, type]))
+      const objects = r.objects.map((o) => {
+        if (o.kind !== 'fixture') return o
+        const current = incoming.get(o.typeId)
+        if (preferKnown && current) {
+          const candidates = new Map(known.filter((type) => (type.gdtfPath || type.renderModel) &&
+            sameFixtureModel(current, type)).map((type) => [type.gdtfGuid ?? type.id, type]))
+          if (candidates.size === 1) {
+            const type = [...candidates.values()][0]
+            const mode = fixtureReplacementMode(o, current, type)
+            if (mode) return { ...o, typeId: useStore.getState().addFixtureType(type), mode: mode.name }
+          }
+        }
+        return { ...o, typeId: revisions.get(o.typeId) ?? o.typeId }
+      })
+      useStore.getState().addObjects(objects)
       useStore.setState({ status: `MVR: imported ${r.objects.length} objects${r.skipped ? `, skipped ${r.skipped} without GDTF` : ''}` })
     } catch (e) {
       useStore.setState({ status: `MVR import failed: ${e}` })
@@ -169,10 +193,9 @@ export function App() {
     try {
       const [file] = await window.api.openFiles([{ name: 'My Virtual Rig', extensions: ['mvr'] }])
       if (!file) return
-      if (useStore.getState().project.objects.length) setMvrChoice(file)
-      else await addMvrContents(file)
+      setMvrChoice(file)
     } catch (error) { useStore.getState().setStatus(String(error)) }
-  }, [addMvrContents])
+  }, [])
 
   const newProj = useCallback(() => {
     if (!useStore.getState().dirty || confirm('Discard unsaved changes?')) useStore.getState().loadProject(newProject())
@@ -352,6 +375,7 @@ export function App() {
                 if (e.target.checked && center !== '3d') s.set({ step: 'structural' })
               }} /> On drawing</label>
             </div>
+            {showChecks && <label className="chk"><input type="checkbox" checked={showCheckDetails} onChange={(e) => setShowCheckDetails(e.target.checked)} /> Show issue text on hover</label>}
             {!listedChecks.length && <p className="hint" style={{ margin: 0 }}>No matching checks.</p>}
             {listedChecks.map((w, i) => (
               <div key={i} className={`w ${w.level}`} onClick={() => {
@@ -430,10 +454,11 @@ export function App() {
       {s.showVenueTemplates && <VenueTemplates />}
       {mvrChoice && <Modal title="Open MVR in this project" onClose={() => setMvrChoice(undefined)}>
         <p>{mvrChoice.name}</p>
-        <div className="btns"><button className="btn primary" onClick={() => {
+        <label className="chk"><input type="checkbox" checked={preferKnownFixtures} onChange={(e) => setPreferKnownFixtures(e.target.checked)} /> Use matching local GDTF or fixture geometry</label>
+        <div className="btns">{project.objects.length > 0 && <button className="btn primary" onClick={() => {
           setConsoleUpdate(mvrChoice); setMvrChoice(undefined); s.set({ showConsoleCompare: true })
-        }}>Preview updates to existing fixtures</button>
-        <button className="btn" onClick={() => { const file = mvrChoice; setMvrChoice(undefined); void addMvrContents(file) }}>Add file contents as new objects</button></div>
+        }}>Preview updates to existing fixtures</button>}
+        <button className="btn" onClick={() => { const file = mvrChoice; setMvrChoice(undefined); void addMvrContents(file, preferKnownFixtures) }}>Add file contents as new objects</button></div>
       </Modal>}
       {s.showConsoleCompare && <ConsoleCompare incoming={consoleUpdate} onClose={() => setConsoleUpdate(undefined)} />}
       {s.showTools && <ShowTools />}

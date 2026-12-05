@@ -1,7 +1,7 @@
 import { Euler, MathUtils, Vector3 } from 'three'
 import { findTruss } from '../library/builtin'
 import type { Project, TrussObj } from '../lib/types'
-import { chordLength, chordPosition, type TrussMount } from './trussChords'
+import { chordLength, chordPosition, trussChords, type TrussMount } from './trussChords'
 
 export const couplerModels = {
   fixed: { name: '90° fixed coupler', tube: [48, 51], source: 'https://doughty-engineering.co.uk/products/doughty-clamp-90-fixed-coupler/', model: 'Doughty T57102' },
@@ -50,6 +50,38 @@ export function inspectCoupler(project: Project, connection: TrussCoupler) {
       issues.push('The picked stations do not match the planned centre spacing and transverse alignment.')
   }
   return { model, first, second, a: a?.centre, b: b?.centre, u: a?.tangent, v: b?.tangent, angle, distance, issues }
+}
+
+/** Suggest mating stations near the plan crossing, clear of modelled brace nodes. */
+export function couplerCrossing(first: TrussObj, second: TrussObj) {
+  if (first.piece || second.piece) return
+  const candidates = trussChords(first).flatMap((ca) => trussChords(second).flatMap((cb) => {
+    const a = { trussId: first.id, chord: ca.id, station: 0 }
+    const b = { trussId: second.id, chord: cb.id, station: 0 }
+    const fa = chordFrame(first, a), fb = chordFrame(second, b)
+    if (!fa || !fb) return []
+    const u = fa.tangent, v = fb.tangent
+    const determinant = u.x * v.y - u.y * v.x
+    if (Math.abs(determinant) < .01) return []
+    const dx = fb.centre.x - fa.centre.x, dy = fb.centre.y - fa.centre.y
+    const x = (dx * v.y - dy * v.x) / determinant
+    const y = (dx * u.y - dy * u.x) / determinant
+    if (x < 0 || x > first.length || y < 0 || y > second.length) return []
+    const clearStation = (t: TrussObj, station: number) => {
+      const bay = t.length / Math.max(1, Math.round(t.length / Math.max(findTruss(t.typeId).chordSpacing, .25)))
+      const start = Math.min(t.length - bay, Math.floor(station / bay) * bay)
+      const margin = Math.min(.06, bay / 3)
+      return Math.max(start + margin, Math.min(start + bay - margin, station))
+    }
+    a.station = clearStation(first, x)
+    b.station = clearStation(second, y)
+    const point = fa.centre.clone().addScaledVector(u, x)
+    const other = fb.centre.clone().addScaledVector(v, y)
+    const score = Math.abs(point.z - other.z) + Math.abs(a.station - x) + Math.abs(b.station - y)
+    const kind = Math.abs(u.dot(v)) <= Math.sin(MathUtils.degToRad(1)) ? 'fixed' as const : 'swivel' as const
+    return [{ a, b, point: point.lerp(other, .5), kind, score }]
+  }))
+  return candidates.sort((a, b) => a.score - b.score)[0]
 }
 
 export const shackleSource = 'https://kitocrosby.com/product/crosby-g-2130-s-2130-bolt-type-anchor-shackles/'

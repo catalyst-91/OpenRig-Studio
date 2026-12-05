@@ -143,6 +143,7 @@ interface State {
   camView: CamView
   showLoadPathFor?: string
   transformConnected: boolean
+  couplerPick?: { first: string; second: string; revision: string }
   autoFixtureLayout?: import('../engine/rigLayout').FixtureLayout & { trussId: string }
   gizmo: 'translate' | 'rotate'
   rotationSnapDeg: number
@@ -197,7 +198,7 @@ interface State {
   addFixtureType: (t: FixtureType) => string
   /** After a truss is placed or moved: ask whether to add a corner cube where it meets another truss. */
   checkJoins: (trussId: string) => void
-  joinTrusses: (j: JointCandidate) => void
+  joinTrusses: (j: JointCandidate, triangular?: boolean) => void
   nudge: (dx: number, dy: number, dz: number) => void
   frameSelection: () => void
 }
@@ -398,16 +399,16 @@ export const useStore = create<State>((set, get) => ({
     const j = findJoints(get().project, trussId)[0]
     set({ joinPrompt: j ?? null })
   },
-  joinTrusses: (j) => {
+  joinTrusses: (j, triangular = false) => {
     const st = get()
     const a = analyse(st.project, st.library.userSpeakers)
     const hung = Object.entries(a.attached).filter(([, to]) => to.split(', ').includes(j.b)).map(([id]) => id)
     let cubeId = ''
     st.commit((p) => {
-      const c = applyJoint(p, j, hung, uid)
+      const c = applyJoint(p, j, hung, uid, triangular)
       if (c) cubeId = c.id
     })
-    set({ joinPrompt: null, selection: cubeId ? [cubeId] : st.selection, status: cubeId ? `Added a corner cube and joined ${j.label.replace(' meets ', ' to ')}.` : 'Could not join those trusses.' })
+    set({ joinPrompt: null, selection: cubeId ? [cubeId] : st.selection, status: cubeId ? `Added a ${triangular ? 'triangular corner' : 'corner cube'} and joined ${j.label.replace(' meets ', ' to ')}.` : 'Could not join those trusses.' })
   },
   frameSelection: () => set({ frameReq: Date.now() }),
   nudge: (dx, dy, dz) => {

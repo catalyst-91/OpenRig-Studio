@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { arrangeFixtures, connectedIds, moveRig, resizeRigSpan, rigConnections, spanAngles, spanRotation } from '../engine/rigLayout'
 import type { Analysis } from '../engine/analysis'
 import { chordLength, defaultChord, trussChords } from '../engine/trussChords'
@@ -17,17 +17,24 @@ export function RigLayout({ objects, analysis }: { objects: SceneObj[]; analysis
   const [message, setMessage] = useState('')
   const truss = first.kind === 'truss' ? first : trusses.find((t) => t.id === (chosen || first.trussMount?.trussId))
   const onlyFixtures = objects.every((o) => o.kind === 'fixture')
-  const showStructure = objects.length === 1 && (first.kind === 'truss' || first.trussMount || first.kind === 'hoist' ||
-    analysis?.attached[first.id] || project.layoutLinks?.some((link) => link.anchor === first.id || link.target === first.id))
+  const showStructure = objects.some((o) => o.kind === 'truss' || o.trussMount || o.kind === 'hoist' ||
+    analysis?.attached[o.id] || project.layoutLinks?.some((link) => link.anchor === o.id || link.target === o.id))
+  const graph = useMemo(() => showStructure ? rigConnections(project, analysis?.attached ?? {}) : undefined,
+    [showStructure, project, analysis?.attached])
+  const members = graph && connectedIds(graph, first.id)
+  const linked = members ? project.objects.filter((o) => o.id !== first.id && members.has(o.id)) : []
   if (!showStructure && (!onlyFixtures || !trusses.length)) return null
-  return <details className="section">
+  return <details className="section rig-layout-card">
     <summary>Connected structure and fixture layout</summary>
     {showStructure && <>
       <label className="chk"><input type="checkbox" checked={group} onChange={(e) => set({ transformConnected: e.target.checked })} />
-        Move and rotate connected structure</label>
-      <p className="hint">Use the viewport arrows or rings. Chord mounts and connected members travel together. Fixed supports and locked items block the move.</p>
+        Include connected structure when moving attached objects</label>
+      {linked.length > 0 && <details><summary>{linked.length} linked to {first.name}</summary>
+        <ul>{linked.map((o) => <li key={o.id}>{o.name}</li>)}</ul>
+      </details>}
+      <p className="hint">Use the viewport arrows or rings. Selected trusses carry connected members and chord mounts. Multiple selected items move together. Fixed supports and locked items block the move.</p>
     </>}
-    {first.kind === 'truss' && !first.piece && analysis && <SpanFields key={first.id + ':' + first.length + ':' + JSON.stringify(first.rot)} truss={first} apply={(length, heading, pitch) => {
+    {objects.length === 1 && first.kind === 'truss' && !first.piece && analysis && <SpanFields key={first.id + ':' + first.length + ':' + JSON.stringify(first.rot)} truss={first} apply={(length, heading, pitch) => {
       try {
         let draft = project
         const graph = rigConnections(project, analysis.attached)

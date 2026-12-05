@@ -1,3 +1,6 @@
+import { Euler, Vector3 } from 'three'
+import { triangularCornerLines } from '../engine/joints'
+import { inspectCoupler } from '../engine/rigHardwareSelection'
 import { ledArcPoint, ledBend, ledGrid } from '../engine/led'
 import { classVisible } from '../engine/classes'
 import { splColor, splGrid } from '../engine/acoustics'
@@ -241,6 +244,15 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
   for (const t of p.objects) {
     if (t.kind !== 'truss' || !vis(t)) continue
     const tt = findTruss(t.typeId)
+    if (t.triCorner) {
+      const rotation = new Euler(...[t.rot.x, t.rot.y, t.rot.z].map((angle) => angle * Math.PI / 180) as [number, number, number])
+      const lines = triangularCornerLines(t).map((line) => line.map(({ x, y, z }) => {
+        const point = new Vector3(x, y, z).applyEuler(rotation)
+        return elevPt({ x: point.x + t.pos.x, y: point.y + t.pos.y, z: point.z + t.pos.z }).join(',')
+      }).join(' '))
+      out.push(`<g><title>${esc(t.name)}</title>${lines.map((points) => `<polyline points="${points}" fill="none" stroke="${ink}"/>`).join('')}</g>`)
+      continue
+    }
     if (t.piece === 'ring') {
       const [x, y] = elevPt(t.pos)
       const radius = px((t.ringDiameter ?? 4) / 2)
@@ -376,6 +388,15 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
     if (f.kind !== 'focus' || !vis(f) || o.kind === 'rigging') continue
     const [x, y] = elevPt(f.pos)
     out.push(`<path d="M${x - 5} ${y} L${x + 5} ${y} M${x} ${y - 5} L${x} ${y + 5}" stroke="#c62828"/><text x="${x + 6}" y="${y - 4}" font-size="8" fill="#c62828">${esc(f.name)}</text>`)
+  }
+  if (o.kind === 'rigging' || o.kind === 'front' || o.kind === 'side') {
+    for (const joint of p.trussCouplers ?? []) {
+      const check = inspectCoupler(p, joint)
+      if (!check.a || !check.first || !vis(check.first) || (check.second && !vis(check.second))) continue
+      const [x, y] = elevPt(check.b ? check.a.clone().lerp(check.b, .5) : check.a)
+      const diamond = joint.kind === 'swivel'
+      out.push(`<g><title>${esc(check.model.name)}</title><rect x="${x - 4}" y="${y - 4}" width="8" height="8" fill="${paper}" stroke="${ink}" transform="rotate(${diamond ? 45 : 0} ${x} ${y})"/><circle cx="${x}" cy="${y}" r="1.2" fill="${ink}"/></g>`)
+    }
   }
   out.push(...trussLabels)
   // scale bar

@@ -1,3 +1,4 @@
+import { triangularCornerLines } from '../engine/joints'
 import { VenueModelMesh } from './VenueInstances'
 import { CustomModel } from './CustomModel'
 import { ledCutoutGeometry } from './ledGeometry'
@@ -55,7 +56,7 @@ export function trussGeometry(typeId: string, L: number, detail: TierSettings['t
   const t = findTruss(typeId)
   const s = t.chordSpacing / 2
   let g: THREE.BufferGeometry
-  if (detail === 'box') {
+  if (detail === 'box' && t.shape !== 'tri') {
     g = new THREE.BoxGeometry(L, t.width ?? t.depth, t.depth)
     g.translate(L / 2, 0, 0)
   } else {
@@ -149,10 +150,23 @@ export function ringTrussGeometry(typeId: string, diameter: number, detail: Tier
   return combined
 }
 
+function triangularCornerGeometry(o: TrussObj, segments: number) {
+  const type = findTruss(o.typeId)
+  const parts = triangularCornerLines(o).flatMap((line, index) => line.slice(1).map((to, i) => {
+    const from = line[i]
+    return cyl(new THREE.Vector3(from.x, from.y, from.z), new THREE.Vector3(to.x, to.y, to.z),
+      (index < 3 ? type.chordD : type.braceD) / 2, segments)
+  }))
+  const expanded = parts.map((part) => part.toNonIndexed())
+  const geometry = expanded.length ? mergeGeometries(expanded)! : new THREE.BufferGeometry()
+  for (const part of [...parts, ...expanded]) part.dispose()
+  return geometry
+}
+
 export function TrussMesh({ o, selected, tier }: { o: TrussObj; selected: boolean; tier: TierSettings }) {
   const geo = useMemo(
-    () => (o.piece === 'ring' ? ringTrussGeometry(o.typeId, o.ringDiameter ?? 4, tier.trussDetail, tier.segments) : o.piece === 'cube' ? cubeGeometry(o.typeId, tier.segments) : trussGeometry(o.typeId, o.length, tier.trussDetail, tier.segments)),
-    [o.piece, o.typeId, o.length, o.ringDiameter, tier.trussDetail, tier.segments]
+    () => (o.triCorner ? triangularCornerGeometry(o, tier.segments) : o.piece === 'ring' ? ringTrussGeometry(o.typeId, o.ringDiameter ?? 4, tier.trussDetail, tier.segments) : o.piece === 'cube' ? cubeGeometry(o.typeId, tier.segments) : trussGeometry(o.typeId, o.length, tier.trussDetail, tier.segments)),
+    [o.triCorner, o.piece, o.typeId, o.length, o.ringDiameter, tier.trussDetail, tier.segments]
   )
   return <mesh geometry={geo} material={selected ? mats.sel : mats.alu} castShadow receiveShadow />
 }
@@ -270,7 +284,13 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, realLight, foc
   const beamOpacity = (lit ? 0.05 + haze * 0.45 : 0.16) * o.intensity * (mask ? 1.4 : 1)
   return (
     <group>
-      {/* clamp / base, or cable ties around the chord for units without a clamp */}
+      {o.clampType === 'half-coupler' && <mesh position={[0, 0, .027]} rotation={[0, Math.PI / 2, 0]} material={mats.dark}>
+        <torusGeometry args={[.026, .009, 8, 16]} />
+      </mesh>}
+      {ft?.renderModel && <group position={[0, 0, -h / 2]}>
+        <CustomModel o={{ model: { asset: ft.renderModel }, size: { x: w, y: d, z: h }, color: '#282a30' }} selected={selected} />
+      </group>}
+      {/* Clamp and beam pivot remain at the original mounting point. */}
       {o.trussMount?.fixing === 'zip-ties' ? <ZipTies o={o} width={w} /> : moving ? (
         <mesh position={[0, 0, -baseH / 2]} material={body} castShadow>
           <boxGeometry args={[w * 0.9, d, baseH]} />
@@ -282,6 +302,7 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, realLight, foc
       )}
       <group ref={panRef} rotation={[0, 0, pan * D2R]} position={[0, 0, -baseH]}>
         {/* yoke */}
+        {!ft?.renderModel && <>
         {cls !== 'bar' && cls !== 'blinder' && cls !== 'strobe' && (
           <>
             <mesh position={[-(headR + 0.03), 0, (headZ + baseH) / 2]} material={body}>
@@ -295,7 +316,9 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, realLight, foc
             </mesh>
           </>
         )}
+        </>}
         <group ref={tiltRef} position={[0, 0, headZ + baseH]} rotation={[tilt * D2R, 0, 0]}>
+          {!ft?.renderModel && <>
           {cls === 'bar' || cls === 'blinder' || cls === 'strobe' ? (
             <mesh material={body} castShadow>
               <boxGeometry args={[w, cls === 'bar' ? d : 0.15, cls === 'bar' ? 0.12 : h * 0.8]} />
@@ -318,7 +341,8 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, realLight, foc
             <circleGeometry args={[headR * 0.7, tier.segments * 2]} />
             <meshBasicMaterial color={color.clone().multiplyScalar(0.3 + o.intensity * 0.7)} side={THREE.DoubleSide} />
           </mesh>
-          {beams && o.intensity > 0.01 && tier.beamCones && (
+          </>}
+        {beams && o.intensity > 0.01 && tier.beamCones && (
             <group position={[0, 0, -throwLen / 2 - headR]}>
               <BeamCone radius={radius} length={throwLen} color={o.beamColor} opacity={beamOpacity} mask={mask} spin={o.goboSpin} segments={tier.segments * 3} />
             </group>

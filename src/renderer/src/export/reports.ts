@@ -294,6 +294,7 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans
 table.rep { border-collapse: collapse; width: 100%; font-size: 8pt; }
 table.rep th { text-align: left; background: #ececec; border-bottom: 0.8pt solid #111; padding: 1.2mm 1.5mm; font-weight: 600; }
 table.rep td { border-bottom: 0.3pt solid #ccc; padding: 1mm 1.5mm; font-variant-numeric: tabular-nums; }
+table.hardware-schedule { table-layout: fixed; overflow-wrap: anywhere; }
 table.rep tfoot td { border-top: 0.8pt solid #111; font-weight: 600; }
 .bad { color: #b00020; font-weight: 700; } .warn { color: #a66300; font-weight: 600; }
 .note { font-size: 7.5pt; color: #444; margin-top: 2mm; } .sub { font-size: 7.5pt; margin-top: 1mm; }

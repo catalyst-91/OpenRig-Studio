@@ -1,3 +1,4 @@
+import { originalSpecId } from '../library/specRegistry'
 // LED wall engine: resolution, data runs (pixels per port by bit depth / frame rate), power runs
 // (manufacturer link-through limit and circuit rating), rigging bars and hang loads, weights.
 // All limits are planning figures – the wall's own manuals and processor software have the final say.
@@ -166,7 +167,9 @@ export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | nu
   const warnings: string[] = []
 
   // pixels & data
-  const pxW = Math.round(panel.pxW * (pw / panel.w)), pxH = Math.round(panel.pxH * (ph / panel.h))
+  const strip = originalSpecId(panel.id) === 'generic-pixel-strip'
+  const pxW = strip ? Math.max(1, Math.round(led.stripPixels ?? panel.pxW)) : Math.round(panel.pxW * (pw / panel.w))
+  const pxH = strip ? 1 : Math.round(panel.pxH * (ph / panel.h))
   const pxPerPanel = pxW * pxH
   const bitDepth = led.bitDepth ?? 8
   const fps = led.fps ?? 60
@@ -181,7 +184,8 @@ export function ledBuild(o: BoxObj, elec: LedElec = DEFAULT_ELEC): LedBuild | nu
   // power
   const maxPer = led.maxW ?? panel.maxW, avgPer = led.avgW ?? panel.avgW
   const circuitW = elec.circuitA * elec.derate * elec.voltage * elec.pf
-  const byCircuit = Math.max(1, Math.floor(circuitW / maxPer))
+  const byCircuit = maxPer > 0 ? Math.max(1, Math.floor(circuitW / maxPer)) : Infinity
+  if (strip && (!maxPer || !led.kg)) warnings.push(o.name + ': enter the measured maximum watts and strip weight before using the power or load totals.')
   const mfr = elec.voltage < 160 ? panel.perPower120 : panel.perPower230
   let powerLimit = byCircuit
   let powerWhy = `${elec.circuitA} A circuit × ${Math.round(elec.derate * 100)} % at ${elec.voltage} V ÷ ${maxPer} W per panel (max)`

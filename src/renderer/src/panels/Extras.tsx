@@ -92,17 +92,18 @@ export function JoinPrompt() {
     <div className="join-prompt">
       <div className="jp-t">{j.kind === 'tower' ? 'Truss meets an upright' : 'Trusses meet at a corner'}</div>
       <div className="jp-b">
-        <b>{B.name}</b> ends {Math.round(j.gap * 1000)} mm from <b>{A.name}</b>. Add a {Math.round(tt.depth * 1000)} mm corner cube ({tt.maker} {tt.model.split(' ')[0]}, ≈{cubeKg(typeId)} kg) and join them?
+        <b>{B.name}</b> ends {Math.round(j.gap * 1000)} mm from <b>{A.name}</b>. {j.triangular ? 'Choose a triangular corner or use a cube. ' : ''}Cube option: {Math.round(tt.depth * 1000)} mm ({tt.maker} {tt.model.split(' ')[0]}, ≈{cubeKg(typeId)} kg).
         <div className="hint" style={{ marginTop: 4 }}>
           {upLen != null
-            ? `${B.name} moves under the cube and becomes ${Math.round(upLen * 1000)} mm long so it stands on the floor (was ${Math.round(B.length * 1000)} mm).`
-            : `${B.name} and anything hung on it moves to butt onto the cube. Both truss lengths stay the same.`}
+            ? `${B.name} moves under the corner and becomes ${Math.round(upLen * 1000)} mm long so it stands on the floor (was ${Math.round(B.length * 1000)} mm).`
+            : `${B.name} and anything hung on it move to meet the corner. Both truss lengths stay the same.`}
         </div>
       </div>
       <div className="btns" style={{ justifyContent: 'flex-end' }}>
         <button className="btn small" onClick={() => set({ joinPrompt: null })}>Not now</button>
-        <button className="btn small" onClick={() => { set({ joinPrompt: null, status: 'Corner cube prompts turned off (turn back on in Truss).' }); useStore.getState().setUi({ askJoins: false }) }}>Don't ask again</button>
-        <button className="btn small primary" autoFocus onClick={() => join(j)}>Add cube & join</button>
+        <button className="btn small" onClick={() => { set({ joinPrompt: null, status: 'Corner prompts turned off (turn back on in Truss).' }); useStore.getState().setUi({ askJoins: false }) }}>Don't ask again</button>
+        <button className={j.triangular ? 'btn small' : 'btn small primary'} autoFocus={!j.triangular} onClick={() => join(j)}>Add cube & join</button>
+        {j.triangular && <button className="btn small primary" autoFocus onClick={() => join(j, true)}>Add triangular corner & join</button>}
       </div>
     </div>
   )

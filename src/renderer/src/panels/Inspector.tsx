@@ -1,4 +1,7 @@
+import { resizeRigSpan, rigConnections } from '../engine/rigLayout'
+import { originalSpecId } from '../library/specRegistry'
 import { ConnectionReviewQueue, LoadPathReview } from './LoadPathReview'
+import { triangleRoll } from '../engine/trussChords'
 import { CouplerTools } from './CouplerTools'
 import { RigLayout } from './RigLayout'
 import { ChordMount } from './ChordMount'
@@ -37,7 +40,8 @@ import { DECK_KINDS, DECK_MODULES, deckParts, deckSystemOf, hollowDeck, type Dec
 export function Inspector({ analysis }: { analysis: Analysis }) {
   const sel = useStore((s) => s.selection)
   const objects = useStore((s) => s.project.objects)
-  const objs = objects.filter((o) => sel.includes(o.id))
+  const byId = new Map(objects.map((o) => [o.id, o]))
+  const objs = sel.flatMap((id) => { const object = byId.get(id); return object ? [object] : [] })
   if (!objs.length)
     return (
       <div className="pb">
@@ -103,7 +107,7 @@ function Single({ o, analysis }: { o: SceneObj; analysis: Analysis }) {
       <RigLayout key={o.id} objects={[o]} analysis={analysis} />
       <DirectMountFields objects={[o]} />
       {o.kind === 'truss' && <CouplerTools key={o.id} first={o} attached={analysis.attached} />}
-      {o.kind === 'truss' && <TrussFields o={o} analysis={analysis} />}
+      {o.kind === 'truss' && <TrussFields key={o.id} o={o} analysis={analysis} />}
       {o.kind === 'hoist' && <HoistFields o={o} analysis={analysis} />}
       {!o.directMount && (o.kind === 'fixture' || (o.kind === 'box' && o.role === 'load')) && <ChordMount object={o} />}
       {o.kind === 'fixture' && <FixtureFields o={o} analysis={analysis} />}
@@ -142,6 +146,21 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
   const update = useStore((s) => s.updateObj)
   const r = analysis.trusses[o.id]
   const tt = findTruss(o.typeId)
+  const [lengthChoice, setLengthChoice] = useState<number>()
+  const nearestStock = Math.max(.25, Math.round((lengthChoice ?? o.length) * 4) / 4)
+  const chooseLength = (length: number, customLength = false) => {
+    const state = useStore.getState()
+    try {
+      if (length === o.length) update(o.id, { customLength })
+      else {
+        const draft = resizeRigSpan(state.project, o, rigConnections(state.project, analysis.attached), length)
+        const span = draft.objects.find((object) => object.id === o.id)
+        if (span?.kind === 'truss') span.customLength = customLength
+        state.commit((project) => { project.objects = draft.objects })
+      }
+      setLengthChoice(undefined)
+    } catch (error) { state.setStatus((error as Error).message) }
+  }
   return (
     <>
       <div className="section">
@@ -158,19 +177,39 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
             update(o.id, { ringDiameter, length: Math.PI * ringDiameter })
           }} /></Field>
           <p className="hint">Layout only. Weight and load paths are excluded from structural totals.</p>
-        </> : o.piece === 'cube' ? <p className="hint">Corner cube / junction block, {mmTxt(tt.depth)} – about {cubeKg(o.typeId)} kg.</p> : <>
+        </> : o.piece === 'cube' ? <p className="hint">{o.triCorner
+          ? 'Triangular corner · layout only. Confirm the exact part, mass and load path.'
+          : `Corner cube / junction block, ${mmTxt(tt.depth)} – about ${cubeKg(o.typeId)} kg.`}</p> : <>
         <Field label="Orientation">
           <div className="seg">
             <button className={!isVertical(o) ? 'on' : ''} onClick={() => update(o.id, { rot: { ...o.rot, y: 0 } })}>Horizontal</button>
             <button className={isVertical(o) ? 'on' : ''} onClick={() => update(o.id, { rot: { ...o.rot, x: 0, y: -90 }, pos: { ...o.pos, z: 0 } })}>Upright</button>
           </div>
         </Field>
-        <Field label="Length"><MM value={o.length} onChange={(length) => update(o.id, { length: Math.max(0.25, length) })} /></Field>
+        {tt.shape === 'tri' && <Field label="Triangle roll"><div className="seg">
+          <button disabled={!triangleRoll(o, true)} onClick={() => update(o.id, { rot: triangleRoll(o, true)! })}>Apex up · flat down</button>
+          <button disabled={!triangleRoll(o, false)} onClick={() => update(o.id, { rot: triangleRoll(o, false)! })}>Apex down · flat up</button>
+        </div></Field>}
+        <Field label="Length"><MM key={lengthChoice ?? o.length} value={lengthChoice ?? o.length} onChange={(value) => {
+          const length = Math.max(.25, value)
+          if (length === o.length) setLengthChoice(undefined)
+          else if (breakdown(length).sections.length === 1 && !breakdown(length).spacer) chooseLength(length)
+          else setLengthChoice(length)
+        }} /></Field>
+        {lengthChoice !== undefined && <div className="section">
+          <p>Keep the entered length or build the run from standard sections?</p>
+          <div className="btns">
+            <button className="btn small" onClick={() => chooseLength(lengthChoice, true)}>Keep {mmTxt(lengthChoice)} custom</button>
+            <button className="btn small" onClick={() => chooseLength(nearestStock)}>Join {breakdownText(nearestStock)}</button>
+            <button className="btn small" onClick={() => setLengthChoice(undefined)}>Cancel</button>
+          </div>
+          <p className="hint">Joined stock total {mmTxt(nearestStock)}. Confirm availability for this truss model.</p>
+        </div>}
         <div className="btns">
-          {[1, 2, 2.5, 3, 4, 6, 8, 10, 12].map((l) => <button key={l} className="btn small" onClick={() => update(o.id, { length: l })}>{l} m</button>)}
+          {[1, 2, 2.5, 3, 4, 6, 8, 10, 12].map((l) => <button key={l} className="btn small" onClick={() => chooseLength(l)}>{l} m</button>)}
         </div>
         <Field label="Allowance"><Num value={o.extraKg ?? 0} unit="kg/m" step={0.5} min={0} onChange={(extraKg) => update(o.id, { extraKg })} /></Field>
-        <SectionBar length={o.length} onRound={(length) => update(o.id, { length })} />
+        {o.customLength ? <p className="hint">Custom single length · {mmTxt(o.length)}</p> : <SectionBar length={o.length} onRound={chooseLength} />}
         <div className="kv">
           <span>Self weight</span><span>{(tt.weightPerM * o.length).toFixed(1)} kg</span>
           {tt.layoutOnly ? <><span>Structural rating</span><span>Layout only</span></> : <><span>Allow. moment / shear</span><span>{tt.allowMoment} kNm / {tt.allowShear} kN</span></>}
@@ -536,7 +575,11 @@ function FixtureFields({ o, analysis }: { o: FixtureObj; analysis: Analysis }) {
         <Field label="Universe / addr">
           <div className="row"><Num value={o.universe} min={1} onChange={(universe) => u({ universe })} /><Num value={o.address} min={0} max={512} onChange={(address) => u({ address })} /></div>
         </Field>
-        <Field label="Clamp"><Num value={o.clampKg} unit="kg" step={0.1} onChange={(clampKg) => u({ clampKg })} /></Field>
+        <Field label="Clamp hardware"><select value={o.clampType ?? ''} onChange={(e) => {
+          const clampType = e.target.value === 'half-coupler' ? 'half-coupler' : undefined
+          u({ clampType, ...(clampType && o.trussMount ? { trussMount: { ...o.trussMount, fixing: 'clamp' } } : {}) })
+        }}><option value="">Weight allowance only</option><option value="half-coupler">Standard half coupler</option></select></Field>
+        <Field label="Clamp weight"><Num value={o.clampKg} unit="kg" step={0.1} onChange={(clampKg) => u({ clampKg })} /></Field>
       </div>
       <div className="section">
         <h4>Power</h4>
@@ -888,7 +931,10 @@ function LedWallFields({ o }: { o: BoxObj }) {
   const errs = lw.warnings.length
   return (
     <>
-      <h4 style={{ marginTop: 10 }}>LED wall</h4>
+      <h4 style={{ marginTop: 10 }}>{originalSpecId(led.panelId) === 'generic-pixel-strip' ? 'LED pixel strip' : 'LED wall'}</h4>
+      {originalSpecId(led.panelId) === 'generic-pixel-strip' && <Field label="Pixels per strip">
+        <Num value={led.stripPixels ?? 60} min={1} step={1} onChange={(value) => setLed({ stripPixels: Math.max(1, Math.round(value)) })} />
+      </Field>}
       <Field label="Panel">
         <select value={led.panelId} onChange={(e) => setLed({ panelId: e.target.value, bendDeg: undefined, panelW: undefined, panelH: undefined, maxW: undefined, avgW: undefined, kg: undefined, rigId: undefined, dataRuns: undefined, powerRuns: undefined, hidden: undefined, portRoutes: undefined })}>
           {!LED_PANELS.some((p) => p.id === led.panelId) && <option value={led.panelId}>{lw.panel.name} · project spec</option>}
