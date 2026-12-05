@@ -17,12 +17,13 @@ function conflict(a: ReturnType<typeof envelope>, b: ReturnType<typeof envelope>
 }
 
 export function blockedFixture(project: Project, candidate: FixtureObj) {
+  if (candidate.effectFixtureFor) return undefined
   const next = envelope(project, candidate)
-  return project.objects.find((o) => o.kind === 'fixture' && o.id !== candidate.id && conflict(next, envelope(project, o)))
+  return project.objects.find((o) => o.kind === 'fixture' && !o.effectFixtureFor && o.id !== candidate.id && conflict(next, envelope(project, o)))
 }
 
 export function fixtureConflicts(project: Project) {
-  const envelopes = project.objects.filter((o): o is FixtureObj => o.kind === 'fixture').map((o) => envelope(project, o))
+  const envelopes = project.objects.filter((o): o is FixtureObj => o.kind === 'fixture' && !o.effectFixtureFor).map((o) => envelope(project, o))
     .sort((a, b) => a.x - a.radius - (b.x - b.radius))
   const conflicts: [FixtureObj, FixtureObj][] = []
   for (let i = 0; i < envelopes.length; i++) {

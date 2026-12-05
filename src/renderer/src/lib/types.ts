@@ -117,6 +117,7 @@ export interface BaseObj {
   pos: Vec3
   rot: Vec3 // degrees, stage frame Euler XYZ
   locked?: boolean
+  hideFromPaperwork?: boolean
   notes?: string
   powerW?: number // overrides library power figure
   circuit?: string // assigned power circuit
@@ -177,6 +178,7 @@ export interface HoistObj extends BaseObj {
 
 export interface FixtureObj extends BaseObj {
   consoleUuid?: string
+  effectFixtureFor?: string
   kind: 'fixture'
   typeId: string
   fid: number // fixture id

@@ -829,12 +829,14 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
   const dmxFrame = useDmx((s) => (s.live ? s.frame : 0)) // re-render on new DMX frames while live
   const refs = useRef<Record<string, THREE.Group | null>>({})
   const [target, setTarget] = useState<THREE.Group | null>(null)
+  const excludedPaperwork = useStore((s) => s.paperworkCaptureIds)
+  const showFocusPoints = useStore((s) => s.ui.showFocusPoints)
   const isolatedIds = useStore((s) => s.isolatedIds)
   const isolated = useMemo(() => isolatedIds ? new Set(isolatedIds) : undefined, [isolatedIds])
   const layerVis = useMemo(() => Object.fromEntries(project.layers.map((l) => [l.name, l.visible])), [project.layers])
   const build = useBuildState()
-  const instanced = useMemo(() => project.objects.filter((o): o is BoxObj => o.kind === 'box' && !!o.venueModel && !selection.includes(o.id) && !build?.hidden.has(o.id) &&
-    (isolated ? isolated.has(o.id) : layerVis[o.layer] !== false && classVisible(project, o))), [project, selection, build, isolated, layerVis])
+  const instanced = useMemo(() => project.objects.filter((o): o is BoxObj => o.kind === 'box' && !excludedPaperwork?.has(o.id) && !!o.venueModel && !selection.includes(o.id) && !build?.hidden.has(o.id) &&
+    (isolated ? isolated.has(o.id) : layerVis[o.layer] !== false && classVisible(project, o))), [project, selection, build, isolated, layerVis, excludedPaperwork])
   const focusMap = useMemo(() => Object.fromEntries(project.objects.filter((o): o is FocusObj => o.kind === 'focus').map((f) => [f.id, f])), [project.objects])
 
   const emitterGeometry = useFixtureEmitterGeometry(project.fixtureTypes)
@@ -852,7 +854,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
     const budget = new Map<string, number>()
     if (mode !== 'render' && mode !== 'real') return budget
     const fixtures = project.objects.flatMap((o) => {
-      if (o.kind !== 'fixture' || build?.hidden.has(o.id) ||
+      if (o.kind !== 'fixture' || o.effectFixtureFor || build?.hidden.has(o.id) ||
         !(isolated ? isolated.has(o.id) : layerVis[o.layer] !== false && classVisible(project, o))) return []
       const intensity = liveLooks.get(o.id)?.intensity ?? (autoViz ? Math.max(.5, o.intensity) : o.intensity)
       return intensity > .05 ? [{ fixture: o, intensity }] : []
@@ -948,10 +950,13 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
   const transformIds = (id: string) => {
     const ids = new Set(selection.includes(id) ? selection : [id])
     const connectedStarts = project.objects.filter((object) => ids.has(object.id) &&
-      (transformConnected || object.kind === 'truss' || (object.kind === 'box' && object.shape === 'i-beam')))
+      (transformConnected || (object.kind === 'box' && object.shape === 'i-beam')))
     if (connectedStarts.length) {
       const graph = rigConnections(project, analysis.attached)
       for (const object of connectedStarts) for (const member of connectedIds(graph, object.id)) ids.add(member)
+    }
+    if (!transformConnected) for (const member of project.objects) {
+      if (member.trussMount && ids.has(member.trussMount.trussId)) ids.add(member.id)
     }
     return ids
   }
@@ -973,6 +978,10 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
           const draft = moveRig(project, o, ids, pos, rot)
           state.commit((p) => { p.objects = draft.objects })
           state.setStatus('Transformed ' + ids.size + ' objects together.')
+          if (moving && o.kind === 'truss') {
+            if (!o.piece) state.checkJoins(id)
+            if (!useStore.getState().joinPrompt) state.checkResize(id)
+          }
         } catch (error) {
           syncRigPreview(ids)
           if (centrePivot && target) {
@@ -1035,9 +1044,9 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
       }
     }
     useStore.getState().updateObj(id, changedPosition ? { pos, trussMount, rot } : { rot })
-    if (o.kind === 'truss' && !o.piece) {
+    if (moving && o.kind === 'truss') {
       const current = useStore.getState()
-      current.checkJoins(id)
+      if (!o.piece) current.checkJoins(id)
       if (!useStore.getState().joinPrompt) current.checkResize(id)
     }
   }
@@ -1262,7 +1271,8 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
       {whiteWireframe && <WhiteWireframe groups={refs} selection={selection} />}
       {!whiteWireframe && project.underlays.map((u) => <UnderlayMesh key={u.id} u={u} onMeasure={measureScan ? addMeasurePoint : undefined} />)}
       {(drawingCable || (!whiteWireframe && showCables)) && project.production?.routes?.map((route) => {
-        if (route.points.length < 2) return null
+        if (route.points.length < 2 || excludedPaperwork?.has(route.from) || excludedPaperwork?.has(route.to) ||
+          route.points.some((point) => excludedPaperwork?.has(point.objectId ?? ''))) return null
         const points = route.points.map((point) => {
           const v = routePoint(project, point)
           return [v.x, v.y, v.z + 0.015] as [number, number, number]
@@ -1287,6 +1297,8 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
       {primary && <LuxOverlay project={project} />}
       <BeamReflections project={project} />
       {project.objects.map((o) => {
+        if (excludedPaperwork?.has(o.id) || (o.kind === 'focus' && !showFocusPoints && !excludedPaperwork)) return null
+        if (o.kind === 'fixture' && o.effectFixtureFor) return null
         if (isolated ? !isolated.has(o.id) : layerVis[o.layer] === false || !classVisible(project, o)) return null
         if (build?.hidden.has(o.id)) return null
         const sel = selection.includes(o.id)
@@ -1428,7 +1440,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
       <LiveLoads />
       <KineticArrays />
       {primary && <HoverCard />}
-      {project.objects.map((o) => (o.kind === 'hoist' && !build?.hidden.has(o.id) ? <BridleLines key={'b' + o.id} o={o} /> : null))}
+      {project.objects.map((o) => (o.kind === 'hoist' && !excludedPaperwork?.has(o.id) && !build?.hidden.has(o.id) ? <BridleLines key={'b' + o.id} o={o} /> : null))}
       {showTransform && !directDrag && target && (centrePivot > 0 ? <primitive object={pivot} /> : null)}
       {showTransform && !directDrag && target && createPortal(
         <TransformControls

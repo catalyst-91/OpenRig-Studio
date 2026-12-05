@@ -1,3 +1,4 @@
+import { hiddenPaperworkObjects, paperworkProject } from './paperworkVisibility'
 import { hardwareSchedule } from '../engine/hardwareSchedule'
 import { hardwareScheduleSheets } from './hardwareSchedule'
 import { connectionDetailPages } from './connectionDetails'
@@ -58,7 +59,10 @@ export const PAGES: { id: PageId; title: string; group: 'Drawings' | '3D views' 
 ]
 
 /** images: dataURLs for 3D pages, captured by the caller. */
-export function buildPdfHtml(p: Project, a: Analysis, pages: PageId[], images: Partial<Record<PageId, string>>, user: SpeakerType[], attachments: PaperworkPage[] = []) {
+export function buildPdfHtml(project: Project, analysis: Analysis, pages: PageId[], images: Partial<Record<PageId, string>>, user: SpeakerType[], attachments: PaperworkPage[] = []) {
+  const hidden = hiddenPaperworkObjects(project)
+  const p = paperworkProject(project, hidden)
+  const a = hidden.size ? { ...analysis, warnings: analysis.warnings.filter((warning) => !warning.id || !hidden.has(warning.id)) } : analysis
   const side = p.titleBlock.template === 'sidebar' || (p.titleBlock.template === 'custom' && p.titleBlock.custom.placement === 'right')
   const W = side ? 1280 : 1500, H = side ? 980 : 830
   const body = (id: PageId): string => {
@@ -94,7 +98,7 @@ export function buildPdfHtml(p: Project, a: Analysis, pages: PageId[], images: P
       case 'signal-schematic':
         return signalReport(p)
       case 'power-line':
-        return powerLinePage(p).body
+        return powerLinePage(project).body
       case 'data-sources':
         return table(['Object', 'Document', 'Revision', 'Review'], p.objects.filter((o) => o.kind !== 'focus').map((o) => {
           const record = p.fieldWork?.sources?.[o.id]
@@ -103,7 +107,7 @@ export function buildPdfHtml(p: Project, a: Analysis, pages: PageId[], images: P
             record?.verified && (attachment || record.url) ? 'Verified for project' : 'Unverified']
         }))
       case 'power':
-        return powerPlanReport(p)
+        return powerPlanReport(project, hidden)
       case 'rigstack':
         return rigHardwareReport(p, a)
       case 'projection':
@@ -146,7 +150,7 @@ export function buildPdfHtml(p: Project, a: Analysis, pages: PageId[], images: P
   const total = sheets.length + attachments.length
   const html = sheets.map(({ title, heading, contents, isTable }, i) => {
     const tb = titleBlockHtml(p.titleBlock, title, `${i + 1} of ${total}`)
-    return `<section class="page${side ? ' side' : ''}"><div class="page-body">${isTable ? '<h1>' + heading + '</h1>' : ''}${contents}</div>${tb}</section>`
+    return `<section class="page${side ? ' side' : ''}"><div class="page-body">${isTable ? '<h1>' + heading + '</h1>' : ''}${contents}${hidden.size && isTable ? '<p class="note">Some objects are omitted from this PDF. Structural and electrical totals include their loads.</p>' : ''}</div>${tb}</section>`
   }).join('')
   const imported = attachments.map((item, index) => {
     const block = titleBlockHtml(p.titleBlock, item.name, (sheets.length + index + 1) + ' of ' + total)

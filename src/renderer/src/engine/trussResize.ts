@@ -132,7 +132,15 @@ export function applyResizes(p: Project, rs: TrussResize[]) {
     const t = p.objects.find((o) => o.id === r.id)
     if (!t || t.kind !== 'truss') continue
     // merge both ends of the same truss when both moved
+    const stationShift = dot(r.shift, trussAxis(t))
     t.pos = add(t.pos, r.shift)
     t.length = r3(t.length + (r.to - r.from))
+    if (t.length < .25) throw new Error(t.name + ' would be shorter than 250 mm.')
+    t.customLength = Math.abs(t.length * 4 - Math.round(t.length * 4)) > .001
+    for (const object of p.objects) if (object.trussMount?.trussId === t.id) object.trussMount.station -= stationShift
+    for (const load of t.lineLoads ?? []) {
+      load.from = Math.max(0, Math.min(t.length, load.from - stationShift))
+      load.to = Math.max(load.from, Math.min(t.length, load.to - stationShift))
+    }
   }
 }

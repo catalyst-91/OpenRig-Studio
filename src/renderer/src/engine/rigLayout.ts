@@ -104,7 +104,7 @@ export function moveRig(project: Project, anchor: SceneObj, ids: Set<string>, po
 }
 
 /** Extend a straight member from its start and carry the branch at the far end. */
-export function resizeRigSpan(project: Project, truss: TrussObj, graph: ReturnType<typeof rigConnections>, length: number) {
+export function resizeRigSpan(project: Project, truss: TrussObj, graph: ReturnType<typeof rigConnections>, length: number, adjustConnected = true) {
   if (truss.piece || !Number.isFinite(length) || length < .1) throw new Error('Enter a straight span length of at least 100 mm.')
   if (project.trussCouplers?.some((joint) => joint.a.trussId === truss.id || joint.b?.trussId === truss.id))
     throw new Error('Remove or relocate this span’s coupler connections before changing its length.')
@@ -121,11 +121,12 @@ export function resizeRigSpan(project: Project, truss: TrussObj, graph: ReturnTy
     const o = byId.get(id)!
     if (o.trussMount?.trussId === truss.id) continue
     if (o.kind === 'truss') {
+      if (!adjustConnected) continue
       const other = trussEnds3(o).map(vector)
       const distance = (p: Vector3) => Math.min(...other.map((v) => p.distanceTo(v)))
       const branch = distance(start) < distance(end) ? atStart : atEnd
       connectedIds(graph, id, truss.id).forEach((member) => branch.add(member))
-    } else {
+    } else if (adjustConnected || [...(graph.get(id) ?? [])].every((other) => other === truss.id)) {
       loose.set(id, MathUtils.clamp(vector(o.pos).sub(start).dot(axis) / truss.length, 0, 1))
     }
   }

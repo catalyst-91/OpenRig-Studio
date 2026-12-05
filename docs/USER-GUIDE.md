@@ -87,6 +87,14 @@ In **Visualise & DMX**, choose **Start auto preview** to run beam movement, colo
 
 Select a hazer, fogger or CO₂ unit to edit its preview output and plume settings. Open **Room haze** in the Inspector to set room volume and clearing half-life. Haze builds as effects run and clears after they stop.
 
+Choose **Computer audio** and click **Follow audio BPM** to follow music playing on the computer. Select **Audio input / loopback device** to use an interface or a virtual audio input. Auto Preview uses its manual tempo while it listens for a steady beat.
+
+In **Lighting → Special FX**, place a unit and use **Special FX patch** in its Inspector to create a fixture ID, patch universe and address, and enter the channel layout or import the manufacturer’s GDTF. Set wattage in **Power**. The FX patch is included in the console exports and PDF patch report.
+
+When changing a truss length, choose whether connected trusses should follow the adjustment. To move a joined run individually and let the resize checker close its gap, clear **Move the whole connected structure**.
+
+Turn off **Include in PDF paperwork** on an object or uncheck it in the **Objects in paperwork** list in the PDF export window. Structural and power calculations still account for that object. The viewport’s **Focus points** switch affects editing visibility only.
+
 New to it? Use **Layout Assistant**. It asks about the stage, truss, hoists, lights and PA, then builds a working rig with balanced PA picks and rig stacks on every motor.
 
 | | |

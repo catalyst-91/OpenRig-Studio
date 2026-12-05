@@ -25,7 +25,7 @@ const LAYOUTS: { id: ViewLayout; label: string; icon: ReactNode }[] = [
 export const VIEWBAR_ITEMS: { id: string; label: string; right?: boolean }[] = [
   { id: 'views', label: 'View buttons' }, { id: 'layout', label: 'Split layouts' }, { id: 'saved', label: 'Saved views' },
   { id: 'layers', label: 'Layers & classes' }, { id: 'gizmo', label: 'Move / Rotate' }, { id: 'tools', label: 'Transform tools' },
-  { id: 'labels', label: 'Labels' }, { id: 'beams', label: 'Beams' }, { id: 'hover', label: 'Hover info' }, { id: 'symbols', label: '2D symbols' },
+  { id: 'labels', label: 'Labels' }, { id: 'focus', label: 'Focus points' }, { id: 'beams', label: 'Beams' }, { id: 'hover', label: 'Hover info' }, { id: 'symbols', label: '2D symbols' },
   { id: 'heat', label: 'Heat map' }, { id: 'atmos', label: 'Haze / house' }, { id: 'drag', label: 'Drag objects' }, { id: 'cables', label: 'Cables' },
   { id: 'previews', label: 'Stage previews' }, { id: 'walk', label: 'Walkthrough' }, { id: 'timeline', label: 'Show timeline' }, { id: 'still', label: 'High-res still' }, { id: 'schematic', label: 'Fixture schematic' }, { id: 'drafting', label: 'Drafting' }, { id: 'find', label: 'Find' },
   { id: 'autohang', label: 'Auto-hang' }, { id: 'measure', label: 'Measure' }, { id: 'frame', label: 'Frame' },
@@ -84,6 +84,7 @@ export function Viewbar() {
         </div>
       )
       case 'tools': return <button key={id} className={'btn small' + (s.showTransform ? ' primary' : '')} title="Transform tools: mirror, align, distribute, array (T)" onClick={() => s.set({ showTransform: !s.showTransform })}><Wrench {...I} /><span className="tl">Tools</span></button>
+      case 'focus': return <label key={id} title="Viewport only. Focus points remain in export."><input type="checkbox" checked={s.ui.showFocusPoints} onChange={(e) => s.setUi({ showFocusPoints: e.target.checked })} /> Focus points</label>
       case 'labels': return <label key={id}><input type="checkbox" checked={s.showLabels} onChange={(e) => s.set({ showLabels: e.target.checked })} /> Labels</label>
       case 'beams': return <label key={id}><input type="checkbox" checked={s.showBeams} onChange={(e) => s.set({ showBeams: e.target.checked })} /> Beams</label>
       case 'hover': return <label key={id} title="Show fixture details on mouse over (I)"><input type="checkbox" checked={s.ui.hoverInfo} onChange={(e) => s.setUi({ hoverInfo: e.target.checked })} /> Hover info</label>

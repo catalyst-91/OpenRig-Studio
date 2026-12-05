@@ -1,6 +1,6 @@
 {
   "name": "openrig-studio",
-  "version": "0.5.8",
+  "version": "0.5.9",
   "description": "Open-source stage rigging, truss, lighting, audio and power planning with structural checks, console export and PDF paperwork.",
   "main": "out/main/index.js",
   "scripts": {
@@ -88,6 +88,10 @@
           ]
         }
       ],
+      "extendInfo": {
+        "NSAudioCaptureUsageDescription": "OpenRig Studio listens to computer audio to synchronise the lighting preview.",
+        "NSMicrophoneUsageDescription": "OpenRig Studio can listen to a selected audio input to synchronise the lighting preview."
+      },
       "hardenedRuntime": true
     },
     "win": {

@@ -358,7 +358,7 @@ export function App() {
           {center === '3d' && <Viewbar />}
           <div className="view-area">
             {/* the 3D view stays mounted (paused and hidden) on other steps: unmounting the canvas tore down its label portals mid-render */}
-            <div className={center === '3d' ? 'vp-host' : 'vp-host vp-hidden'}><Boundary name="3D view"><Viewport3D analysis={analysis} checkMarks={checkMarks} paused={center !== '3d'} /></Boundary></div>
+            <div className={center === '3d' ? 'vp-host' : 'vp-host vp-hidden'}><Boundary name="3D view"><Viewport3D analysis={analysis} checkMarks={checkMarks} paused={center !== '3d' && !s.paperworkCaptureIds} /></Boundary></div>
             {center === 'plot' && <Boundary name="Plot"><PlotCenter analysis={analysis} /></Boundary>}
             {center === 'patch' && (s.patchView === 'power' ? <PowerTable /> : <PatchTable />)}
             {s.drawingCable && center === '3d' && <div className="placing-hint">Click equipment or the floor to add cable waypoints. Press Esc to finish.</div>}

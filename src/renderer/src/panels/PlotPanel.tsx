@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useStore, uid, defaultTitleBlock } from '../lib/store'
 import type { TitleBlock, TitleCell, TitleField } from '../lib/types'
 import type { Analysis } from '../engine/analysis'
+import { hiddenPaperworkObjects, paperworkProject } from '../export/paperworkVisibility'
 import { plotSvg, type PlotKind } from '../export/plot'
 import { TITLE_FIELDS, titleBlockHtml, instrumentSchedule, hoistReport, trussReport, bridleReport, speakerReport, patchReport, weightSummary, powerSummary } from '../export/reports'
 import { PAGES, buildPdfHtml, type PageId } from '../export/pdf'
@@ -212,11 +213,14 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
   const [size, setSize] = useState<'A3' | 'A4'>('A3')
   const toggle = (id: PageId) => setPages((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const groups = ['Drawings', '3D views', 'Paperwork'] as const
-  const led = hasLedData(p)
-  const stageOuts = stageBoxPages(p).length
-  const connectionSheets = connectionDetailCount(p)
-  const hardwareSheets = useMemo(() => hardwareScheduleSheetCount(hardwareSchedule(p, analysis)), [p, analysis])
-  const available = (page: (typeof PAGES)[number]) => page.needs === 'hardware' ? hardwareSheets > 0 : page.needs === 'connections' ? connectionSheets > 0 : page.needs === 'custom-drawings' ? !!p.drafting?.sheets?.length : page.needs === 'led' ? led : page.needs === 'projection' ? projectionScreens(p).length > 0 : page.needs === 'speaker' ? p.objects.some((o) => o.kind === 'speaker') : page.needs === 'stagebox' ? stageOuts > 0 : true
+  const exclusions = useMemo(() => hiddenPaperworkObjects(p), [p])
+  const printable = useMemo(() => paperworkProject(p, exclusions), [p, exclusions])
+  const [objectSearch, setObjectSearch] = useState('')
+  const led = hasLedData(printable)
+  const stageOuts = stageBoxPages(printable).length
+  const connectionSheets = connectionDetailCount(printable)
+  const hardwareSheets = useMemo(() => hardwareScheduleSheetCount(hardwareSchedule(printable, analysis)), [printable, analysis])
+  const available = (page: (typeof PAGES)[number]) => page.needs === 'hardware' ? hardwareSheets > 0 : page.needs === 'connections' ? connectionSheets > 0 : page.needs === 'custom-drawings' ? !!p.drafting?.sheets?.length : page.needs === 'led' ? led : page.needs === 'projection' ? projectionScreens(printable).length > 0 : page.needs === 'speaker' ? printable.objects.some((o) => o.kind === 'speaker') : page.needs === 'stagebox' ? stageOuts > 0 : true
   const count = [...pages].filter((id) => PAGES.some((page) => page.id === id && available(page))).reduce((sum, id) => sum + (id === 'custom-drawings' ? p.drafting?.sheets?.length ?? 0 : id === 'signal-schematic' ? p.preview?.schematics?.length || 1 : id === 'stagebox-outs' ? stageOuts : id === 'connection-details' ? connectionSheets : id === 'hardware-schedule' ? hardwareSheets : 1), included.length)
   const [error, setError] = useState('')
   const run = async () => {
@@ -229,6 +233,8 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
       const images: Partial<Record<PageId, string>> = {}
       const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
       if (order.some((id) => id.startsWith('3d'))) {
+        st.set({ paperworkCaptureIds: exclusions })
+        await wait(150)
         if (pages.has('3d-current')) images['3d-current'] = captureViewport() ?? undefined
         for (const [id, v] of [['3d-iso', 'persp'], ['3d-front', 'front'], ['3d-top', 'top']] as const) {
           if (!pages.has(id)) continue
@@ -244,7 +250,7 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
     } catch (cause) {
       setError(`PDF export failed. ${cause instanceof Error ? cause.message : String(cause)}`)
     } finally {
-      if (useStore.getState().camView !== prevView) st.set({ camView: prevView })
+      st.set({ camView: prevView, paperworkCaptureIds: undefined })
       setBusy(false)
     }
   }
@@ -279,6 +285,15 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
           </div>
         ))}
       </div>
+      <details className="section">
+        <summary>Objects in paperwork · {p.objects.filter((o) => o.hideFromPaperwork).length} excluded</summary>
+        <input aria-label="Filter paperwork objects" placeholder="Find an object…" value={objectSearch} onChange={(event) => setObjectSearch(event.target.value)} />
+        <div style={{ maxHeight: 200, overflowY: 'auto' }}>
+          {p.objects.filter((o) => !(o.kind === 'fixture' && o.effectFixtureFor) && o.name.toLowerCase().includes(objectSearch.toLowerCase())).map((o) =>
+            <label key={o.id} className="chk"><input type="checkbox" disabled={busy} checked={!o.hideFromPaperwork} onChange={(event) =>
+              useStore.getState().updateObj(o.id, { hideFromPaperwork: !event.target.checked || undefined })} /> {o.name} <span className="hint">{o.layer}</span></label>)}
+        </div>
+      </details>
       {!!attached.length && <div className="section">
         <h4>Imported paperwork</h4>
         <button className="btn small" onClick={() => setChosenAttachments(included.length === attached.length ? new Set() : new Set(attached.map((item) => item.id)))}>All / none</button>

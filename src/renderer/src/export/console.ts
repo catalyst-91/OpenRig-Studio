@@ -44,6 +44,8 @@ function uuid() {
 export function placeholderGdtf(ft: FixtureType): Promise<Uint8Array> {
   const guid = (ft.gdtfGuid && /^[0-9A-F-]{36}$/i.test(ft.gdtfGuid) ? ft.gdtfGuid : uuid()).toUpperCase()
   const attrs = new Set<string>()
+  const pretty = new Map<string, string>()
+  const customFx = ft.id.startsWith('effect:')
   const standard: Partial<Record<Role, string>> = { red: 'ColorAdd_R', green: 'ColorAdd_G', blue: 'ColorAdd_B',
     white: 'ColorAdd_W', amber: 'ColorAdd_A', dimmer: 'Dimmer', pan: 'Pan', tilt: 'Tilt', zoom: 'Zoom', shutter: 'Shutter1', cto: 'CTC' }
   const geometryPosition = (x: number, y: number, z: number) =>
@@ -67,10 +69,16 @@ export function placeholderGdtf(ft: FixtureType): Promise<Uint8Array> {
         add(geometry, attribute, low == null ? [offset] : [offset, low])
       }
     }
-    map.pixels.forEach(({ roles }, i) => assign(root + 'Beam' + (i + 1), roles))
-    assign(root, map.roles)
-    for (let i = 0; i < m.footprint; i++) if (!used.has(i)) add(root, 'Channel' + (i + 1), [i])
-    const geometry = `<Geometry Name="${root}" Model="Body" Position="${geometryPosition(0, 0, 0)}">${optics.map((emitter, index) => {
+    if (!customFx) {
+      map.pixels.forEach(({ roles }, i) => assign(root + 'Beam' + (i + 1), roles))
+      assign(root, map.roles)
+    }
+    for (let i = 0; i < m.footprint; i++) if (!used.has(i)) {
+      const attribute = customFx ? `FX${modeIndex + 1}Channel${i + 1}` : 'Channel' + (i + 1)
+      if (customFx) pretty.set(attribute, m.channels?.[i] ?? 'Channel ' + (i + 1))
+      add(root, attribute, [i])
+    }
+    const geometry = `<Geometry Name="${root}" Model="Body" Position="${geometryPosition(0, 0, 0)}">${(customFx ? [] : optics).map((emitter, index) => {
       const { x, y, z } = emitter.offset
       return `<Beam Name="${root}Beam${index + 1}" Position="${geometryPosition(x, y, z - ft.dims.h / 2)}" LampType="LED" BeamAngle="${ft.beamAngle ?? 25}" BeamRadius="${emitter.radius ?? .05}" BeamType="${emitter.glowOnly ? 'Glow' : 'Wash'}"/>`
     }).join('')}</Geometry>`
@@ -82,7 +90,7 @@ export function placeholderGdtf(ft: FixtureType): Promise<Uint8Array> {
     <AttributeDefinitions>
       <ActivationGroups/>
       <FeatureGroups><FeatureGroup Name="Control" Pretty="Control"><Feature Name="Control"/></FeatureGroup></FeatureGroups>
-      <Attributes>${[...attrs].map((a) => `<Attribute Name="${xml(a)}" Pretty="${xml(a.slice(0, 12))}" Feature="Control.Control" PhysicalUnit="None"/>`).join('')}</Attributes>
+      <Attributes>${[...attrs].map((a) => `<Attribute Name="${xml(a)}" Pretty="${xml(pretty.get(a) ?? a.slice(0, 12))}" Feature="Control.Control" PhysicalUnit="None"/>`).join('')}</Attributes>
     </AttributeDefinitions>
     <Wheels/>
     <PhysicalDescriptions><Properties><Weight Value="${ft.weightKg}"/></Properties></PhysicalDescriptions>
@@ -262,19 +270,23 @@ ${items}
 
 // ---------- Vectorworks / Lightwright ----------
 export function exportVWX(p: Project) {
+  const effects = new Map(p.objects.filter((o) => o.kind === 'box').map((o) => [o.id, o]))
   const head = ['Instrument Type', 'Manufacturer', 'Position', 'Unit Number', 'Purpose', 'Color', 'Channel', 'Universe', 'Address', 'DMX Footprint', 'Mode', 'Wattage', 'Weight', 'X Location', 'Y Location', 'Z Location', 'X Rotation', 'Y Rotation', 'Z Rotation', 'Fixture ID']
   const rows = p.objects
     .filter((o): o is FixtureObj => o.kind === 'fixture')
     .map((f) => {
       const ft = p.fixtureTypes[f.typeId]
       const fp = ft?.modes.find((m) => m.name === f.mode)?.footprint ?? 1
-      return [ft?.shortName || ft?.name, ft?.manufacturer, f.position ?? '', f.unit, f.purpose ?? '', f.color ?? '', f.channel ?? f.fid, f.universe, f.address, fp, f.mode, ft?.powerW ?? '', ft?.weightKg ?? '', Math.round(f.pos.x * 1000), Math.round(f.pos.y * 1000), Math.round(f.pos.z * 1000), n(f.rot.x), n(f.rot.y), n(f.rot.z), f.fid]
+      return [ft?.shortName || ft?.name, ft?.manufacturer, f.position ?? '', f.unit, f.purpose ?? '', f.color ?? '', f.channel ?? f.fid, f.universe, f.address, fp, f.mode, (f.effectFixtureFor ? effects.get(f.effectFixtureFor)?.powerW : f.powerW ?? ft?.powerW) ?? '', (f.effectFixtureFor ? effects.get(f.effectFixtureFor)?.weightKg : ft?.weightKg) ?? '', Math.round(f.pos.x * 1000), Math.round(f.pos.y * 1000), Math.round(f.pos.z * 1000), n(f.rot.x), n(f.rot.y), n(f.rot.z), f.fid]
     })
   return [head, ...rows].map((r) => r.map((c) => String(c ?? '').replace(/\t/g, ' ')).join('\t')).join('\r\n')
 }
 
 export function exportCSV(p: Project) {
+  const effects = new Map(p.objects.filter((o) => o.kind === 'box').map((o) => [o.id, o]))
+  const includeFx = p.objects.some((o) => o.kind === 'fixture' && !!o.effectFixtureFor)
   const head = ['FixtureID', 'Name', 'Manufacturer', 'Type', 'Mode', 'Footprint', 'Universe', 'Address', 'AbsoluteAddress', 'X_mm', 'Y_mm', 'Z_mm', 'RotX', 'RotY', 'RotZ', 'Pan', 'Tilt', 'Position', 'Unit', 'Purpose', 'Colour', 'Layer', 'GDTF_GUID', 'Focus_UUID']
+  if (includeFx) head.push('FX_Channel_Names', 'FX_Power_W', 'FX_Power_Circuit')
   const focus = Object.fromEntries(p.objects.filter((o) => o.kind === 'focus').map((f) => [f.id, f]))
   const q = (v: unknown) => {
     const s = String(v ?? '')
@@ -286,7 +298,9 @@ export function exportCSV(p: Project) {
       const ft = p.fixtureTypes[f.typeId]
       const fp = ft?.modes.find((m) => m.name === f.mode)?.footprint ?? 1
       const aim = f.focusId && focus[f.focusId] ? aimFromFocus(f, focus[f.focusId].pos) : { pan: f.pan, tilt: f.tilt }
-      return [f.fid, f.name, ft?.manufacturer, ft?.name, f.mode, fp, f.universe, f.address, absAddr(f), Math.round(f.pos.x * 1000), Math.round(f.pos.y * 1000), Math.round(f.pos.z * 1000), n(f.rot.x), n(f.rot.y), n(f.rot.z), n(aim.pan, 1), n(aim.tilt, 1), f.position, f.unit, f.purpose, f.color, f.layer, ft?.gdtfGuid, f.focusId && focus[f.focusId] ? focusUuid(focus[f.focusId]) : '']
+      const effect = f.effectFixtureFor ? effects.get(f.effectFixtureFor) : undefined
+      const columns = includeFx ? [effect && ft?.modes.find((mode) => mode.name === f.mode)?.channels?.map((name, i) => `${i + 1}: ${name}`).join('; '), effect?.powerW, effect?.circuit] : []
+      return [f.fid, f.name, ft?.manufacturer, ft?.name, f.mode, fp, f.universe, f.address, absAddr(f), Math.round(f.pos.x * 1000), Math.round(f.pos.y * 1000), Math.round(f.pos.z * 1000), n(f.rot.x), n(f.rot.y), n(f.rot.z), n(aim.pan, 1), n(aim.tilt, 1), f.position, f.unit, f.purpose, f.color, f.layer, ft?.gdtfGuid, f.focusId && focus[f.focusId] ? focusUuid(focus[f.focusId]) : '', ...columns]
     })
   return [head, ...rows].map((r) => r.map(q).join(',')).join('\r\n')
 }

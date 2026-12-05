@@ -543,8 +543,14 @@ ipcMain.handle('update:install', () => {
 ipcMain.handle('app:version', () => app.getVersion())
 
 app.whenReady().then(() => {
-  session.defaultSession.setDisplayMediaRequestHandler((_req, cb) => {
-    desktopCapturer.getSources({ types: ['screen', 'window'] }).then((s) => cb({ video: s[0] }))
+  session.defaultSession.setDisplayMediaRequestHandler((request, cb) => {
+    if (request.audioRequested && (!request.userGesture || !request.frame || request.frame !== win?.webContents.mainFrame)) {
+      cb({})
+      return
+    }
+    const types: ('screen' | 'window')[] = request.audioRequested ? ['screen'] : ['screen', 'window']
+    desktopCapturer.getSources({ types, thumbnailSize: { width: 0, height: 0 } })
+      .then(([video]) => cb(video ? { video, ...(request.audioRequested ? { audio: 'loopback' as const } : {}) } : {}), () => cb({}))
   })
   createWindow()
   setupUpdater()

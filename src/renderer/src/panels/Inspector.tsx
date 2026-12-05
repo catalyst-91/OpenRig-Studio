@@ -36,6 +36,7 @@ import { SLING_MATERIALS, steelMakeUp } from '../engine/rigmath'
 import { Field, MM, Num, Txt, Util, UtilBar, mmTxt } from './ui'
 import { chairCapacity, seatsTable, setTableChairs, stageCentre, tableChairs } from '../engine/tableSeating'
 import { uid } from '../lib/store'
+import { EffectPatch } from './EffectPatch'
 import { clearRoomHaze, useRoomHaze } from '../lib/roomHaze'
 import { isAirEffect, ROOM_HAZE_DEFAULTS, SFX_DEFAULTS, SFX_NOTES, type SfxSettings } from '../engine/sfx'
 import { estimatedLumens, iesOf, parseIes } from '../engine/photometrics'
@@ -106,6 +107,7 @@ function Single({ o, analysis }: { o: SceneObj; analysis: Analysis }) {
         </Field>
         <Field label="X / Y / Z" unit="mm"><XYZ v={o.pos} onChange={(pos) => u({ pos })} /></Field>
         <Field label="Rotation" unit="°"><XYZ v={o.rot} deg onChange={(rot) => u({ rot })} /></Field>
+        <label className="chk"><input type="checkbox" checked={!o.hideFromPaperwork} onChange={(e) => u({ hideFromPaperwork: !e.target.checked || undefined })} /> Include in PDF paperwork</label>
         <Field label="Locked"><input type="checkbox" checked={!!o.locked} onChange={(e) => u({ locked: e.target.checked })} /></Field>
       </div>
       <LoadPathReview key={o.id + '-load-path'} object={o} analysis={analysis} />
@@ -153,17 +155,26 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
   const tt = findTruss(o.typeId)
   const [lengthChoice, setLengthChoice] = useState<number>()
   const nearestStock = Math.max(.25, Math.round((lengthChoice ?? o.length) * 4) / 4)
-  const chooseLength = (length: number, customLength = false) => {
+  const [connectedChoice, setConnectedChoice] = useState<{ length: number; customLength: boolean }>()
+  const chooseLength = (length: number, customLength = false, adjustConnected?: boolean) => {
     const state = useStore.getState()
+    const graph = rigConnections(state.project, analysis.attached)
+    const hasConnected = state.project.objects.some((object) => object.kind === 'truss' && graph.get(o.id)?.has(object.id))
+    if (length !== o.length && adjustConnected === undefined && hasConnected) {
+      setLengthChoice(undefined)
+      setConnectedChoice({ length, customLength })
+      return
+    }
     try {
       if (length === o.length) update(o.id, { customLength })
       else {
-        const draft = resizeRigSpan(state.project, o, rigConnections(state.project, analysis.attached), length)
+        const draft = resizeRigSpan(state.project, o, graph, length, adjustConnected)
         const span = draft.objects.find((object) => object.id === o.id)
         if (span?.kind === 'truss') span.customLength = customLength
         state.commit((project) => { project.objects = draft.objects })
       }
       setLengthChoice(undefined)
+      setConnectedChoice(undefined)
     } catch (error) { state.setStatus((error as Error).message) }
   }
   return (
@@ -195,12 +206,21 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
           <button disabled={!triangleRoll(o, true)} onClick={() => update(o.id, { rot: triangleRoll(o, true)! })}>Apex up · flat down</button>
           <button disabled={!triangleRoll(o, false)} onClick={() => update(o.id, { rot: triangleRoll(o, false)! })}>Apex down · flat up</button>
         </div></Field>}
-        <Field label="Length"><MM key={lengthChoice ?? o.length} value={lengthChoice ?? o.length} onChange={(value) => {
+        <Field label="Length"><MM key={connectedChoice?.length ?? lengthChoice ?? o.length} value={connectedChoice?.length ?? lengthChoice ?? o.length} onChange={(value) => {
+          setConnectedChoice(undefined)
           const length = Math.max(.25, value)
           if (length === o.length) setLengthChoice(undefined)
           else if (breakdown(length).sections.length === 1 && !breakdown(length).spacer) chooseLength(length)
           else setLengthChoice(length)
         }} /></Field>
+        {connectedChoice && <div className="section">
+          <p>Adjust connected trusses to follow the new length?</p>
+          <div className="btns">
+            <button className="btn small primary" onClick={() => chooseLength(connectedChoice.length, connectedChoice.customLength, true)}>Adjust connected trusses</button>
+            <button className="btn small" onClick={() => chooseLength(connectedChoice.length, connectedChoice.customLength, false)}>Resize this truss only</button>
+            <button className="btn small" onClick={() => setConnectedChoice(undefined)}>Cancel</button>
+          </div>
+        </div>}
         {lengthChoice !== undefined && <div className="section">
           <p>Keep the entered length or build the run from standard sections?</p>
           <div className="btns">
@@ -981,6 +1001,7 @@ function SetFields({ o }: { o: BoxObj }) {
         </select>
       </Field>
       {o.role === 'deck' && <DeckFields o={o} />}
+      {(o.sfx || o.effectId) && <EffectPatch box={o} />}
       {o.sfx && <SfxFields o={o} />}
       {o.shape === 'drape' && <Field label="Cloth fullness"><Num value={o.drapeFullness ?? 2} min={1} max={3} step={.1} onChange={(drapeFullness) => update(o.id, { drapeFullness })} /></Field>}
       {o.shape === 'stairs' && <Field label="Treads"><Num value={o.steps ?? 5} min={1} max={40} onChange={(steps) => update(o.id, { steps })} /></Field>}

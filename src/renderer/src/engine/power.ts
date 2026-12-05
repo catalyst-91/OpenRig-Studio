@@ -78,6 +78,7 @@ export interface PowerPlan {
 
 /** Watts for one object, or null if not known. */
 export function objectWatts(p: Project, o: SceneObj, basis: 'max' | 'avg' = 'max'): number | null {
+  if (o.kind === 'fixture' && o.effectFixtureFor) return null
   if (o.kind === 'box' && o.role === 'screen' && o.led) {
     const lw = ledWall(o)
     return lw ? (basis === 'avg' ? lw.avgW : lw.maxW) : null
@@ -115,7 +116,7 @@ function collect(p: Project, s: PowerSettings) {
       }
       continue
     }
-    if (o.kind === 'focus' || o.kind === 'truss') continue
+    if (o.kind === 'focus' || o.kind === 'truss' || (o.kind === 'fixture' && o.effectFixtureFor)) continue
     const w = objectWatts(p, o, s.ledBasis)
     if (w == null) {
       if (o.kind === 'fixture') unknown.push({ id: o.id, name: `${o.fid} ${o.name}` })

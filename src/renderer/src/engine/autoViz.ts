@@ -29,13 +29,13 @@ export interface AutoFixture {
   index: number
 }
 
-export function autoFixtureLook(f: AutoFixture, beat: number, options: AutoVizOptions): LiveLook {
+export function autoFixtureLook(f: AutoFixture, beat: number, options: AutoVizOptions, seconds = beat * 60 / options.bpm): LiveLook {
   const { object, cls, index } = f
   const section = Math.floor(beat / 8)
   const palette = palettes[section % palettes.length]
   const phase = beat * Math.PI / 4 + index * Math.PI / 3
   const accent = beat % 8 >= 6
-  const flash = ((beat * 60 / options.bpm) % .5) < .1
+  const flash = (seconds % .5) < .1
   const pulse = options.strobes && f.strobe && accent
   const colour = (offset: number) => options.colours && f.colour ? palette[(index + offset) % 2] : object.beamColor
   const intensity = cls === 'strobe' ? (pulse && flash ? .8 : 0)

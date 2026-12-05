@@ -8,6 +8,9 @@ import type { BoxObj } from '../lib/types'
 import { effectLevel, SFX_DEFAULTS, type SfxSettings } from '../engine/sfx'
 import { mirrorsOf, traceBeam } from '../engine/reflect'
 import { useStore } from '../lib/store'
+import { effectFixture } from '../engine/effectPatch'
+import { liveEffectOn } from '../lib/effectDmx'
+import { useDmx } from '../lib/dmx'
 import { useAutoViz } from '../lib/autoViz'
 import { fxClock, useShowFrame } from '../lib/showPlayback'
 
@@ -227,7 +230,10 @@ export function SfxMesh({ o }: { o: BoxObj }) {
   const driven = useShowFrame((st) => !!st.state?.sfxDriven.has(o.id))
   const fired = useShowFrame((st) => !!st.state?.sfxOn.has(o.id))
   const automatic = useAutoViz((st) => st.effects.get(o.id))
-  if (!o.sfx || !(driven ? fired : automatic ?? o.sfx.on)) return null
+  const patch = useStore((st) => o.sfx?.triggerChannel ? effectFixture(st.project, o.id) : undefined)
+  const type = useStore((st) => patch && st.project.fixtureTypes[patch.typeId])
+  const dmx = useDmx((st) => liveEffectOn(o, patch, type, st.live))
+  if (!o.sfx || !(dmx ?? (driven ? fired : automatic ?? o.sfx.on))) return null
   const s = { ...SFX_DEFAULTS[o.sfx.kind], ...o.sfx }
   if (s.kind === 'laser') return <Lasers o={o} s={s} />
   if (s.kind === 'flame') return <Flame o={o} s={s} />

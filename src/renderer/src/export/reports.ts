@@ -138,7 +138,7 @@ export function speakerReport(p: Project, user: SpeakerType[]) {
 
 export function patchReport(p: Project) {
   const fx = p.objects.filter((o): o is FixtureObj => o.kind === 'fixture').sort((a, b) => a.universe - b.universe || a.address - b.address)
-  return table(
+  const schedule = table(
     ['Universe', 'Address', 'Footprint', 'Fixture ID', 'Type', 'Mode', 'Position'],
     fx.map((f) => {
       const ft = p.fixtureTypes[f.typeId]
@@ -146,6 +146,13 @@ export function patchReport(p: Project) {
       return [f.universe, f.address || '—', `${fp} (${f.address ? `${f.address}–${f.address + fp - 1}` : ''})`, f.fid, `${ft?.manufacturer ?? ''} ${ft?.shortName || ft?.name || ''}`, f.mode, f.position ?? '']
     })
   )
+  const fxRows = fx.flatMap((fixture) => {
+    if (!fixture.effectFixtureFor) return []
+    const unit = p.objects.find((o) => o.id === fixture.effectFixtureFor)
+    const mode = p.fixtureTypes[fixture.typeId]?.modes.find((m) => m.name === fixture.mode)
+    return [[fixture.fid, esc(fixture.name), esc(mode?.channels?.map((name, i) => `${i + 1} · ${name}`).join(', ') ?? ''), unit?.powerW ?? '—', esc(unit?.circuit ?? '')]]
+  })
+  return schedule + (fxRows.length ? '<h3>Special FX channels and power</h3>' + table(['Fixture ID', 'Unit', 'DMX channels', 'Power W', 'Circuit reference'], fxRows) : '')
 }
 
 export function weightSummary(p: Project, a: Analysis, user: SpeakerType[]) {
@@ -153,7 +160,7 @@ export function weightSummary(p: Project, a: Analysis, user: SpeakerType[]) {
   const add = (k: string, v: number) => (groups[k] = (groups[k] ?? 0) + v)
   for (const o of p.objects) {
     if (o.kind === 'truss') add('Truss (incl. allowances)', a.trusses[o.id]?.selfKg ?? 0)
-    if (o.kind === 'fixture') add('Lighting fixtures (incl. clamps & cable)', (p.fixtureTypes[o.typeId]?.weightKg ?? 0) + o.clampKg + p.settings.cableKgPerFixture)
+    if (o.kind === 'fixture' && !o.effectFixtureFor) add('Lighting fixtures (incl. clamps & cable)', (p.fixtureTypes[o.typeId]?.weightKg ?? 0) + o.clampKg + p.settings.cableKgPerFixture)
     if (o.kind === 'speaker' && !o.stack) add('Flown PA', arrayGeometry(o, user).totalKg)
     if (o.kind === 'hoist') add('Hoists & chain', (a.hoists[o.id]?.buildingKg ?? 0) - (a.hoists[o.id]?.loadKg ?? 0))
     if (o.kind === 'box' && o.role === 'load') add('Other loads', o.weightKg)
@@ -175,7 +182,8 @@ export function powerSummary(p: Project) {
     const k = `${ft?.manufacturer ?? ''} ${ft?.shortName || ft?.name || ''}`
     const e = by.get(k) ?? { n: 0, w: 0 }
     e.n++
-    e.w += ft?.powerW ?? 0
+    const effect = f.effectFixtureFor && p.objects.find((o) => o.id === f.effectFixtureFor)
+    e.w += typeof effect === 'object' ? effect.powerW ?? 0 : f.powerW ?? ft?.powerW ?? 0
     by.set(k, e)
   }
   const total = [...by.values()].reduce((s, e) => s + e.w, 0)
@@ -184,8 +192,9 @@ export function powerSummary(p: Project) {
 }
 
 /** Full power plan: supplies, phase loading, every circuit and what it feeds. */
-export function powerPlanReport(p: Project) {
+export function powerPlanReport(p: Project, hidden: ReadonlySet<string> = new Set()) {
   const plan = planPower(p)
+  const visibleLoad = (load: { id: string }) => !hidden.has(load.id)
   const s = plan.settings
   const PH: Record<string, string> = { L1: '#8a5a2b', L2: '#222', L3: '#888' }
   const parts: string[] = []
@@ -204,7 +213,7 @@ export function powerPlanReport(p: Project) {
       ;(['L1', 'L2', 'L3'] as const).forEach((ph, i) => g.push(`<text x="118" y="${y + 46 + i * 12}" font-size="9.5" fill="${PH[ph]}">${ph}: ${d.phaseA[ph].toFixed(1)} A (${Math.round((d.phaseA[ph] / d.supplyA) * 100)}%)</text>`))
       d.circuits.forEach((c, i) => {
         const cy = y + i * rowH + rowH / 2
-        g.push(`<line x1="260" y1="${cy}" x2="300" y2="${cy}" stroke="${PH[c.phase]}" stroke-width="1.5"/><text x="304" y="${cy + 3.5}" font-size="9.5">${c.outlet} · ${c.phase} · ${c.breakerA} A · ${c.amps.toFixed(1)} A · ${esc(c.loads[0]?.group ?? '')} (${c.loads.length})</text>`)
+        g.push(`<line x1="260" y1="${cy}" x2="300" y2="${cy}" stroke="${PH[c.phase]}" stroke-width="1.5"/><text x="304" y="${cy + 3.5}" font-size="9.5">${c.outlet} · ${c.phase} · ${c.breakerA} A · ${c.amps.toFixed(1)} A · ${esc(c.loads.find(visibleLoad)?.group ?? '')} (${c.loads.length})</text>`)
       })
       y += h + 24
     }
@@ -212,12 +221,12 @@ export function powerPlanReport(p: Project) {
     parts.push(`<svg viewBox="0 0 760 ${H}" style="width:100%;max-height:420px;margin:8px 0">${g.join('')}</svg>`)
   }
   const rows: (string | number)[][] = []
-  plan.house.forEach((h) => h.loads.length && rows.push(['House', esc(h.name), h.phase, `${h.amps} A`, h.used.toFixed(2), Math.round(h.loads.reduce((a, l) => a + l.watts, 0)), esc(h.loads.map((l) => l.name).join(', '))]))
-  plan.distros.forEach((d) => d.outlets.forEach((c) => rows.push([esc(d.name), c.outlet, c.phase, `${c.breakerA} A`, c.amps.toFixed(2), Math.round(c.watts), c.loads.length ? esc(c.loads.map((l) => l.part ? `${l.name} (${l.part})` : l.name).join(', ')) : 'Spare'])))
-  plan.unassigned.forEach((l) => rows.push(['<span class="bad">Not powered</span>', '', '', '', l.amps.toFixed(2), Math.round(l.watts), esc(l.name)]))
+  plan.house.forEach((h) => h.loads.length && rows.push(['House', esc(h.name), h.phase, `${h.amps} A`, h.used.toFixed(2), Math.round(h.loads.reduce((a, l) => a + l.watts, 0)), esc(h.loads.filter(visibleLoad).map((l) => l.name).join(', ') || 'Omitted from PDF')]))
+  plan.distros.forEach((d) => d.outlets.forEach((c) => rows.push([esc(d.name), c.outlet, c.phase, `${c.breakerA} A`, c.amps.toFixed(2), Math.round(c.watts), c.loads.length ? esc(c.loads.filter(visibleLoad).map((l) => l.part ? `${l.name} (${l.part})` : l.name).join(', ') || 'Omitted from PDF') : 'Spare'])))
+  plan.unassigned.filter(visibleLoad).forEach((l) => rows.push(['<span class="bad">Not powered</span>', '', '', '', l.amps.toFixed(2), Math.round(l.watts), esc(l.name)]))
   parts.push(table(['Supply', 'Circuit', 'Phase', 'Breaker', 'Load A', 'W', 'Feeds'], rows))
-  if (plan.unknown.length) parts.push(`<p class="note">No power figure: ${esc(plan.unknown.map((u) => u.name).join(', '))}.</p>`)
-  if (plan.warnings.length) parts.push(`<ul class="note">${plan.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>`)
+  if (plan.unknown.some(visibleLoad)) parts.push(`<p class="note">No power figure: ${esc(plan.unknown.filter(visibleLoad).map((u) => u.name).join(', '))}.</p>`)
+  if (plan.warnings.length && !hidden.size) parts.push(`<ul class="note">${plan.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>`)
   parts.push('<p class="note">Planning estimate only. Final distribution, cabling, earthing and RCD protection must be designed and checked by a qualified electrician to local regulations.</p>')
   return parts.join('')
 }

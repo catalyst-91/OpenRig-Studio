@@ -1,3 +1,4 @@
+import { syncEffectFixtures } from '../engine/effectPatch'
 import { stopAutoViz } from './autoViz'
 import { resetRoomHaze } from './roomHaze'
 import { stageAirEffect, SFX_DEFAULTS, sfxKindOf } from '../engine/sfx'
@@ -44,6 +45,7 @@ export type CamView = 'persp' | 'top' | 'front' | 'side' | 'iso'
 export type ViewLayout = 'single' | 'h2' | 'v2' | 'quad'
 export interface SnapSettings { grid: boolean; end: boolean; centre: boolean; chord: boolean; mount: boolean }
 export interface UiPrefs {
+  showFocusPoints: boolean
   trussResize: 'ask' | 'auto' | 'off'
   askJoins: boolean
   hoverInfo: boolean
@@ -57,6 +59,7 @@ export interface UiPrefs {
 }
 const UI_KEY = 'openrig-ui'
 const DEFAULT_UI: UiPrefs = {
+  showFocusPoints: true,
   trussResize: 'ask', askJoins: true, hoverInfo: true, symbols2D: true,
   snaps: { grid: true, end: true, centre: true, chord: true, mount: true },
   swapPanels: false, leftCollapsed: false, rightCollapsed: false, viewbarHidden: ['previews', 'walk', 'drafting', 'find', 'drag', 'cables', 'symbols'], keymap: {}
@@ -159,6 +162,7 @@ interface State {
   rotationSnapDeg: number
   setGizmo: (mode: 'translate' | 'rotate') => void
   showLabels: boolean
+  paperworkCaptureIds?: Set<string>
   showBeams: boolean
   heatmap: boolean
   /** draw the 3D frame solver's deflected shape, exaggerated */
@@ -288,7 +292,12 @@ export const useStore = create<State>((set, get) => ({
     const mode = st.ui.trussResize
     if (mode === 'off') return
     const prev = st.past[st.past.length - 1]
-    const rs = [...(prev ? followResizes(prev, st.project, trussId) : []), ...gapResizes(st.project, trussId)]
+    const follow = prev ? followResizes(prev, st.project, trussId) : []
+    const rs = (follow.length ? follow : gapResizes(st.project, trussId)).filter((resize) => {
+      const span = st.project.objects.find((object) => object.id === resize.id)
+      return span?.kind === 'truss' && !isLocked(st.project, span) && !span.guys?.length &&
+        !st.project.trussCouplers?.some((joint) => joint.a.trussId === span.id || joint.b?.trussId === span.id)
+    })
     const seen = new Set<string>()
     const uniq = rs.filter((r) => { const k = r.id + (Math.abs(r.shift.x) + Math.abs(r.shift.y) + Math.abs(r.shift.z) > 0 ? 0 : 1); if (seen.has(k)) return false; seen.add(k); return true })
     if (!uniq.length) { if (st.resizePrompt) set({ resizePrompt: null }); return }
@@ -296,8 +305,14 @@ export const useStore = create<State>((set, get) => ({
     else set({ resizePrompt: uniq })
   },
   applyTrussResize: (rs) => {
-    get().commit((p) => applyResizes(p, rs))
-    set({ resizePrompt: null, status: rs.map((r) => `${r.name} ${r.from.toFixed(2)} → ${r.to.toFixed(2)} m`).join(', ') })
+    const st = get()
+    try {
+      const draft = structuredClone(st.project)
+      applyResizes(draft, rs)
+      validateDraft(st.project, draft)
+      st.commit((p) => { p.objects = draft.objects })
+      set({ resizePrompt: null, status: rs.map((r) => `${r.name} ${r.from.toFixed(2)} → ${r.to.toFixed(2)} m`).join(', ') })
+    } catch (error) { set({ resizePrompt: null, status: (error as Error).message }) }
   },
   viewLayout: 'single',
   paneViews: ['persp', 'top', 'front', 'iso'],
@@ -329,6 +344,7 @@ export const useStore = create<State>((set, get) => ({
     pinEquipment(next, get().library.userSpeakers)
     syncChordMounts(next)
     reflowSeating(next)
+    syncEffectFixtures(next)
     set({ project: next, past: [...past.slice(-199), project], future: [], dirty: true })
   },
   updateObj: (id, patch) => {
@@ -377,7 +393,7 @@ export const useStore = create<State>((set, get) => ({
   duplicateSelected: () => {
     const { selection, project } = get()
     const copies = project.objects
-      .filter((o) => selection.includes(o.id))
+      .filter((o) => selection.includes(o.id) && !(o.kind === 'fixture' && o.effectFixtureFor))
       .map((o, i) => cloneObject(o, nextFid(project) + i, { x: 0.5, y: 0, z: 0 }))
     get().addObjects(copies)
     const flownWall = copies.find((o) => o.kind === 'box' && o.role === 'screen' && o.led?.mount === 'flown')
@@ -417,6 +433,7 @@ export const useStore = create<State>((set, get) => ({
     }
     p.underlays = p.underlays ?? []
     p.titleBlock = { ...base.titleBlock, ...p.titleBlock, values: { ...base.titleBlock.values, ...p.titleBlock?.values } }
+    syncEffectFixtures(p)
     set({ project: p, filePath: path, past: [], future: [], selection: [], isolatedIds: undefined, showLoadPathFor: undefined, cableRoute: null, drawingCable: false, ledSupportWall: null, showHousePoints: false, joinPrompt: null, resizePrompt: null, dismissedCorner: undefined, runTool: undefined, drawnRun: undefined, dirty: false })
   },
   dismissCorner: () => {

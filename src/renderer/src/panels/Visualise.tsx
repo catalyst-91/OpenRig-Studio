@@ -8,6 +8,7 @@ import { useStore } from '../lib/store'
 import type { BoxObj, FixtureObj, ScreenMedia } from '../lib/types'
 import { attachDmxInput, channelMap, channelValue, clearProg, setProg, useDmx, type Role } from '../lib/dmx'
 import { listCameras } from '../views/media'
+import { startBeatAudio, stopBeatAudio, useBeatAudio } from '../lib/beatAudio'
 import { stopAutoViz, useAutoViz } from '../lib/autoViz'
 import { useShowPlay } from '../lib/showPlayback'
 import type { AutoVizOptions } from '../engine/autoViz'
@@ -43,6 +44,7 @@ function AutoPreview() {
     <h4>Auto lighting preview</h4>
     <p className="hint">Runs a sequence using fixtures and FX already in the rig. Preview only.</p>
     <Field label="Tempo"><Num value={options.bpm} min={40} max={180} unit="BPM" onChange={(bpm) => update({ bpm })} /></Field>
+    <AutoTempoAudio />
     {AUTO_CONTROLS.map(([key, label]) => <label key={key} className="chk">
       <input type="checkbox" checked={options[key]} onChange={(e) => update({ [key]: e.target.checked })} /> {label}
     </label>)}
@@ -51,6 +53,37 @@ function AutoPreview() {
     {(live || timeline) && <p className="hint">Stop live DMX or the show timeline to start auto preview.</p>}
     {!available && <p className="hint">Add lighting fixtures or atmospheric effects to the rig.</p>}
   </div>
+}
+
+function AutoTempoAudio() {
+  const { source, status, lock, message } = useBeatAudio()
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
+  const [deviceId, setDeviceId] = useState('')
+  const active = status === 'listening' || status === 'starting'
+  useEffect(() => {
+    if (source !== 'input') return
+    let current = true
+    void navigator.mediaDevices.enumerateDevices()
+      .then((available) => { if (current) setDevices(available.filter((d) => d.kind === 'audioinput')) })
+      .catch(() => {})
+    return () => { current = false }
+  }, [source, status])
+  return <>
+    <Field label="Audio source"><select value={source} disabled={active} onChange={(e) => useBeatAudio.setState({ source: e.target.value as typeof source, status: 'off', message: undefined })}>
+      <option value="system">Computer audio</option><option value="input">Audio input / loopback device</option>
+    </select></Field>
+    {source === 'input' && <Field label="Input device"><select disabled={active} value={deviceId} onChange={(event) => setDeviceId(event.target.value)}>
+      <option value="">Default input</option>
+      {devices.filter((device) => device.deviceId && device.deviceId !== 'default').map((device, index) =>
+        <option key={device.deviceId} value={device.deviceId}>{device.label || 'Audio input ' + (index + 1)}</option>)}
+    </select></Field>}
+    <button className="btn small" onClick={() => active ? stopBeatAudio() : void startBeatAudio(source, deviceId)}>
+      {active ? 'Disconnect audio' : 'Follow audio BPM'}
+    </button>
+    <p className="hint" role="status">{lock ? `${Math.round(lock.bpm)} BPM detected` : status === 'starting' ? 'Connecting audio…'
+      : status === 'listening' ? 'Listening for a steady beat. Manual tempo is used until a beat is detected.'
+        : status === 'error' ? `${message} Check capture permissions or choose a loopback input.` : 'Manual tempo is active.'}</p>
+  </>
 }
 
 function DmxInput() {

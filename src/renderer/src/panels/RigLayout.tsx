@@ -28,13 +28,13 @@ export function RigLayout({ objects, analysis }: { objects: SceneObj[]; analysis
     <summary>Connected structure and fixture layout</summary>
     {showStructure && <>
       <label className="chk"><input type="checkbox" checked={group} onChange={(e) => set({ transformConnected: e.target.checked })} />
-        Include connected structure when moving attached objects</label>
+        Move the whole connected structure</label>
       {linked.length > 0 && <details><summary>{linked.length} linked to {first.name}</summary>
         <ul>{linked.map((o) => <li key={o.id}>{o.name}</li>)}</ul>
       </details>}
-      <p className="hint">Use the viewport arrows or rings. Selected trusses carry connected members and chord mounts. Multiple selected items move together. Fixed supports and locked items block the move.</p>
+      <p className="hint">Use the viewport arrows or rings. Selected trusses carry their chord mounts. Turn on whole-structure move to carry connected trusses too. Multiple selected items move together. Fixed supports and locked items block the move.</p>
     </>}
-    {objects.length === 1 && first.kind === 'truss' && !first.piece && analysis && <SpanFields key={first.id + ':' + first.length + ':' + JSON.stringify(first.rot)} truss={first} apply={(length, heading, pitch) => {
+    {objects.length === 1 && first.kind === 'truss' && !first.piece && analysis && <SpanFields key={first.id + ':' + first.length + ':' + JSON.stringify(first.rot)} truss={first} connected={project.objects.some((object) => object.kind === 'truss' && graph?.get(first.id)?.has(object.id))} apply={(length, heading, pitch, adjustConnected) => {
       try {
         let draft = project
         const graph = rigConnections(project, analysis.attached)
@@ -43,7 +43,7 @@ export function RigLayout({ objects, analysis }: { objects: SceneObj[]; analysis
           draft = moveRig(project, first, connectedIds(graph, first.id), first.pos, spanRotation(first, heading, pitch))
         if (length !== first.length) {
           const span = draft.objects.find((o) => o.id === first.id) as TrussObj
-          draft = resizeRigSpan(draft, span, rigConnections(draft, analysis.attached), length)
+          draft = resizeRigSpan(draft, span, rigConnections(draft, analysis.attached), length, adjustConnected)
         }
         if (draft !== project) commit((p) => { p.objects = draft.objects })
         setMessage('Span updated.')
@@ -66,7 +66,7 @@ export function RigLayout({ objects, analysis }: { objects: SceneObj[]; analysis
   </details>
 }
 
-function SpanFields({ truss, apply }: { truss: TrussObj; apply: (length: number, heading: number, pitch: number) => void }) {
+function SpanFields({ truss, connected, apply }: { truss: TrussObj; connected: boolean; apply: (length: number, heading: number, pitch: number, adjustConnected: boolean) => void }) {
   const start = spanAngles(truss)
   const [length, setLength] = useState(truss.length)
   const [heading, setHeading] = useState(start.heading)
@@ -75,7 +75,11 @@ function SpanFields({ truss, apply }: { truss: TrussObj; apply: (length: number,
     <Field label="Span length"><MM value={length} onChange={setLength} /></Field>
     <Field label="Heading"><Num value={heading} onChange={setHeading} unit="°" /></Field>
     <Field label="Rise angle"><Num value={pitch} onChange={setPitch} unit="°" min={-90} max={90} /></Field>
-    <button className="btn" disabled={!Number.isFinite(heading) || !Number.isFinite(pitch) || length < .1} onClick={() => apply(length, heading, pitch)}>Apply angle and span from start</button>
+    {connected && length !== truss.length && <p>Adjust connected trusses to follow the new length?</p>}
+    <div className="btns">
+      <button className="btn" disabled={!Number.isFinite(heading) || !Number.isFinite(pitch) || length < .1} onClick={() => apply(length, heading, pitch, true)}>{connected && length !== truss.length ? 'Adjust span and connected trusses' : 'Apply angle and span from start'}</button>
+      {connected && length !== truss.length && <button className="btn" disabled={!Number.isFinite(heading) || !Number.isFinite(pitch) || length < .1} onClick={() => apply(length, heading, pitch, false)}>Resize this span only</button>}
+    </div>
   </>
 }
 

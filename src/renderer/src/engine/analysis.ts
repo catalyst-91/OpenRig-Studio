@@ -360,6 +360,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
   for (const o of p.objects) {
     if (o.kind === 'fixture') {
       fixtures++
+      if (o.effectFixtureFor) continue
       const ft = fixtureTypes[o.typeId]
       const kg = (ft?.weightKg ?? 10) + (o.floorMounted ? 0 : o.clampKg) + p.settings.cableKgPerFixture
       powerW += ft?.powerW ?? 0

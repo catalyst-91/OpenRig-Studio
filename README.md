@@ -47,7 +47,7 @@ The step bar runs in the order a show is built:
 | 7 | **Projection** | Projector and lens library, throw and edge blends, mapping previews for walls, tables and set pieces |
 | 8 | **Structural Check** | Beam analysis of every truss, a whole-rig 3D frame check with wind, guys and motor failure, hoist loads × dynamic factor, 3D heat map |
 | 9 | **Patch & Power** | DMX auto-patch, automatic cable runs and a phase-ordered power plan across house circuits and 3-phase distros |
-| 10 | **Visualise & DMX** | Auto lighting preview, Art-Net / sACN input and output, built-in faders, media on LED walls |
+| 10 | **Visualise & DMX** | Audio-synced auto lighting preview, Art-Net / sACN input and output, built-in faders, media on LED walls |
 | 11 | **Plot & Paperwork** | Plots, elevations, schedules, reports, attachment pages, preflight, revisions, crew labels and handover packages |
 | 12 | **Console Export** | grandMA3, grandMA2 / MA 3D, ETC Eos, ChamSys, any MVR app, Vectorworks/Lightwright, CSV, DXF, array sheets |
 

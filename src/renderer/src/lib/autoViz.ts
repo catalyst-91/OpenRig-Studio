@@ -1,3 +1,4 @@
+import { stopBeatAudio } from './beatAudio'
 import { create } from 'zustand'
 import { AUTO_VIZ_DEFAULTS, type AutoVizOptions } from '../engine/autoViz'
 import type { LiveLook } from './dmx'
@@ -12,6 +13,7 @@ export const useAutoViz = create<{
 }>(() => ({ running: false, options: AUTO_VIZ_DEFAULTS, looks: new Map(), effects: new Map() }))
 
 export function stopAutoViz() {
+  stopBeatAudio()
   useAutoViz.setState({ running: false, looks: new Map(), effects: new Map() })
 }
 

@@ -17,6 +17,8 @@ export interface SfxSettings {
   /** fog: how far the low fog spreads, m; confetti: second colour */
   reach2?: number
   colour2?: string
+  triggerChannel?: number // 1-based preview input
+  triggerThreshold?: number
   output?: number // percent of the preview output
 }
 export const SFX_DEFAULTS: Record<SfxKind, SfxSettings> = {
