@@ -89,8 +89,7 @@ export function JoinPrompt() {
   const typeId = findTruss(A.typeId).depth >= findTruss(B.typeId).depth ? A.typeId : B.typeId
   const tt = findTruss(typeId)
   const upLen = uprightLengthAfter(p, j)
-  const crossing = (p.trussCouplers ?? []).some(({ a, b }) => b &&
-    ((a.trussId === A.id && b.trussId === B.id) || (a.trussId === B.id && b.trussId === A.id))) ? undefined : couplerCrossing(A, B)
+  const crossing = couplerCrossing(A, B, p.trussCouplers)
   return (
     <div className="join-prompt">
       <div className="jp-t">{j.kind === 'tower' ? 'Truss meets an upright' : 'Trusses meet at a corner'}</div>

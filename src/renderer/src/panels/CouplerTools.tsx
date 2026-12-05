@@ -1,6 +1,6 @@
 import { positionCoupler } from '../engine/rigLayout'
 import { useState } from 'react'
-import { couplerCrossing, couplerModels, inspectCoupler, type TrussCoupler } from '../engine/rigHardwareSelection'
+import { couplerCrossing, couplerModels, inspectCoupler, occupiedCouplerStation, type TrussCoupler } from '../engine/rigHardwareSelection'
 import { chordLength, defaultChord, trussChords, type TrussMount } from '../engine/trussChords'
 import { isLocked } from '../engine/classes'
 import { uid, useStore } from '../lib/store'
@@ -9,9 +9,10 @@ import { Field, MM } from './ui'
 
 export function CouplerTools({ first, second, attached }: { first: TrussObj; second?: TrussObj; attached: Record<string, string> }) {
   const pick = useStore((s) => s.couplerPick)
+  const joints = useStore((s) => s.project.trussCouplers)
   const activePick = pick?.first === first.id && pick?.second === second?.id ? pick : undefined
   return <CouplerForm key={activePick?.revision ?? 'manual'} first={first} second={second} attached={attached}
-    crossing={activePick && second ? couplerCrossing(first, second) : undefined} />
+    crossing={activePick && second ? couplerCrossing(first, second, joints) : undefined} />
 }
 
 function CouplerForm({ first, second, attached, crossing }: {
@@ -35,23 +36,27 @@ function CouplerForm({ first, second, attached, crossing }: {
   if (!defaultChord(first) && !joints.length) return null
   const add = (position = false) => {
     if (!valid) return
-    const same = (x: TrussMount | undefined, y: TrussMount | undefined) => x && y
-      ? x.trussId === y.trussId && x.chord === y.chord && Math.abs(x.station - y.station) < .001
-      : x === y
-    const duplicate = (project.trussCouplers ?? []).some((o) => o.kind === kind &&
-      ((same(o.a, draft.a) && same(o.b, draft.b)) || (same(o.a, draft.b) && same(o.b, draft.a))))
-    if (duplicate) { setMessage('This connection already exists.'); return }
+    const existing = project.trussCouplers ?? []
+    if (occupiedCouplerStation(existing, draft.a) || (draft.b && occupiedCouplerStation(existing, draft.b))) {
+      setMessage('A coupler already occupies that chord station. Pick another chord or station.')
+      return
+    }
     try {
       const posed = position ? positionCoupler(project, draft, attached) : undefined
       commit((p) => {
         if (posed) p.objects = posed.objects
         ;(p.trussCouplers ??= []).push({ ...draft, id: uid() })
       })
+      const updated = useStore.getState().project
+      const moved = updated.objects.find((object) => object.id === target?.id)
+      const next = moved?.kind === 'truss' && couplerCrossing(first, moved, updated.trussCouplers)
+      if (next) { setA(next.a); setB(next.b) }
       setMessage(!position && check.issues.length ? 'Saved for review. Resolve the geometry flags before moving it as a connected unit.' : 'Coupler recorded.')
     } catch (error) { setMessage((error as Error).message) }
   }
   return <details className="section" open={crossing ? true : undefined}>
     <summary>Truss couplers and eye bolts</summary>
+    <p className="hint">Add each coupler at its own chord and station. Use positions near 0 or the run length to work at opposite ends.</p>
     {crossing && <p className="hint">Stations are suggested from the modelled webbing. Confirm actual brace clearance and tube centres before positioning.</p>}
     <Field label="Hardware type"><select value={kind} onChange={(e) => setKind(e.target.value as TrussCoupler['kind'])}>
       {Object.entries(couplerModels).map(([id, model]) => <option key={id} value={id}>{model.name}</option>)}
@@ -79,7 +84,7 @@ function CouplerForm({ first, second, attached, crossing }: {
     {joints.map((o) => {
       const saved = inspectCoupler(project, o)
       return <div key={o.id} className="row">
-        <span>{saved.model.name} · {saved.first?.name ?? 'Missing truss'}{saved.second ? ' / ' + saved.second.name : ''}{saved.issues.length ? ' · Review' : ''}</span>
+        <span>{saved.model.name} · {saved.first?.name ?? 'Missing truss'}{' · ' + o.a.chord + ' @ ' + Math.round(o.a.station * 1000) + ' mm'}{saved.second && o.b ? ' / ' + saved.second.name + ' · ' + o.b.chord + ' @ ' + Math.round(o.b.station * 1000) + ' mm' : ''}{saved.issues.length ? ' · Review' : ''}</span>
         <button className="btn small" onClick={() => commit((p) => { p.trussCouplers = p.trussCouplers?.filter((c) => c.id !== o.id) })}>Remove</button>
       </div>
     })}

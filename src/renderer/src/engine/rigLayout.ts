@@ -185,7 +185,11 @@ export function positionCoupler(project: Project, joint: TrussCoupler, attached:
     throw new Error('Choose two chord stations and enter the verified tube centres.')
   if (joint.kind === 'fixed' && Math.abs((angle ?? 0) - 90) > 1) throw new Error('Rotate the second truss to 90° before mating these chord stations.')
   const ids = connectedIds(rigConnections(project, attached), second.id)
-  if (ids.has(first.id)) throw new Error('The trusses are already linked by another connection. Adjust that assembly instead.')
+  if (ids.has(first.id)) {
+    const { issues } = inspectCoupler(project, joint)
+    if (!issues.length) return project
+    throw new Error('These trusses are already linked. Choose chord stations that fit in their current positions.')
+  }
   const offset = b.clone().sub(a)
   const normal = u.clone().cross(v)
   if (normal.lengthSq() < 1e-8) normal.copy(offset).addScaledVector(u, -offset.dot(u))

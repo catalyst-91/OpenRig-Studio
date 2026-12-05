@@ -57,7 +57,12 @@ const searchGap = .35
 const endTolerance = .075
 
 /** Suggest near-crossing chord stations in 3D, clear of modelled brace nodes. */
-export function couplerCrossing(first: TrussObj, second: TrussObj) {
+export function occupiedCouplerStation(joints: TrussCoupler[], mount: TrussMount) {
+  return joints.some((joint) => [joint.a, joint.b].some((end) => end?.trussId === mount.trussId &&
+    end.chord === mount.chord && Math.abs(end.station - mount.station) < .002))
+}
+
+export function couplerCrossing(first: TrussObj, second: TrussObj, joints: TrussCoupler[] = []) {
   if (first.piece || second.piece) return
   const candidates = trussChords(first).flatMap((ca) => trussChords(second).flatMap((cb) => {
     const a = { trussId: first.id, chord: ca.id, station: 0 }
@@ -86,6 +91,7 @@ export function couplerCrossing(first: TrussObj, second: TrussObj) {
     }
     a.station = clearStation(first, x)
     b.station = clearStation(second, y)
+    if (occupiedCouplerStation(joints, a) || occupiedCouplerStation(joints, b)) return []
     const kind = Math.abs(alignment) <= Math.sin(MathUtils.degToRad(1)) ? 'fixed' as const : 'swivel' as const
     const [min, max] = couplerModels[kind].tube
     const compatible = [fa.diameterMm, fb.diameterMm].every((diameter) => diameter >= min - .01 && diameter <= max + .01)
@@ -104,16 +110,13 @@ export function findCouplerCrossings(project: Project, selected: string[], visib
     return { truss, centre, radius }
   })
   const selectedIds = new Set(selected)
-  const paired = new Set((project.trussCouplers ?? []).flatMap((joint) =>
-    joint.b ? [[joint.a.trussId, joint.b.trussId].sort().join('\0')] : []))
   const candidates = runs.flatMap((a, i) => runs.slice(i + 1).flatMap((b) => {
     const first = a.truss, second = b.truss
     const firstSelected = selectedIds.has(first.id), secondSelected = selectedIds.has(second.id)
     if (selectedIds.size && !firstSelected && !secondSelected) return []
     if (a.centre.distanceToSquared(b.centre) > (a.radius + b.radius + searchGap) ** 2) return []
-    if (paired.has([first.id, second.id].sort().join('\0'))) return []
     const [anchor, moving] = firstSelected && !secondSelected ? [second, first] : [first, second]
-    const crossing = couplerCrossing(anchor, moving)
+    const crossing = couplerCrossing(anchor, moving, project.trussCouplers)
     return crossing ? [{ first: anchor, second: moving, crossing, bothSelected: firstSelected && secondSelected }] : []
   }))
   return candidates.sort((a, b) => Number(b.bothSelected) - Number(a.bothSelected) || a.crossing.score - b.crossing.score)

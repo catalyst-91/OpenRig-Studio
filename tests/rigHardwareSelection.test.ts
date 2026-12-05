@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { applyJoint, findJoints, triangularCornerLines, trussAxis } from '../src/renderer/src/engine/joints'
 import { analyse } from '../src/renderer/src/engine/analysis'
 import { positionCoupler, rigConnections } from '../src/renderer/src/engine/rigLayout'
-import { checkShackles, couplerCrossing, findCouplerCrossings, inspectCoupler, type TrussCoupler } from '../src/renderer/src/engine/rigHardwareSelection'
+import { checkShackles, couplerCrossing, findCouplerCrossings, inspectCoupler, occupiedCouplerStation, type TrussCoupler } from '../src/renderer/src/engine/rigHardwareSelection'
 import { chordPosition, defaultChord, triangleRoll } from '../src/renderer/src/engine/trussChords'
 import { TRUSS_TYPES } from '../src/renderer/src/library/builtin'
 import { makeTruss, newProject } from '../src/renderer/src/lib/store'
@@ -101,7 +101,23 @@ describe('rigging hardware selection', () => {
     expect(findCouplerCrossings(project, [], (t) => t.id !== upright.id)).toHaveLength(0)
     expect(couplerCrossing(horizontal, { ...upright, pos: { ...upright.pos, y: 2 } })).toBeUndefined()
     project.trussCouplers = [{ id: 'saved', kind: crossing.kind, a: crossing.a, b: crossing.b }]
-    expect(findCouplerCrossings(project, [horizontal.id], () => true)).toHaveLength(0)
+    const next = findCouplerCrossings(project, [horizontal.id], () => true)[0].crossing
+    expect(occupiedCouplerStation(project.trussCouplers, next.a)).toBe(false)
+    expect(occupiedCouplerStation(project.trussCouplers, next.b)).toBe(false)
+    expect(occupiedCouplerStation(project.trussCouplers, crossing.a)).toBe(true)
+    expect(occupiedCouplerStation(project.trussCouplers, { ...crossing.a, station: 0 })).toBe(false)
+  })
+
+  it('keeps both chords and both ends of a ladder truss independently available', () => {
+    const stations = ['top', 'bottom'].flatMap((chord) =>
+      [0.06, 2.94].map((station) => ({ trussId: 'ladder', chord, station })))
+    const joints: TrussCoupler[] = []
+    for (const [i, station] of stations.entries()) {
+      expect(occupiedCouplerStation(joints, station)).toBe(false)
+      joints.push({ id: String(i), kind: 'fixed', a: station,
+        b: { trussId: i < 2 ? 'other-upper' : 'other-lower', chord: 'top', station: i } })
+    }
+    for (const station of stations) expect(occupiedCouplerStation(joints, station)).toBe(true)
   })
 
 })
