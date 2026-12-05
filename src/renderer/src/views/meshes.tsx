@@ -1,4 +1,6 @@
 import { isSurfBar, type FixtureEmitter } from '../library/fixtureEmitters'
+import { useAutoViz } from '../lib/autoViz'
+import { useRoomHaze } from '../lib/roomHaze'
 import { triangularCornerLines } from '../engine/joints'
 import { VenueModelMesh } from './VenueInstances'
 import { CustomModel } from './CustomModel'
@@ -271,7 +273,8 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spot
   o: FixtureObj; ft?: FixtureType; selected: boolean; tier: TierSettings; beams: boolean; emitters: FixtureEmitter[]; spotCount: number; focus?: FocusObj; look?: LiveLook | null
 }) {
   const cue = useShowFrame((s) => s.looks?.get(base.id))
-  if (!look && cue) look = cue
+  const automatic = useAutoViz((s) => s.looks.get(base.id))
+  look = look ?? cue ?? automatic
   const o = look ? { ...base, intensity: look.intensity, beamColor: look.color, pan: look.pan, tilt: look.tilt, zoom: look.zoom ?? base.zoom, ...(cue && look === cue ? { gobo: cue.gobo } : {}) } : base
   const surf = isSurfBar(ft)
   const w = surf ? 1.08 : ft?.dims.w ?? 0.35
@@ -281,7 +284,11 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spot
   const multi = emitters.length > 1
   const body = selected ? mats.sel : mats.black
   let { pan, tilt } = o
-  if (focus && !look) ({ pan, tilt } = aimFromFocus(o, focus.pos))
+  if (focus && (!look || look === automatic)) {
+    const aimed = aimFromFocus(base, focus.pos)
+    pan = aimed.pan + (pan - base.pan)
+    tilt = aimed.tilt + (tilt - base.tilt)
+  }
   const moving = cls === 'moving'
   const baseH = moving ? h * 0.22 : 0.02
   const headR = moving ? Math.min(w, d) * 0.38 : Math.min(w, d) * 0.45
@@ -295,7 +302,9 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spot
   const lensZ = cls === 'profile' ? -d / 2 - .002 : cls === 'bar' ? -.061 : -headR * .98
   const color = new THREE.Color(o.beamColor)
   const mode = useStore((s) => s.renderMode)
-  const haze = useStore((s) => s.haze)
+  const baseHaze = useStore((s) => s.haze)
+  const roomHaze = useRoomHaze((s) => s.density)
+  const haze = Math.min(1, baseHaze + roomHaze)
   const mask = maskTexture(o)
   const panRef = useRef<THREE.Group>(null)
   const tiltRef = useRef<THREE.Group>(null)

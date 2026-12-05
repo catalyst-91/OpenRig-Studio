@@ -1,3 +1,7 @@
+import { AutoVizDriver } from './AutoVizDriver'
+import { useAutoViz } from '../lib/autoViz'
+import { RoomHaze } from './RoomHaze'
+import { useRoomHaze } from '../lib/roomHaze'
 import { DrawRunOverlay } from '../panels/DrawRun'
 import { fixtureEmitters } from '../library/fixtureEmitters'
 import { hydratedFixture, useFixtureEmitterGeometry } from './useFixtureEmitterGeometry'
@@ -202,7 +206,6 @@ function Pane({ analysis, checkMarks, paused, primary, view }: {
         {primary && <CameraSync />}
         {primary && <PerformanceMonitor
           flipflops={3}
-          onChange={({ fps: f }) => setFps(Math.round(f))}
           onDecline={() => !recording && tierAuto && set({ tier: stepTier(useStore.getState().tier, -1), status: 'Auto-optimise: lowered render quality to keep the view smooth' })}
           onIncline={() => {
             const m = useStore.getState().machine
@@ -210,6 +213,8 @@ function Pane({ analysis, checkMarks, paused, primary, view }: {
             if (!recording && tierAuto && m && ['low', 'medium', 'high', 'ultra'].indexOf(cur) < ['low', 'medium', 'high', 'ultra'].indexOf(m.tier)) set({ tier: stepTier(cur, 1) })
           }}
         />}
+        {primary && <FrameMeter report={setFps} />}
+        {primary && <RoomHaze />}
         <Atmosphere mode={renderMode} />
         <Cameras view={view} />
         {primary && <Framer />}
@@ -242,10 +247,50 @@ function Pane({ analysis, checkMarks, paused, primary, view }: {
       {primary && <BuildBar />}
       {primary && <div className="viewport-hud">
         <span>{tierName.toUpperCase()}{tierAuto ? ' · auto' : ''}</span>
-        <span>{fps ? `${fps} fps` : ''}</span>
+        <PerformanceReadings fps={paused ? 0 : fps} />
       </div>}
     </div>
   )
+}
+
+function FrameMeter({ report }: { report: (fps: number) => void }) {
+  const sample = useRef({ frames: 0, start: 0 })
+  useFrame(() => {
+    const now = performance.now()
+    const frame = sample.current
+    if (!frame.start || now - frame.start > 2000) { frame.frames = 0; frame.start = now; return }
+    frame.frames++
+    if (now - frame.start < 1000) return
+    report(Math.round(1000 * frame.frames / (now - frame.start)))
+    frame.frames = 0
+    frame.start = now
+  })
+  return null
+}
+
+function PerformanceReadings({ fps }: { fps: number }) {
+  const [cpu, setCpu] = useState<number>()
+  useEffect(() => {
+    let active = true
+    let previous: { idle: number; total: number } | undefined
+    let timer: ReturnType<typeof setTimeout>
+    const sample = async () => {
+      try {
+        const next = await window.api.cpuTimes()
+        if (!active) return
+        const ticks = previous ? next.total - previous.total : 0
+        if (previous && ticks > 0) {
+          const usage = 100 * (1 - (next.idle - previous.idle) / ticks)
+          setCpu(Math.round(Math.min(100, Math.max(0, usage))))
+        }
+        previous = next
+      } catch { if (active) setCpu(undefined) }
+      if (active) timer = setTimeout(sample, 1000)
+    }
+    void sample()
+    return () => { active = false; clearTimeout(timer) }
+  }, [])
+  return <><span>{fps > 0 ? fps : '–'} FPS</span><span>CPU {cpu === undefined ? '–' : `${cpu}%`}</span></>
 }
 
 /** Mouse-over highlight and card: patch, power, weight, load and connections for fixtures, speakers, LED
@@ -650,12 +695,13 @@ function CameraSync() {
 
 function Atmosphere({ mode }: { mode: string }) {
   const haze = useStore((s) => s.haze)
+  const roomHaze = useRoomHaze((s) => s.density)
   const weather = useStore((s) => s.project.weather)
   if (mode === 'white-wireframe') return <color attach="background" args={['#ffffff']} />
-  if (weather?.on) return <WeatherSky w={weather} />
-  if (mode === 'real') return <><color attach="background" args={['#0a0b0e']} /><fogExp2 attach="fog" args={['#0d0f13', 0.004 + haze * 0.028]} /></>
-  if (mode === 'render') return <><color attach="background" args={['#07080a']} /><fog attach="fog" args={['#07080a', 30 - haze * 20, 110 - haze * 70]} /></>
-  return <color attach="background" args={['#1b1e23']} />
+  if (weather?.on) return <WeatherSky w={weather} roomHaze={roomHaze} />
+  if (mode === 'real') return <><color attach="background" args={['#0a0b0e']} /><fogExp2 attach="fog" args={['#0d0f13']} density={0.004 + haze * 0.028 + roomHaze * .045} /></>
+  if (mode === 'render') return <><color attach="background" args={['#07080a']} /><fog attach="fog" args={['#07080a']} near={(30 - haze * 20) / (1 + roomHaze * 3)} far={(110 - haze * 70) / (1 + roomHaze * 3)} /></>
+  return <><color attach="background" args={['#1b1e23']} /><fogExp2 attach="fog" args={['#1b1e23']} density={roomHaze * .035} /></>
 }
 
 /** Concrete venue floor for the realistic view. */
@@ -772,7 +818,8 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
   const snap = useStore((s) => s.snap)
   const tier = TIERS[useStore((s) => s.tier)]
   const showLabels = useStore((s) => s.showLabels) && primary
-  const showBeams = useStore((s) => s.showBeams)
+  const autoViz = useAutoViz((s) => s.running)
+  const showBeams = useStore((s) => s.showBeams) || autoViz
   const heatmap = useStore((s) => s.heatmap)
   const mode = useStore((s) => s.renderMode)
   const userSpeakers = useStore((s) => s.library.userSpeakers)
@@ -807,7 +854,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
     const fixtures = project.objects.flatMap((o) => {
       if (o.kind !== 'fixture' || build?.hidden.has(o.id) ||
         !(isolated ? isolated.has(o.id) : layerVis[o.layer] !== false && classVisible(project, o))) return []
-      const intensity = liveLooks.get(o.id)?.intensity ?? o.intensity
+      const intensity = liveLooks.get(o.id)?.intensity ?? (autoViz ? Math.max(.5, o.intensity) : o.intensity)
       return intensity > .05 ? [{ fixture: o, intensity }] : []
     }).sort((a, b) => b.intensity - a.intensity)
     let remaining = tier.maxSpotLights
@@ -820,7 +867,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
       remaining -= offered
     }
     return budget
-  }, [project, mode, tier.maxSpotLights, profiles, build, isolated, layerVis, liveLooks])
+  }, [project, mode, tier.maxSpotLights, profiles, build, isolated, layerVis, liveLooks, autoViz])
 
   const single = selection[0] ?? null
   const selectedObject = project.objects.find((o) => o.id === single)
@@ -1233,6 +1280,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
         {showLabels && <Html distanceFactor={22} style={{ pointerEvents: 'none' }}><span className="label3d">{reading.name} · {reading.spl ?? '—'} dB · {reading.delayMs ?? '—'} ms</span></Html>}
       </group>)}
       {primary && <ShowDriver project={project} refs={refs} />}
+      {primary && <AutoVizDriver project={project} profiles={profiles} />}
       <VenueInstances objects={instanced} lowered={build?.lowered} onPick={onPick} />
       <AudienceLayer project={project} settings={project.audience} />
       <ShowFx project={project} />

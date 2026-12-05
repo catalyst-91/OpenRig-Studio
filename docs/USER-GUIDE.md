@@ -83,6 +83,10 @@ The tabs along the top run in the order a show is built. Each tab is colour-code
 | 11 Plot & Paperwork | Lighting, rigging, audio plots and elevations. Editable or template title blocks with your logo. Pick pages from a checklist (3D views included) and export a PDF set. |
 | 12 Console Export | grandMA3, grandMA2 / MA 3D, ETC Eos, ChamSys MagicQ, any MVR app, Vectorworks/Lightwright, CSV. DXF and array sheets for Soundvision, ArrayCalc, MAPP and EASE Focus. |
 
+In **Visualise & DMX**, choose **Start auto preview** to run beam movement, colour and pixel chases, optional strobes, CO₂ bursts, haze and fog using the equipment in the rig. Adjust the tempo and switch each effect on or off. The sequence runs locally in the visualiser and sends no DMX. The lower-right corner shows viewport FPS and total system CPU use.
+
+Select a hazer, fogger or CO₂ unit to edit its preview output and plume settings. Open **Room haze** in the Inspector to set room volume and clearing half-life. Haze builds as effects run and clears after they stop.
+
 New to it? Use **Layout Assistant**. It asks about the stage, truss, hoists, lights and PA, then builds a working rig with balanced PA picks and rig stacks on every motor.
 
 | | |

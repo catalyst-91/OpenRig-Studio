@@ -102,6 +102,14 @@ ipcMain.handle('help:open', async (_e, section?: string) => {
   return true
 })
 
+function cpuTimes() {
+  return os.cpus().reduce(({ idle, total }, { times }) => ({
+    idle: idle + times.idle,
+    total: total + times.user + times.nice + times.sys + times.idle + times.irq
+  }), { idle: 0, total: 0 })
+}
+ipcMain.handle('sys:cpu-times', cpuTimes)
+
 ipcMain.handle('sys:info', async () => {
   let gpu: unknown = null
   try {

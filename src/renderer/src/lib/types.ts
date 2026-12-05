@@ -455,6 +455,7 @@ export interface Project {
     designCode?: 'working' | 'ansi-e121' | 'en13814'
     /** hoist trim tolerance for the out-of-level check, metres */
     levelToleranceM?: number
+    roomHaze?: import('../engine/sfx').RoomHazeSettings
     audio?: AudioSettings
   }
   power?: Partial<import('../engine/power').PowerSettings>

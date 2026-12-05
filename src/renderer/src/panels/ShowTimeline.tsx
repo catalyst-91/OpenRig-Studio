@@ -165,7 +165,7 @@ export function ShowTimelineDock() {
     const { project, selection } = useStore.getState()
     const objs = project.objects.filter((o): o is BoxObj => selection.includes(o.id) && o.kind === 'box' && !!o.sfx)
     if (!objs.length) { setStatus('Select a laser, spark, CO2, flame, fog or confetti unit first.'); return }
-    edit((s) => { for (const o of objs) s.sfx.push({ id: uid(), objectId: o.id, t: at(), duration: o.sfx?.kind === 'fog' ? 20 : 3 }) }, 'Effect trigger')
+    edit((s) => { for (const o of objs) s.sfx.push({ id: uid(), objectId: o.id, t: at(), duration: o.sfx?.kind === 'co2' ? o.sfx.burst ?? 2 : ['fog', 'haze', 'low-fog'].includes(o.sfx!.kind) ? 20 : 3 }) }, 'Effect trigger')
   }
   const addFirework = () => {
     const o = project.objects.find((x) => selection.includes(x.id))

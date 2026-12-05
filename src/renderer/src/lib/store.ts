@@ -1,3 +1,7 @@
+import { stopAutoViz } from './autoViz'
+import { resetRoomHaze } from './roomHaze'
+import { stageAirEffect, SFX_DEFAULTS, sfxKindOf } from '../engine/sfx'
+import { SPECIAL_EFFECTS } from '../library/db/specialFx'
 import { validateDraft } from '../engine/drafting'
 import { pinEquipment } from '../engine/specReview'
 import { fixtureForProject } from '../library/specRegistry'
@@ -400,6 +404,17 @@ export const useStore = create<State>((set, get) => ({
     const base = newProject()
     p.fixtureTypes = { ...base.fixtureTypes, ...p.fixtureTypes }
     p.settings = { ...base.settings, ...p.settings }
+    stopAutoViz()
+    resetRoomHaze()
+    for (const object of p.objects) {
+      if (object.kind !== 'box') continue
+      if (object.sfx?.kind === 'fog' && object.sfx.output == null) object.sfx.kind = 'low-fog'
+      if (object.sfx) continue
+      const kind = object.effectId
+        ? sfxKindOf(SPECIAL_EFFECTS.find((effect) => effect.id === object.effectId)?.kind ?? '')
+        : object.furnitureParts && stageAirEffect(object.name)
+      if (kind) object.sfx = { ...SFX_DEFAULTS[kind] }
+    }
     p.underlays = p.underlays ?? []
     p.titleBlock = { ...base.titleBlock, ...p.titleBlock, values: { ...base.titleBlock.values, ...p.titleBlock?.values } }
     set({ project: p, filePath: path, past: [], future: [], selection: [], isolatedIds: undefined, showLoadPathFor: undefined, cableRoute: null, drawingCable: false, ledSupportWall: null, showHousePoints: false, joinPrompt: null, resizePrompt: null, dismissedCorner: undefined, runTool: undefined, drawnRun: undefined, dirty: false })
@@ -411,9 +426,9 @@ export const useStore = create<State>((set, get) => ({
   checkJoins: (trussId) => {
     const state = get()
     if (!state.askJoins) return
-    const j = findJoints(state.project, trussId, .35, true)[0]
-    set({ resizePrompt: null, joinPrompt: j && cornerKey(j) !== state.dismissedCorner ? j : null,
-      dismissedCorner: j ? state.dismissedCorner : undefined })
+    const candidates = findJoints(state.project, trussId, .35, true)
+    const dismissed = candidates.some((candidate) => cornerKey(candidate) === state.dismissedCorner) ? state.dismissedCorner : undefined
+    set({ resizePrompt: null, joinPrompt: candidates.find((candidate) => cornerKey(candidate) !== dismissed) ?? null, dismissedCorner: dismissed })
   },
   joinTrusses: (j, triangular = false, fitLength = false) => {
     const st = get()

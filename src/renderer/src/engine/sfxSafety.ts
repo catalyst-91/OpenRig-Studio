@@ -15,6 +15,8 @@ export function defaultZone(kind: SfxKind, height = 3): SfxZone {
     case 'co2': return { audienceM: 3, overheadM: height + 0.5, sideM: 1 }
     case 'confetti': return { audienceM: 2, overheadM: height, sideM: 1.5 }
     case 'laser': return { audienceM: 0, overheadM: 0, sideM: 0 }
+    case 'low-fog':
+    case 'haze':
     case 'fog': return { audienceM: 0, overheadM: 0, sideM: 0 }
   }
 }
@@ -62,8 +64,8 @@ export function sfxSafety(p: Project): SfxFinding[] {
       for (const a of audience) { const d = plan(o.pos, a); if (d <= reach) low = Math.min(low, o.pos.z + Math.tan(tilt) * d - (a.z + 0)) }
       if (Number.isFinite(low) && low < 3) { level = 'error'; texts.push(`beams come down to ${low.toFixed(1)} m over the audience: keep them at least 3 m above standing audience unless an audience-scanning assessment (MPE) allows it.`) }
       else if (Number.isFinite(low)) texts.push(`lowest beam ${low.toFixed(1)} m over the audience.`)
-    } else if (s.kind === 'fog') {
-      texts.push('keep low fog off exits, stairs and step edges; check the detector plan.')
+    } else if (s.kind === 'fog' || s.kind === 'haze' || s.kind === 'low-fog') {
+      texts.push(s.kind === 'low-fog' ? 'keep low fog off exits, stairs and step edges; check the detector plan.' : 'check visibility at exits and review the venue detector plan.')
     } else {
       if (nearest !== undefined && nearest < zone.audienceM) { level = 'error'; texts.push(`${nearest.toFixed(1)} m from the audience, inside the ${zone.audienceM.toFixed(1)} m safety distance.`) }
       // the clear column above the effect: nothing within sideM radius up to overheadM above

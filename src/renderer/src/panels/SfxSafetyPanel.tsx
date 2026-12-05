@@ -6,7 +6,7 @@ import { fieldPdf, table } from '../export/fieldReports'
 import { useStore } from '../lib/store'
 import { Num } from './ui'
 
-const KIND = { laser: 'Laser', spark: 'Cold spark', co2: 'CO2', flame: 'Flame', fog: 'Low fog', confetti: 'Confetti' }
+const KIND = { laser: 'Laser', spark: 'Cold spark', co2: 'CO2', flame: 'Flame', fog: 'Fog', haze: 'Haze', 'low-fog': 'Low fog', confetti: 'Confetti' }
 
 export function SfxSafetyPanel() {
   const project = useStore((s) => s.project)

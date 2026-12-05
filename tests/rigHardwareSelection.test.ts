@@ -5,7 +5,7 @@ import { positionCoupler, rigConnections } from '../src/renderer/src/engine/rigL
 import { checkShackles, couplerCrossing, findCouplerCrossings, inspectCoupler, occupiedCouplerStation, type TrussCoupler } from '../src/renderer/src/engine/rigHardwareSelection'
 import { chordPosition, defaultChord, syncChordMounts, triangleRoll } from '../src/renderer/src/engine/trussChords'
 import { TRUSS_TYPES } from '../src/renderer/src/library/builtin'
-import { makeFixture, makeTruss, newProject } from '../src/renderer/src/lib/store'
+import { makeFixture, makeTruss, newProject, useStore } from '../src/renderer/src/lib/store'
 
 describe('rigging hardware selection', () => {
   it('uses the G-2130 angle bands and screens out oversize pins and unconfirmed pulls', () => {
@@ -83,6 +83,27 @@ describe('rigging hardware selection', () => {
     expect(second.length).toBe(2)
     expect(rigConnections(project, {}).get(corner.id)).toEqual(new Set([first.id, second.id]))
     expect(analyse(project).warnings.some((warning) => warning.id === corner.id && warning.text.includes('layout-only corner'))).toBe(true)
+  })
+
+  it('offers and applies a triangle corner on the automatic path with normal drafting gaps and angular tolerances', () => {
+    const project = newProject()
+    const tri = TRUSS_TYPES.find(({ shape }) => shape === 'tri')!
+    const first = makeTruss(tri.id, { x: 0, y: 0, z: 5 }, 2)
+    const second = makeTruss(tri.id, { x: 2.65, y: .1, z: 5 }, 2)
+    second.rot.z = 88
+    project.objects.push(first, second)
+    const store = useStore.getState()
+    store.loadProject(project)
+    store.checkJoins(second.id)
+    const candidate = useStore.getState().joinPrompt!
+    expect(candidate?.triangular).toBe(true)
+    store.joinTrusses(candidate, true, true)
+    const joined = useStore.getState().project
+    const corner = joined.objects.find((object) => object.kind === 'truss' && object.triCorner)!
+    expect(corner).toBeDefined()
+    expect(rigConnections(joined, {}).get(corner.id)).toEqual(new Set([first.id, second.id]))
+    store.checkJoins(second.id)
+    expect(useStore.getState().joinPrompt).toBeNull()
   })
 
   it('detects an upright crossing when only the placed run is selected', () => {

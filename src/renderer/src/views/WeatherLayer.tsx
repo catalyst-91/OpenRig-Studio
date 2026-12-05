@@ -42,7 +42,7 @@ function WindArrow({ w }: { w: Weather }) {
   </group>
 }
 
-export function WeatherSky({ w }: { w: Weather }) {
+export function WeatherSky({ w, roomHaze = 0 }: { w: Weather; roomHaze?: number }) {
   const s = sunAt(w.hour, w)
   const day = Math.max(0, Math.min(1, (s.elevationDeg + 6) / 18)) // civil twilight to full day
   const sun = new THREE.Vector3(s.x, s.y, s.z).multiplyScalar(100)
@@ -52,7 +52,7 @@ export function WeatherSky({ w }: { w: Weather }) {
     {w.sky === 'image' && w.skyImage && <SkyImage data={w.skyImage} rotation={w.skyRotation ?? 0} />}
     {day > 0.02 && !(w.sky === 'image' && w.skyImage) && <Sky distance={4500} sunPosition={[sun.x, sun.z, -sun.y]} turbidity={2 + w.cloud * 18 + w.fog * 6} rayleigh={0.6 + (1 - w.cloud) * 1.6} mieCoefficient={0.004 + w.cloud * 0.02} mieDirectionalG={0.8} />}
     {!(w.sky === 'image' && w.skyImage) && <color attach="background" args={[fogColour.getStyle()]} />}
-    <fogExp2 attach="fog" args={[fogColour.getStyle(), density]} />
+    <fogExp2 attach="fog" args={[fogColour.getStyle()]} density={density + roomHaze * .045} />
     <directionalLight position={[sun.x, sun.z, -sun.y]} intensity={day * (2.6 - w.cloud * 1.9)} color={s.elevationDeg < 10 ? '#ffc58a' : '#fff6e8'} />
     <hemisphereLight args={[w.cloud > 0.6 ? '#aab3bd' : '#9cc4ee', '#3b3a33', 0.05 + day * (0.6 + w.cloud * 0.5)]} />
   </>

@@ -92,6 +92,8 @@ function hasCubeAt(cubes: TrussObj[], pt: Vec3, d: number) {
   return cubes.some((c) => len(sub(add(c.pos, mul(trussAxis(c), c.length / 2)), pt)) < d * 1.2)
 }
 
+const TRI_CORNER_TOLERANCE = Math.sin(3 * D2R)
+
 /** Truss ends that meet at roughly 90° and are within reach of each other. `movedId` (if set) is always the one that moves. */
 export function findJoints(p: Project, movedId?: string, reach = .35, rightAngleOnly = false): JointCandidate[] {
   const ts = p.objects.filter((o): o is TrussObj => o.kind === 'truss')
@@ -105,13 +107,17 @@ export function findJoints(p: Project, movedId?: string, reach = .35, rightAngle
       const A = runs[i], B = runs[j]
       if (movedId ? B.id !== movedId : j < i) continue
       const ua = trussAxis(A), ub = trussAxis(B)
-      if (Math.abs(dot(ua, ub)) > (rightAngleOnly ? Math.sin(3 * D2R) : .5)) continue // parallel-ish: an inline joint, not a corner
+      if (Math.abs(dot(ua, ub)) > (rightAngleOnly ? TRI_CORNER_TOLERANCE : .5)) continue // parallel-ish: an inline joint, not a corner
       const ea = trussEnds3(A), eb = trussEnds3(B)
-      const d = Math.max(findTruss(A.typeId).depth, findTruss(B.typeId).depth)
+      const typeA = findTruss(A.typeId), typeB = findTruss(B.typeId)
+      const d = Math.max(typeA.depth, typeB.depth)
+      const triangular = typeA.shape === 'tri' && typeB.shape === 'tri' && Math.abs(dot(ua, ub)) <= TRI_CORNER_TOLERANCE
+      // Triangle corners need room for the two flanges after the runs are drawn.
+      const cornerReach = triangular && reach === .35 ? .75 : reach
       for (const ka of [0, 1] as const)
         for (const kb of [0, 1] as const) {
           const gap = len(sub(ea[ka], eb[kb]))
-          if (gap > reach + d) continue
+          if (gap > cornerReach + d) continue
           if (hasCubeAt(cubes, ea[ka], d) || hasCubeAt(cubes, eb[kb], d)) continue
           const key = [A.id + ka, B.id + kb].sort().join('|')
           if (used.has(key)) continue
@@ -120,8 +126,6 @@ export function findJoints(p: Project, movedId?: string, reach = .35, rightAngle
           let a = A, b = B, kaa = ka, kbb = kb
           if (!movedId && isVertical(B) && !isVertical(A)) [a, b, kaa, kbb] = [B, A, kb, ka]
           const tower = isVertical(a) || isVertical(b)
-          const triangular = findTruss(A.typeId).shape === 'tri' && findTruss(B.typeId).shape === 'tri' &&
-            Math.abs(dot(ua, ub)) <= Math.sin(D2R)
           out.push({ triangular, a: a.id, ka: kaa, b: b.id, kb: kbb, gap, kind: tower ? 'tower' : 'corner', label: `${b.name} meets ${a.name}` })
         }
     }
@@ -141,7 +145,7 @@ export function applyJoint(p: Project, j: JointCandidate, alsoMove: string[] = [
   const ua = mul(trussAxis(A), j.ka === 1 ? 1 : -1) // pointing out of A at the joint end
   const ub = mul(trussAxis(B), j.kb === 1 ? 1 : -1)
   const typeA = findTruss(A.typeId), typeB = findTruss(B.typeId)
-  if (triangular && (typeA.shape !== 'tri' || typeB.shape !== 'tri' || Math.abs(dot(ua, ub)) > Math.sin(D2R))) return null
+  if (triangular && (typeA.shape !== 'tri' || typeB.shape !== 'tri' || Math.abs(dot(ua, ub)) > TRI_CORNER_TOLERANCE)) return null
   const endA = trussEnds3(A)[j.ka]
   const centre = add(endA, mul(ua, d / 2))
   const endB = trussEnds3(B)[j.kb]

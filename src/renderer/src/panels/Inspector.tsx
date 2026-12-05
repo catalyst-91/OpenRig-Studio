@@ -36,7 +36,8 @@ import { SLING_MATERIALS, steelMakeUp } from '../engine/rigmath'
 import { Field, MM, Num, Txt, Util, UtilBar, mmTxt } from './ui'
 import { chairCapacity, seatsTable, setTableChairs, stageCentre, tableChairs } from '../engine/tableSeating'
 import { uid } from '../lib/store'
-import { SFX_DEFAULTS, SFX_NOTES, type SfxSettings } from '../engine/sfx'
+import { clearRoomHaze, useRoomHaze } from '../lib/roomHaze'
+import { isAirEffect, ROOM_HAZE_DEFAULTS, SFX_DEFAULTS, SFX_NOTES, type SfxSettings } from '../engine/sfx'
 import { estimatedLumens, iesOf, parseIes } from '../engine/photometrics'
 import { GuysEditor, LineLoadsEditor } from './TrussExtras'
 import { DECK_KINDS, DECK_MODULES, deckParts, deckSystemOf, hollowDeck, type DeckSystem } from '../engine/deckSystem'
@@ -894,8 +895,9 @@ function SfxFields({ o }: { o: BoxObj }) {
   const update = useStore((s) => s.updateObj)
   const fx = { ...SFX_DEFAULTS[o.sfx!.kind], ...o.sfx! }
   const set = (change: Partial<SfxSettings>) => update(o.id, { sfx: { ...o.sfx!, ...change } })
+  const triggerLabel = fx.kind === 'co2' ? (fx.on ? 'Reset burst' : 'Fire burst') : (fx.on ? 'Running · stop' : 'Fire')
   return <>
-    <Field label="Effect"><button className={'btn small' + (fx.on ? ' primary' : '')} onClick={() => set({ on: !fx.on })}>{fx.on ? 'Running · stop' : 'Fire'}</button></Field>
+    <Field label="Effect"><button className={'btn small' + (fx.on ? ' primary' : '')} onClick={() => set({ on: !fx.on })}>{triggerLabel}</button></Field>
     <Field label="Colour"><input type="color" value={fx.colour} onChange={(e) => set({ colour: e.target.value })} /></Field>
     {fx.kind === 'laser' ? <>
       <Field label="Pattern"><select value={fx.pattern} onChange={(e) => set({ pattern: e.target.value as SfxSettings['pattern'] })}>
@@ -905,17 +907,36 @@ function SfxFields({ o }: { o: BoxObj }) {
       <Field label="Tilt up"><Num value={fx.tilt!} unit="°" min={-30} max={80} onChange={(tilt) => set({ tilt })} /></Field>
       <Field label="Reach"><Num value={fx.reach!} unit="m" min={2} max={200} onChange={(reach) => set({ reach })} /></Field>
       <Field label="Speed"><Num value={fx.speed!} min={0} max={5} step={0.1} onChange={(speed) => set({ speed })} /></Field>
-    </> : fx.kind === 'fog' ? <>
-      <Field label="Spread"><Num value={fx.reach2 ?? 6} unit="m" min={1} max={30} step={0.5} onChange={(reach2) => set({ reach2 })} /></Field>
-      <Field label="Depth"><Num value={fx.height ?? 0.4} unit="m" min={0.1} max={1.5} step={0.1} onChange={(height) => set({ height })} /></Field>
+    </> : fx.kind === 'fog' || fx.kind === 'haze' || fx.kind === 'low-fog' ? <>
+      <Field label="Throw distance"><Num value={fx.reach2!} unit="m" min={.1} max={60} step={0.5} onChange={(reach2) => set({ reach2 })} /></Field>
+      <Field label="Spread"><Num value={fx.spread!} unit="°" min={1} max={180} onChange={(spread) => set({ spread })} /></Field>
+      <Field label={fx.kind === 'low-fog' ? 'Depth' : 'Plume lift'}><Num value={fx.height!} unit="m" min={0.1} max={15} step={0.1} onChange={(height) => set({ height })} /></Field>
+      {fx.kind !== 'low-fog' && <Field label="Tilt"><Num value={fx.tilt!} unit="°" min={-60} max={80} onChange={(tilt) => set({ tilt })} /></Field>}
     </> : <>
       <Field label="Height"><Num value={fx.height!} unit="m" min={0.5} max={fx.kind === 'confetti' ? 30 : 15} step={0.5} onChange={(height) => set({ height })} /></Field>
       <Field label="Tilt"><Num value={fx.tilt ?? 0} unit="°" min={-60} max={60} onChange={(tilt) => set({ tilt })} /></Field>
       {(fx.kind === 'co2' || fx.kind === 'flame') && <Field label="Burst"><Num value={fx.burst!} unit="s" min={0} max={10} step={0.25} onChange={(burst) => set({ burst })} /></Field>}
       {fx.kind === 'confetti' && <Field label="Second colour"><input type="color" value={fx.colour2 ?? '#ffd34d'} onChange={(e) => set({ colour2: e.target.value })} /></Field>}
     </>}
+    {isAirEffect(fx.kind) && <>
+      <Field label="Preview output"><Num value={fx.output ?? 100} unit="%" min={0} max={100} onChange={(output) => set({ output })} /></Field>
+      <RoomHazeFields />
+    </>}
     <p className="hint">{SFX_NOTES[fx.kind]}</p>
   </>
+}
+
+function RoomHazeFields() {
+  const values = useStore((s) => s.project.settings.roomHaze) ?? ROOM_HAZE_DEFAULTS
+  const commit = useStore((s) => s.commit)
+  const density = useRoomHaze((s) => s.density)
+  return <details>
+    <summary>Room haze · {Math.round(density * 100)}%</summary>
+    <Field label="Room volume"><Num value={values.volumeM3} unit="m³" min={1} onChange={(volumeM3) => commit((p) => { p.settings.roomHaze = { ...values, volumeM3 } })} /></Field>
+    <Field label="Clearing half-life"><Num value={values.halfLifeS} unit="s" min={1} onChange={(halfLifeS) => commit((p) => { p.settings.roomHaze = { ...values, halfLifeS } })} /></Field>
+    <button className="btn small" onClick={clearRoomHaze}>Clear preview haze</button>
+    <p className="hint">Visual estimate for previz. Half-life is the time for existing haze to reduce by half after the emitters stop.</p>
+  </details>
 }
 
 function DeckFields({ o }: { o: BoxObj }) {

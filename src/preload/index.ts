@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 type Filter = { name: string; extensions: string[] }
 
 const api = {
+  cpuTimes: (): Promise<{ idle: number; total: number }> => ipcRenderer.invoke('sys:cpu-times'),
   sysInfo: () => ipcRenderer.invoke('sys:info'),
   openFiles: (filters: Filter[], multi = false) => ipcRenderer.invoke('file:open', { filters, multi }),
   chooseRodeo: (): Promise<boolean> => ipcRenderer.invoke('drawing:choose-rodeo'),

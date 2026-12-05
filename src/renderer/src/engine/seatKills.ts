@@ -153,7 +153,7 @@ export function seatKills(p: Project, opts: Partial<SeatKillSettings> = {}, spea
 
   // special effects: the audience safety distance around flames, sparks, CO2 and confetti
   if (s.sfx) for (const b of p.objects) {
-    if (b.kind !== 'box' || !b.sfx || b.sfx.kind === 'laser' || b.sfx.kind === 'fog') continue
+    if (b.kind !== 'box' || !b.sfx || b.sfx.kind === 'laser' || ['fog', 'haze', 'low-fog'].includes(b.sfx.kind)) continue
     const zone = { ...defaultZone(b.sfx.kind, b.sfx.height), ...(b.sfxZone ?? {}) }
     for (const x of seats) if (plan(b.pos, x.pos) < zone.audienceM) add(x.id, `inside the ${zone.audienceM.toFixed(1)} m safety distance of ${b.name}`, 'kill')
   }

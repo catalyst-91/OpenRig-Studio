@@ -4,6 +4,7 @@ import { Search, Upload, Box as BoxIcon, Trash2 } from 'lucide-react'
 import { makeBox, uid, useStore } from '../lib/store'
 import { thumbnail } from '../views/thumbs'
 import { importModel, type ModelAsset } from '../library/customModels'
+import { stageAirEffect, SFX_DEFAULTS } from '../engine/sfx'
 import { sceneryDrag } from '../lib/placementDrag'
 import { STAGE_CATEGORIES, STAGE_OBJECTS, type StageCategory, type StageObject } from '../library/stageObjects'
 import { surfaceBelow } from '../engine/conflicts'
@@ -94,6 +95,8 @@ export function createStageObject(p: Project, item: StageObject, at?: { x: numbe
   const floor = surfaceBelow(p, { x, y, z: 50 })
   const layer = LAYER_FOR[item.cls] ?? 'Stage'
   const o = makeBox(n ? `${item.name} ${n + 1}` : item.name, { x, y, z: floor + (item.hang ?? 0) + item.size.z / 2 }, { ...item.size }, 'set', item.color, layer)
+  const airEffect = stageAirEffect(item.name)
+  if (airEffect) o.sfx = { ...SFX_DEFAULTS[airEffect] }
   o.furnitureParts = structuredClone(item.parts)
   o.weightKg = item.kg
   o.cls = item.cls

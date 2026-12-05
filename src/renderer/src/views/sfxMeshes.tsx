@@ -5,9 +5,10 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { BoxObj } from '../lib/types'
-import { SFX_DEFAULTS, type SfxSettings } from '../engine/sfx'
+import { effectLevel, SFX_DEFAULTS, type SfxSettings } from '../engine/sfx'
 import { mirrorsOf, traceBeam } from '../engine/reflect'
 import { useStore } from '../lib/store'
+import { useAutoViz } from '../lib/autoViz'
 import { fxClock, useShowFrame } from '../lib/showPlayback'
 
 const glowTexture = (() => {
@@ -78,16 +79,24 @@ function Plume({ o, s, kind }: { o: BoxObj; s: SfxSettings; kind: 'spark' | 'co2
   const geo = useMemo(() => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3)); return g }, [N])
   const mat = useMemo(() => new THREE.PointsMaterial({ map: glowTexture(), color: kind === 'spark' ? (s.colour ?? '#ffcf6a') : (s.colour ?? '#eef3f8'), size: kind === 'spark' ? 0.07 : 0.9,
     transparent: true, opacity: kind === 'spark' ? 1 : 0.32, blending: kind === 'spark' ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: false, sizeAttenuation: true }), [kind, s.colour])
-  useFrame(({ clock }) => {
-    const t = fxClock(clock.elapsedTime)
+  const elapsed = useRef(0)
+  useEffect(() => () => geo.dispose(), [geo])
+  useEffect(() => () => mat.dispose(), [mat])
+  useFrame(({ clock }, dt) => {
+    elapsed.current += Math.min(.25, dt)
+    const t = kind === 'co2' ? elapsed.current : fxClock(clock.elapsedTime)
     const pos = geo.attributes.position as THREE.BufferAttribute
     const top = o.size.z / 2, tilt = (s.tilt ?? 0) * Math.PI / 180
     const burst = kind === 'co2' ? (s.burst ?? 2) : 0
+    if (kind === 'co2') mat.opacity = .32 * effectLevel(s) * Math.max(0, Math.min(1, (burst + 2.2 - t) / 1.4))
     for (let i = 0; i < N; i++) {
       const a = seeds[i * 3], b = seeds[i * 3 + 1], c = seeds[i * 3 + 2]
       const life = kind === 'spark' ? 1.1 + a * 0.6 : 1.4 + a * 0.8
-      let age = ((t + c * life * 4) % life) / life // 0..1
-      if (burst) { const cyc = (t % (burst + 1.5)); if (cyc > burst) age = Math.min(1, age + (cyc - burst) * 2) }
+      const age = ((t + c * life * 4) % life) / life
+      if (kind === 'co2' && (t - age * life < 0 || t - age * life >= burst)) {
+        pos.setXYZ(i, 0, 0, -1000)
+        continue
+      }
       let x: number, y: number, z: number
       if (kind === 'spark') {
         const v = Math.sqrt(2 * 9.81 * H) * (0.85 + b * 0.25), ang = (b - 0.5) * 0.22, rot = c * Math.PI * 2
@@ -146,24 +155,35 @@ function Flame({ o, s }: { o: BoxObj; s: SfxSettings }) {
   return <group><points geometry={geo} material={mat} raycast={() => {}} frustumCulled={false} /><pointLight ref={light} color={s.colour ?? '#ff8a1f'} distance={H * 6} decay={2} /></group>
 }
 
-/** Low fog: soft white sheets that roll out from the unit and hug the floor. */
-function LowFog({ o, s }: { o: BoxObj; s: SfxSettings }) {
-  const N = 160, R = s.reach2 ?? 6, H = s.height ?? 0.4
+/** Directional spray for haze, fog and floor-hugging fog. */
+function FogCloud({ o, s }: { o: BoxObj; s: SfxSettings }) {
+  const N = 160, R = s.reach2 ?? 6, H = s.height ?? .4
+  const low = s.kind === 'low-fog', haze = s.kind === 'haze'
+  const elapsed = useRef(0)
+  const spread = (s.spread ?? 65) * Math.PI / 180
+  const tilt = (s.tilt ?? 0) * Math.PI / 180
   const seeds = useMemo(() => Float32Array.from({ length: N * 3 }, () => Math.random()), [])
   const geo = useMemo(() => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3)); return g }, [])
   const mat = useMemo(() => new THREE.PointsMaterial({ map: glowTexture(), color: s.colour ?? '#dfe6ee', size: 2.2, transparent: true, opacity: 0.22, depthWrite: false, sizeAttenuation: true }), [s.colour])
-  useFrame(({ clock }) => {
-    const t = fxClock(clock.elapsedTime), pos = geo.attributes.position as THREE.BufferAttribute
-    const floor = -o.size.z / 2
+  useEffect(() => () => geo.dispose(), [geo])
+  useEffect(() => () => mat.dispose(), [mat])
+  useFrame((_, dt) => {
+    elapsed.current += Math.min(.25, dt)
+    const t = elapsed.current, pos = geo.attributes.position as THREE.BufferAttribute
+    const originZ = low ? -o.size.z / 2 : 0
     for (let i = 0; i < N; i++) {
       const a = seeds[i * 3], b = seeds[i * 3 + 1], c = seeds[i * 3 + 2]
       const life = 6 + a * 4, age = ((t + c * life) % life) / life
-      // spreads mostly forward (−Y), in a wide fan, slowing as it goes
-      const ang = -Math.PI / 2 + (b - 0.5) * 2.4, d = R * Math.sqrt(age) * (0.6 + 0.4 * a)
-      pos.setXYZ(i, Math.cos(ang) * d + Math.sin(t * 0.3 + i) * 0.2, Math.sin(ang) * d, floor + H * 0.5 * (0.4 + 0.6 * Math.sin(age * Math.PI)))
+      if (t < age * life) { pos.setXYZ(i, 0, 0, -1000); continue }
+      const ang = (b - .5) * spread
+      const d = R * (1 - (1 - age) ** 2) * (.6 + .4 * a)
+      const y = -Math.cos(ang) * d
+      const loft = low ? H * .5 * Math.sin(age * Math.PI) : H * a * Math.sin(age * Math.PI)
+      pos.setXYZ(i, Math.sin(ang) * d, -o.size.y / 2 + y * Math.cos(tilt), originZ - y * Math.sin(tilt) + loft)
     }
     pos.needsUpdate = true
-    mat.size = 1.2 + R * 0.25
+    mat.size = (low ? 1.2 : .65) + R * .18
+    mat.opacity = (haze ? .08 : .22) * effectLevel(s)
   })
   return <points geometry={geo} material={mat} raycast={() => {}} frustumCulled={false} />
 }
@@ -206,11 +226,12 @@ export function SfxMesh({ o }: { o: BoxObj }) {
   // a unit with timeline triggers fires on its cues; otherwise its manual switch decides
   const driven = useShowFrame((st) => !!st.state?.sfxDriven.has(o.id))
   const fired = useShowFrame((st) => !!st.state?.sfxOn.has(o.id))
-  if (!o.sfx || !(driven ? fired : o.sfx.on)) return null
+  const automatic = useAutoViz((st) => st.effects.get(o.id))
+  if (!o.sfx || !(driven ? fired : automatic ?? o.sfx.on)) return null
   const s = { ...SFX_DEFAULTS[o.sfx.kind], ...o.sfx }
   if (s.kind === 'laser') return <Lasers o={o} s={s} />
   if (s.kind === 'flame') return <Flame o={o} s={s} />
-  if (s.kind === 'fog') return <LowFog o={o} s={s} />
+  if (s.kind === 'fog' || s.kind === 'low-fog' || s.kind === 'haze') return <FogCloud o={o} s={s} />
   if (s.kind === 'confetti') return <Confetti o={o} s={s} />
   return <Plume o={o} s={s} kind={s.kind} />
 }

@@ -8,11 +8,15 @@ import { useStore } from '../lib/store'
 import type { BoxObj, FixtureObj, ScreenMedia } from '../lib/types'
 import { attachDmxInput, channelMap, channelValue, clearProg, setProg, useDmx, type Role } from '../lib/dmx'
 import { listCameras } from '../views/media'
+import { stopAutoViz, useAutoViz } from '../lib/autoViz'
+import { useShowPlay } from '../lib/showPlayback'
+import type { AutoVizOptions } from '../engine/autoViz'
 import { Field, Num } from './ui'
 
 export function VisualiseSide() {
   return (
     <>
+      <AutoPreview />
       <AudienceSetup />
       <LightLevelSetup />
       <DmxInput />
@@ -21,6 +25,32 @@ export function VisualiseSide() {
       <ScreenSetup />
     </>
   )
+}
+
+const AUTO_CONTROLS = [
+  ['beams', 'Beam movement'], ['colours', 'Colour changes'], ['strobes', 'Strobe accents (flashing lights)'],
+  ['co2', 'CO₂ bursts'], ['atmosphere', 'Haze and fog']
+] as const
+
+function AutoPreview() {
+  const running = useAutoViz((s) => s.running)
+  const options = useAutoViz((s) => s.options)
+  const live = useDmx((s) => s.live)
+  const timeline = useShowPlay((s) => s.active || s.rendering)
+  const available = useStore((s) => s.project.objects.some((o) => o.kind === 'fixture' || (o.kind === 'box' && o.sfx && ['co2', 'haze', 'fog', 'low-fog'].includes(o.sfx.kind))))
+  const update = (change: Partial<AutoVizOptions>) => useAutoViz.setState((s) => ({ options: { ...s.options, ...change } }))
+  return <div className="section">
+    <h4>Auto lighting preview</h4>
+    <p className="hint">Runs a sequence using fixtures and FX already in the rig. Preview only.</p>
+    <Field label="Tempo"><Num value={options.bpm} min={40} max={180} unit="BPM" onChange={(bpm) => update({ bpm })} /></Field>
+    {AUTO_CONTROLS.map(([key, label]) => <label key={key} className="chk">
+      <input type="checkbox" checked={options[key]} onChange={(e) => update({ [key]: e.target.checked })} /> {label}
+    </label>)}
+    <button className={'btn ' + (running ? 'danger' : 'primary')} disabled={!running && (!available || live || timeline)}
+      onClick={() => running ? stopAutoViz() : useAutoViz.setState({ running: true })}>{running ? 'Stop auto preview' : 'Start auto preview'}</button>
+    {(live || timeline) && <p className="hint">Stop live DMX or the show timeline to start auto preview.</p>}
+    {!available && <p className="hint">Add lighting fixtures or atmospheric effects to the rig.</p>}
+  </div>
 }
 
 function DmxInput() {

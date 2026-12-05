@@ -96,7 +96,7 @@ kbd { font: 10px var(--font); padding: 1px 5px; border-radius: 3px; border: 1px 
 .transform-axes b:nth-child(1) { color: #ff7575; }
 .transform-axes b:nth-child(2) { color: #80dc75; }
 .transform-axes b:nth-child(3) { color: #83a8ff; }
-.viewport-hud { position: absolute; right: 8px; bottom: 6px; display: flex; gap: 10px; font: 10px var(--mono); color: var(--text-faint); pointer-events: none; }
+.viewport-hud { position: absolute; right: 8px; bottom: 6px; display: flex; gap: 10px; font: 11px var(--mono); color: #e0e5ec; background: rgba(15, 17, 20, .82); padding: 4px 7px; border-radius: 4px; pointer-events: none; font-variant-numeric: tabular-nums; }
 .placing-hint { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: rgba(20, 23, 28, 0.92); border: 1px solid var(--accent); padding: 5px 12px; border-radius: 3px; pointer-events: none; }
 
 /* panels */
