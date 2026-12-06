@@ -6,7 +6,7 @@ import { chordLength, defaultChord, trussChords, type TrussMount } from '../engi
 import { isLocked } from '../engine/classes'
 import { uid, useStore } from '../lib/store'
 import type { TrussObj } from '../lib/types'
-import { Field, MM, Modal, Txt } from './ui'
+import { Field, MM, Modal, Num, Txt } from './ui'
 
 export function CouplerTools({ first, second, attached }: { first: TrussObj; second?: TrussObj; attached: Record<string, string> }) {
   const pick = useStore((s) => s.couplerPick)
@@ -96,10 +96,25 @@ function CouplerForm({ first, second, attached, crossing }: {
     <p className="hint">Recorded joins connect the layout. Structural checks still require a separately verified load path.</p>
     {joints.map((o) => {
       const saved = inspectCoupler(project, o)
-      return <div key={o.id} className="row">
-        <span>{saved.model.name} · {saved.first?.name ?? 'Missing truss'}{' · ' + o.a.chord + ' @ ' + Math.round(o.a.station * 1000) + ' mm'}{saved.second && o.b ? ' / ' + saved.second.name + ' · ' + o.b.chord + ' @ ' + Math.round(o.b.station * 1000) + ' mm' : ''}{saved.issues.length ? ' · Review' : ''}</span>
+      const rating: NonNullable<TrussCoupler['verticalTransfer']> = o.verticalTransfer ?? { reference: '', stiffnessKNm: 0, limitKg: 0 }
+      const setRating = (patch: Partial<typeof rating>) => commit((p) => {
+        const joint = p.trussCouplers?.find((item) => item.id === o.id)
+        if (joint) joint.verticalTransfer = { ...rating, ...patch }
+      })
+      return <details key={o.id}>
+        <summary>{saved.model.name} · {saved.first?.name ?? 'Missing truss'}{' · ' + o.a.chord + ' @ ' + Math.round(o.a.station * 1000) + ' mm'}{saved.second && o.b ? ' / ' + saved.second.name + ' · ' + o.b.chord + ' @ ' + Math.round(o.b.station * 1000) + ' mm' : ''}{saved.issues.length ? ' · Review' : ''}</summary>
+        {o.b && <>
+          <p className="hint">The 3D frame models vertical force transfer at the chords, with rotation and horizontal translation released. Enter data for this installed direction and arrangement.</p>
+          <Field label="Engineering reference"><Txt value={rating.reference} onChange={(reference) => setRating({ reference })} /></Field>
+          <Field label="Vertical stiffness"><Num min={0} unit="kN/m" value={rating.stiffnessKNm} onChange={(stiffnessKNm) => setRating({ stiffnessKNm })} /></Field>
+          <Field label="Tube range"><div className="row">
+            <Num min={0} unit="mm" value={rating.tubeMinMm ?? saved.model.tube[0]} onChange={(tubeMinMm) => setRating({ tubeMinMm, tubeMaxMm: rating.tubeMaxMm ?? saved.model.tube[1] })} />
+            <Num min={0} unit="mm" value={rating.tubeMaxMm ?? saved.model.tube[1]} onChange={(tubeMaxMm) => setRating({ tubeMaxMm, tubeMinMm: rating.tubeMinMm ?? saved.model.tube[0] })} />
+          </div></Field>
+          <Field label="Vertical limit"><Num min={0} unit="kg" value={rating.limitKg} onChange={(limitKg) => setRating({ limitKg })} /></Field>
+        </>}
         <button className="btn small" onClick={() => commit((p) => { p.trussCouplers = p.trussCouplers?.filter((c) => c.id !== o.id) })}>Remove</button>
-      </div>
+      </details>
     })}
     {message && <p role="status">{message}</p>}
   </div>

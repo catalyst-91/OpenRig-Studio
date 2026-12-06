@@ -23,7 +23,7 @@ export function FrameCheck({ analysis }: { analysis: Analysis }) {
   return (
     <div className="section">
       <h4>3D frame check</h4>
-      <p className="hint">Every truss, upright and joint solved together as one frame, so load shares through grids, joints and roofs, and sideways loads reach the bases. Uprights are also checked for buckling.</p>
+      <p className="hint">Straight spans and uprights are solved together. Rated couplers transfer vertical load with rotation released. Review member ratings, corner restraints and base reactions separately.</p>
       <Field label="Design code"><select value={project.settings.designCode ?? 'working'} onChange={(e) => commit((p) => { p.settings.designCode = e.target.value as keyof typeof DESIGN_CODES })}>
         {Object.entries(DESIGN_CODES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
       </select></Field>
@@ -39,7 +39,7 @@ export function FrameCheck({ analysis }: { analysis: Analysis }) {
           <div key={m.id} className="li" onClick={() => select([m.id])} title={`Worst in: ${caseName(m.caseId)}`}>
             <div className="t">
               <div className="a">{m.name} <span className="hint">{m.role === 'upright' ? 'upright' : 'span'}</span></div>
-              <UtilBar u={m.util} />
+              {Number.isFinite(m.util) && <UtilBar u={m.util} />}
               <div className="b" style={{ whiteSpace: 'normal' }}>
                 M {m.momentKNm.toFixed(2)} / {m.allowMomentKNm.toFixed(1)} kNm · V {m.shearKN.toFixed(2)} / {m.allowShearKN.toFixed(1)} kN
                 {m.allowAxialKN ? ` · N ${m.axialKN.toFixed(1)} / ${m.allowAxialKN.toFixed(0)} kN` : ''}
@@ -49,6 +49,12 @@ export function FrameCheck({ analysis }: { analysis: Analysis }) {
             <Util u={m.util} />
           </div>
         ))}
+        {!!res.transfers?.length && <>
+          <h4>Coupler reactions</h4>
+          {res.transfers.map((link) => <div key={link.id} className="row">
+            <span>{link.name}</span><span>{kg(caseId === 'worst' ? link.peakKg : link.byCase[caseId] ?? 0)} / {kg(link.limitKg)}</span>
+          </div>)}
+        </>}
         <h4>Reactions</h4>
         {res.cases.length > 1 && (
           <select value={caseId} onChange={(e) => setCaseId(e.target.value)} style={{ marginBottom: 6 }}>

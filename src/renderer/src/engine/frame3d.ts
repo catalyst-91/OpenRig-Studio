@@ -11,9 +11,11 @@
 // deflection, motor reactions, base reactions and uplift. One-motor-failure redistribution is separate.
 import type { BoxObj, HoistObj, Project, TrussObj, Vec3 } from '../lib/types'
 import { findHoist, findTruss } from '../library/builtin'
+import { Euler, Vector3 } from 'three'
+import { inspectCoupler, structuralCoupler } from './rigHardwareSelection'
+import { chordLength, ringCentreline, sectionChords } from './trussChords'
 import type { Analysis } from './analysis'
-import { aluminiumEI } from './beam'
-import { isBeam, isCube, isVertical, trussAxis, trussEnds3 } from './joints'
+import { isCube, isVertical, trussAxis, trussEnds3 } from './joints'
 
 const g = 9.81
 const E = 70e9, Gs = 26e9
@@ -49,6 +51,7 @@ export interface FrameResult {
   cases: FrameCase[]
   members: FrameMember[]
   reactions: FrameReaction[]
+  transfers?: { id: string; name: string; peakKg: number; limitKg: number; byCase: Record<string, number> }[]
   guys: FrameGuy[]
   code: 'working' | 'ansi-e121' | 'en13814'
   /** node positions and their G+Q displacement, for the deflected-shape view */
@@ -58,20 +61,24 @@ export interface FrameResult {
 }
 
 interface Node { p: Vec3 }
-interface Elem { a: number; b: number; obj: string; EA: number; EIy: number; EIz: number; GJ: number; L: number; R: number[]; rigid?: boolean }
+interface Elem { a: number; b: number; obj: string; EA: number; EIy: number; EIz: number; GJ: number; L: number; R: number[]; rigid?: boolean; transfer?: { k: number; limit: number; direction: number[]; name: string } }
 interface Spring { n: number; k: [number, number, number, number, number, number]; id: string }
 /** a tension-only cable from a node to a fixed anchor */
 interface Cable { n: number; id: string; upright: string; name: string; anchor: Vec3; dir: Vec3; k: number; wllKg: number }
 
 /** Section properties of a truss type for frame analysis. */
-export function trussSection(typeId: string) {
+export function trussSection(typeId: string, structural?: TrussObj['structural']) {
   const tt = findTruss(typeId)
-  const n = tt.shape === 'box' ? 4 : tt.shape === 'tri' ? 3 : 2
-  const r0 = tt.chordD / 2, ri = r0 - tt.chordT
+  const chords = sectionChords(tt)
+  const n = chords.length
+  const r0 = tt.chordD / 2, ri = Math.max(0, r0 - tt.chordT)
   const Ac = Math.PI * (r0 * r0 - ri * ri)
   const Ic = (Math.PI / 4) * (r0 ** 4 - ri ** 4)
-  const EIstrong = aluminiumEI(tt.chordD, tt.chordT, tt.chordSpacing, n, E)
-  const EIweak = n === 2 ? E * 2 * Ic * 4 : EIstrong
+  const z = chords.reduce((sum, c) => sum + c.z / n, 0), y = chords.reduce((sum, c) => sum + c.y / n, 0)
+  const EIstrong = structural?.strongEIkNm2 ? structural.strongEIkNm2 * 1000 :
+    (tt.E ?? E) * (n * Ic + Ac * chords.reduce((sum, c) => sum + (c.z - z) ** 2, 0))
+  const EIweak = structural?.weakEIkNm2 ? structural.weakEIkNm2 * 1000 :
+    (tt.E ?? E) * (n * Ic + Ac * chords.reduce((sum, c) => sum + (c.y - y) ** 2, 0))
   const EA = E * n * Ac
   const GJ = Gs * (EIstrong + EIweak) / E * 0.08
   // chords buckle between brace nodes (about one section spacing); the whole truss buckles as a column
@@ -84,10 +91,10 @@ export function trussSection(typeId: string) {
   return { tt, n, Ac, EA, EIstrong, EIweak, GJ, chordAllowN, axialAllowN: n * chordAllowN }
 }
 
-function frameAxes(a: Vec3, b: Vec3) {
+function frameAxes(a: Vec3, b: Vec3, localUp?: Vector3) {
   const L = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) || 1e-6
   const ex = [(b.x - a.x) / L, (b.y - a.y) / L, (b.z - a.z) / L]
-  const ref = Math.abs(ex[2]) > 0.95 ? [1, 0, 0] : [0, 0, 1]
+  const ref = localUp ? localUp.toArray() : Math.abs(ex[2]) > 0.95 ? [1, 0, 0] : [0, 0, 1]
   // ez ⟂ ex, close to the reference; ey completes the right-handed set
   let ey = [ref[1] * ex[2] - ref[2] * ex[1], ref[2] * ex[0] - ref[0] * ex[2], ref[0] * ex[1] - ref[1] * ex[0]]
   const ny = Math.hypot(ey[0], ey[1], ey[2]); ey = ey.map((v) => v / ny)
@@ -204,15 +211,27 @@ function buildModel(p: Project, a: Analysis): Model {
   const cables: Cable[] = []
   const memberNodes = new Map<string, number[]>()
   const hoistNode = new Map<string, number>(), baseNode = new Map<string, number>()
-  const trusses = p.objects.filter((o): o is TrussObj => o.kind === 'truss' && !o.directMount && !o.ballastFor && !findTruss(o.typeId).layoutOnly && o.piece !== 'ring')
-  const beams = trusses.filter(isBeam), towers = trusses.filter(isVertical), cubes = trusses.filter((t) => isCube(t) && !t.triCorner)
+  const trusses = p.objects.filter((o): o is TrussObj => o.kind === 'truss' && !o.directMount && !o.ballastFor && (o.piece !== 'ring' || !!a.ringLoads?.[o.id]))
+  const beams = trusses.filter((t) => !t.piece && !isVertical(t)), towers = trusses.filter(isVertical), cubes = trusses.filter(isCube)
+  const cornerIds = new Set(cubes.map((corner) => corner.id))
+  const stations = new Map<string, Map<number, number>>()
+  const roundStation = (s: number) => Math.round(s * 1000) / 1000
+  const connections = (p.trussCouplers ?? []).flatMap((joint) => {
+    const rating = structuralCoupler(p, joint)
+    return rating && joint.b ? [{ joint, b: joint.b, rating }] : []
+  })
+  const connectedStations = (id: string) => connections.flatMap(({ joint, b }) =>
+    [joint.a, b].filter((end) => end.trussId === id).map((end) => roundStation(end.station)))
+  const declaredPairs = new Set((p.trussCouplers ?? []).flatMap((joint) => joint.b ? [[joint.a.trussId, joint.b.trussId].sort().join(':')] : []))
   const hoists = new Map(p.objects.filter((o): o is HoistObj => o.kind === 'hoist').map((h) => [h.id, h]))
   const towerIds = new Set(towers.map((t) => t.id))
   const addElem = (na: number, nb: number, obj: string, typeId: string | undefined, rigid = false) => {
-    const ax = frameAxes(nodes[na].p, nodes[nb].p)
+    const member = trusses.find((t) => t.id === obj)
+    const up = member ? new Vector3(0, 0, 1).applyEuler(new Euler(member.rot.x * Math.PI / 180, member.rot.y * Math.PI / 180, member.rot.z * Math.PI / 180)) : undefined
+    const ax = frameAxes(nodes[na].p, nodes[nb].p, up)
     if (ax.L < 1e-4) return
     if (rigid || !typeId) { elems.push({ a: na, b: nb, obj, EA: RIGID, EIy: RIGID, EIz: RIGID, GJ: RIGID, L: ax.L, R: ax.R, rigid: true }); return }
-    const s = trussSection(typeId)
+    const s = trussSection(typeId, member?.structural)
     // the strong axis of a ladder lies in its plane: lay flat beams have it vertical (about local y)
     elems.push({ a: na, b: nb, obj, EA: s.EA, EIy: s.EIstrong, EIz: s.EIweak === s.EIstrong ? s.EIstrong : s.EIweak, GJ: s.GJ, L: ax.L, R: ax.R })
   }
@@ -220,12 +239,20 @@ function buildModel(p: Project, a: Analysis): Model {
   for (const t of towers) {
     const [b0, b1] = trussEnds3(t)
     const base = b0.z <= b1.z ? b0 : b1, top = b0.z <= b1.z ? b1 : b0
+    const axisReversed = b0.z > b1.z
+    const fraction = (station: number) => Math.max(0, Math.min(1, axisReversed ? 1 - station / t.length : station / t.length))
     const fr = new Set<number>([0, 0.5, 1])
+    const uprightLoads = a.uprightLoads?.[t.id] ?? []
+    const conn = connectedStations(t.id)
+    for (const station of [...conn, ...uprightLoads.map((load) => load.s)]) fr.add(fraction(station))
     for (const gy of t.guys ?? []) fr.add(gy.atM !== undefined ? Math.max(0.05, Math.min(1, gy.atM / t.length)) : 1)
     const fs = [...fr].sort((x, y) => x - y)
     const ids = fs.map((f) => nodeAt(lerp(base, top, f)))
     for (let i = 0; i < ids.length - 1; i++) addElem(ids[i], ids[i + 1], t.id, t.typeId)
+    stations.set(t.id, new Map(conn.map((s) => [s, ids[fs.indexOf(fraction(s))]])))
+    for (const load of uprightLoads) loadsQ.push({ n: ids[fs.indexOf(fraction(load.s))], f: load.kg * g })
     const nb = ids[0], nt = ids[ids.length - 1]
+    if (t.basePlate?.weightKg) loadsG.push({ n: nb, f: t.basePlate.weightKg * g })
     // memberNodes keeps [base, …, top]; the top is always the last
     memberNodes.set(t.id, ids)
     const s = trussSection(t.typeId)
@@ -240,25 +267,31 @@ function buildModel(p: Project, a: Analysis): Model {
       cables.push({ n: at, id: `${t.id}:guy${gi}`, upright: t.id, name: gy.label || `${t.name} guy ${gi + 1}`, anchor: gy.anchor, dir: { x: (gy.anchor.x - P.x) / Lg, y: (gy.anchor.y - P.y) / Lg, z: (gy.anchor.z - P.z) / Lg }, k: EA / Lg, wllKg: gy.wllKg })
     }
     void nt
-    if (base.z < 0.5) { baseNode.set(t.id, nb); springs.push({ n: nb, k: [RIGID, RIGID, RIGID, K_BASE_ROT, K_BASE_ROT, 1e6], id: t.id }) }
+    if (base.z < 0.5) {
+      const rotation = t.basePlate?.reference?.trim() && t.basePlate.rotationalKNmRad != null
+        ? Math.max(0, t.basePlate.rotationalKNmRad) * 1000 : K_BASE_ROT
+      baseNode.set(t.id, nb)
+      springs.push({ n: nb, k: [RIGID, RIGID, RIGID, rotation, rotation, rotation ? 1e6 : 0], id: t.id })
+    }
   }
   // horizontal spans: nodes at every load, support and every metre
   for (const t of beams) {
     const [e0, e1] = trussEnds3(t)
     const r = a.trusses[t.id]
-    const st = new Set<number>([0, t.length])
+    const st = new Set<number>([0, t.length, ...connectedStations(t.id).map((s) => Math.min(t.length, s))])
     for (let s = 1; s < t.length; s += 1) st.add(Math.round(s * 1000) / 1000)
     for (const l of r?.loads ?? []) st.add(Math.max(0, Math.min(t.length, Math.round(l.s * 1000) / 1000)))
     for (const sp of r?.supports ?? []) st.add(Math.max(0, Math.min(t.length, Math.round(sp.s * 1000) / 1000)))
     const ss = [...st].sort((x, y) => x - y).filter((s, i, arr) => i === 0 || s - arr[i - 1] > 0.01)
-    const ids = ss.map((s) => nodeAt(lerp(e0, e1, s / t.length), 0.05))
+    const ids = ss.map((s) => nodeAt(lerp(e0, e1, s / t.length), .008))
     for (let i = 0; i < ids.length - 1; i++) addElem(ids[i], ids[i + 1], t.id, t.typeId)
     memberNodes.set(t.id, ids)
     const sec = trussSection(t.typeId)
     const w = (sec.tt.weightPerM + (t.extraKg ?? 0)) * g
     for (let i = 0; i < ss.length - 1; i++) { const half = (ss[i + 1] - ss[i]) * w / 2; loadsG.push({ n: ids[i], f: half }, { n: ids[i + 1], f: half }) }
     const nearest = (s: number) => ids[ss.reduce((bi, v, i) => (Math.abs(v - s) < Math.abs(ss[bi] - s) ? i : bi), 0)]
-    for (const l of r?.loads ?? []) loadsQ.push({ n: nearest(l.s), f: l.kg * g })
+    stations.set(t.id, new Map(connectedStations(t.id).map((s) => [s, nearest(s)])))
+    for (const l of r?.loads ?? []) (cornerIds.has(l.id) ? loadsG : loadsQ).push({ n: nearest(l.s), f: l.kg * g })
     for (let i = 0; i < ss.length - 1; i++) windAreas.push({ n: ids[i], axis: trussAxis(t), area: (ss[i + 1] - ss[i]) * sec.tt.depth * 0.3, cf: 1.6 })
     for (const sp of r?.supports ?? []) {
       const n = nearest(sp.s)
@@ -273,24 +306,89 @@ function buildModel(p: Project, a: Analysis): Model {
       }
     }
   }
-  // corner cubes: weight at the nearest node (joints are already shared by position or by support links)
+  // The curved-member model uses a closed polygon along the ring centreline.
+  for (const ring of trusses.filter((t) => t.piece === 'ring')) {
+    const data = a.ringLoads![ring.id]
+    const length = chordLength(ring)
+    const count = Math.min(180, Math.max(24, Math.ceil(length / .35)))
+    const station = (s: number) => Math.round((s % length) * 1000) / 1000
+    const samples = new Set(Array.from({ length: count }, (_, i) => station(i * length / count)))
+    for (const point of [...data.loads, ...data.supports]) samples.add(station(point.s))
+    const ss = [...samples].sort((x, y) => x - y)
+    const ids = ss.map((s) => nodeAt(ringCentreline(ring, s), .003))
+    memberNodes.set(ring.id, [...ids, ids[0]])
+    const stiffness = findTruss(ring.typeId)
+    const weight = (stiffness.weightPerM + (ring.extraKg ?? 0)) * g
+    for (let i = 0; i < ids.length; i++) {
+      const j = (i + 1) % ids.length
+      const ds = j ? ss[j] - ss[i] : length - ss[i]
+      addElem(ids[i], ids[j], ring.id, ring.typeId)
+      loadsG.push({ n: ids[i], f: ds * weight / 2 }, { n: ids[j], f: ds * weight / 2 })
+      const v = new Vector3().subVectors(nodes[ids[j]].p, nodes[ids[i]].p).normalize()
+      windAreas.push({ n: ids[i], axis: v, area: ds * stiffness.depth * .3, cf: 1.6 })
+    }
+    for (const load of data.loads) loadsQ.push({ n: ids[ss.indexOf(station(load.s))], f: load.kg * g })
+    for (const support of data.supports) if (!hoistNode.has(support.id)) {
+      const n = ids[ss.indexOf(station(support.s))]
+      const h = hoists.get(support.id)
+      if (!h) continue
+      hoistNode.set(h.id, n)
+      springs.push({ n, k: [K_PENDULUM, K_PENDULUM, h.suspension === 'ground' ? RIGID : K_CHAIN, 1e2, 1e2, 1e2], id: h.id })
+    }
+  }
+  for (const { joint, b, rating } of connections) {
+    const na = stations.get(joint.a.trussId)?.get(roundStation(joint.a.station))
+    const nb = stations.get(b.trussId)?.get(roundStation(b.station))
+    const check = inspectCoupler(p, joint)
+    if (na === undefined || nb === undefined || na === nb || !check.a || !check.b || !check.first || !check.second) continue
+    const ra = check.a.clone().sub(nodes[na].p), rb = check.b.clone().sub(nodes[nb].p)
+    const direction = [0, 0, 1, ra.y, -ra.x, 0, 0, 0, -1, -rb.y, rb.x, 0]
+    const { L, R } = frameAxes(nodes[na].p, nodes[nb].p)
+    elems.push({ a: na, b: nb, obj: joint.id, L, R, EA: 0, EIy: 0, EIz: 0, GJ: 0, rigid: true,
+      transfer: { direction, k: rating.stiffnessKNm * 1000, limit: rating.limitKg, name: check.first.name + ' ↔ ' + check.second.name } })
+  }
+  // Insert explicit corner links. A close crossing with no corner or recorded clamp supplies no connection.
+  const spans = [...beams, ...towers]
+  const ended = new Set<string>()
   for (const c of cubes) {
     const C = lerp(...trussEnds3(c), 0.5)
-    let bi = -1, bd = Infinity
-    nodes.forEach((n, i) => { const d = D(n.p, C); if (d < bd) { bd = d; bi = i } })
-    if (bi >= 0 && bd < 1) loadsG.push({ n: bi, f: (findTruss(c.typeId).weightPerM * findTruss(c.typeId).depth * 4 + 1) * g })
+    const depth = findTruss(c.typeId).depth
+    const flanges = c.triCorner && [c.triCorner.a, c.triCorner.b].filter((face) => face.length === 3).map((face) => {
+      const centre = face.reduce<Vector3>((sum, point) => sum.add(point), new Vector3()).multiplyScalar(1 / 3)
+      return centre.applyEuler(new Euler(c.rot.x * Math.PI / 180, c.rot.y * Math.PI / 180, c.rot.z * Math.PI / 180)).add(c.pos)
+    })
+    const members = spans.flatMap((span) => {
+      const ids = memberNodes.get(span.id)!
+      const match = [ids[0], ids.at(-1)!].find((end) => flanges?.length
+        ? flanges.some((flange) => D(flange, nodes[end].p) < .03)
+        : D(nodes[end].p, C) < depth * .78)
+      return match === undefined ? [] : [{ span, match }]
+    })
+    if (!members.length) continue
+    const centre = nodeAt(C, .004)
+    for (const { match } of members) if (match !== centre) addElem(match, centre, c.id, undefined, true)
+    for (const first of members) for (const second of members) if (first !== second)
+      ended.add([first.span.id, second.span.id].sort().join(':'))
+    const hoist = hoists.get(a.attached[c.id])
+    if (hoist && !hoistNode.has(hoist.id) && hoist.suspension !== 'ground') {
+      hoistNode.set(hoist.id, centre)
+      springs.push({ n: centre, k: [K_PENDULUM, K_PENDULUM, K_CHAIN, 1e2, 1e2, 1e2], id: hoist.id })
+    }
+    // A member-attached corner is already in that span's load list.
+    if (!Object.values(a.trusses).some((span) => span.loads.some((load) => load.id === c.id)))
+      loadsG.push({ n: centre, f: (c.cornerWeightKg ?? (depth * findTruss(c.typeId).weightPerM * 4 + 1)) * g })
   }
-  // joints between pieces that meet without sharing a node: end-to-end within half a section, or an end on another span
-  for (const t of beams) {
+  // Retain tight inline end connections where rounding prevents a shared frame node.
+  for (const [i, t] of spans.entries()) {
     const ids = memberNodes.get(t.id)!
-    for (const end of [ids[0], ids[ids.length - 1]]) {
-      const P = nodes[end].p
-      for (const o of [...beams, ...towers]) {
-        if (o === t) continue
-        const on = memberNodes.get(o.id)!
-        const near = on.reduce((bi, n) => (D(nodes[n].p, P) < D(nodes[bi].p, P) ? n : bi), on[0])
-        const dep = Math.max(findTruss(o.typeId).depth, findTruss(t.typeId).depth)
-        if (near !== end && D(nodes[near].p, P) < dep * 0.8 && !elems.some((e) => e.rigid && ((e.a === near && e.b === end) || (e.a === end && e.b === near)))) addElem(near, end, 'link', undefined, true)
+    for (const other of spans.slice(i + 1)) {
+      const key = [t.id, other.id].sort().join(':')
+      if (ended.has(key) || declaredPairs.has(key)) continue
+      const u = trussAxis(t), v = trussAxis(other)
+      if (Math.abs(u.x * v.x + u.y * v.y + u.z * v.z) < .995) continue
+      const otherIds = memberNodes.get(other.id)!
+      for (const end of [ids[0], ids.at(-1)!]) for (const second of [otherIds[0], otherIds.at(-1)!]) {
+        if (end !== second && D(nodes[end].p, nodes[second].p) < .025) addElem(end, second, 'inline', undefined, true)
       }
     }
   }
@@ -384,10 +482,10 @@ function assembleAndSolve(m: Model, F0: Float64Array, opts: SolveOpts, cables: S
     for (const nd of [e.a, e.b]) for (let k = 0; k < 6; k++) { const j = dof(nd, k); if (lo < first[j]) first[j] = lo }
   }
   const K = new Skyline(n, first)
-  const kls = m.elems.map((e) => { const kg = globalK(e, localK(e)); return kg })
+  const kls = m.elems.map((e) => e.transfer ? undefined : globalK(e, localK(e)))
   m.elems.forEach((e, ei) => {
     const kg = kls[ei], map = [...Array(6).keys()].map((k) => dof(e.a, k)).concat([...Array(6).keys()].map((k) => dof(e.b, k)))
-    for (let i = 0; i < 12; i++) for (let j = i; j < 12; j++) { const v = kg[i * 12 + j]; if (v) K.add(map[i], map[j], i === j ? v : v) }
+    for (let i = 0; i < 12; i++) for (let j = i; j < 12; j++) { const v = e.transfer ? e.transfer.k * e.transfer.direction[i] * e.transfer.direction[j] : kg![i * 12 + j]; if (v) K.add(map[i], map[j], i === j ? v : v) }
   })
   for (const s of m.springs) {
     if (s.id === removeSpring) continue
@@ -401,9 +499,7 @@ function assembleAndSolve(m: Model, F0: Float64Array, opts: SolveOpts, cables: S
     for (let i = 0; i < 3; i++) for (let j = i; j < 3; j++) K.add(dof(c.n, i), dof(c.n, j), c.k * d[i] * d[j])
   }
   // a tiny stiffness everywhere stops free spins (a span on two motors can roll about its axis)
-  let maxd = 0
-  for (let j = 0; j < n; j++) maxd = Math.max(maxd, K.get(j, j))
-  for (let j = 0; j < n; j++) K.add(j, j, maxd * 1e-11 + 1)
+  for (let j = 0; j < n; j++) K.add(j, j, 1)
   if (!K.factor()) return null
   const b = new Float64Array(n)
   for (let nd = 0; nd < nN; nd++) for (let k = 0; k < 6; k++) b[dof(nd, k)] = F[nd * 6 + k]
@@ -416,7 +512,9 @@ function assembleAndSolve(m: Model, F0: Float64Array, opts: SolveOpts, cables: S
     for (let k = 0; k < 6; k++) { ue[k] = u[e.a * 6 + k]; ue[6 + k] = u[e.b * 6 + k] }
     const ul = new Float64Array(12)
     for (let J = 0; J < 4; J++) for (let r = 0; r < 3; r++) { let v = 0; for (let c = 0; c < 3; c++) v += e.R[r * 3 + c] * ue[J * 3 + c]; ul[J * 3 + r] = v }
-    const kl = localK(e), f = new Float64Array(12)
+    const f = new Float64Array(12)
+    if (e.transfer) return { e, f }
+    const kl = localK(e)
     for (let i = 0; i < 12; i++) { let v = 0; for (let j = 0; j < 12; j++) v += kl[i * 12 + j] * ul[j]; f[i] = v }
     void ei
     return { e, f }
@@ -514,12 +612,47 @@ export function solveFrame(p: Project, a: Analysis): FrameResult {
     if (!s) return { ...empty, error: 'The rig is not stable as modelled (a piece is free to swing or slide). Check that every span reaches a motor, an upright or a joint.' }
     solved[c.id] = s
   }
+  const transfers = m.elems.flatMap((element) => {
+    const link = element.transfer
+    if (!link) return []
+    const byCase = Object.fromEntries(cases.map(({ id }) => {
+      const u = solved[id].u
+      const deformation = link.direction.reduce((sum, coefficient, i) =>
+        sum + coefficient * u[(i < 6 ? element.a : element.b) * 6 + i % 6], 0)
+      return [id, deformation * link.k / g]
+    }))
+    const peakKg = Math.max(...cases.filter((c) => c.service).map((c) => Math.abs(byCase[c.id])))
+    if (peakKg > link.limit) warnings.push({ id: element.obj, level: 'error', text: `${link.name}: coupler vertical demand ${peakKg.toFixed(1)} kg exceeds ${link.limit} kg.` })
+    return [{ id: element.obj, name: link.name, peakKg, limitKg: link.limit, byCase }]
+  })
+  if (transfers.length < (p.trussCouplers ?? []).filter((joint) => structuralCoupler(p, joint)).length)
+    warnings.push({ level: 'error', text: 'One or more specified coupler transfers could not be represented as distinct member nodes.' })
+  for (const corner of p.objects) if (corner.kind === 'truss' && isCube(corner) && m.elems.some((element) => element.obj === corner.id)) {
+    const rating = corner.structural
+    if (!rating?.reference.trim() || !(rating.momentKNm > 0) || !(rating.shearKN > 0)) {
+      warnings.push({ id: corner.id, level: 'error', text: corner.name + ': reactions use a rigid corner assumption. The installed corner capacity and restraint need verification.' })
+      continue
+    }
+    let peak = 0
+    for (const c of cases.filter((item) => item.service)) for (const { e, f } of solved[c.id].elemForces) {
+      if (e.obj !== corner.id) continue
+      for (const offset of [0, 6]) peak = Math.max(peak,
+        Math.hypot(f[offset + 4], f[offset + 5]) / (rating.momentKNm * 1000),
+        Math.hypot(f[offset + 1], f[offset + 2]) / (rating.shearKN * 1000))
+    }
+    if (peak > 1) warnings.push({ id: corner.id, level: 'error', text: corner.name + ': calculated joint bending or shear exceeds the project limit.' })
+  }
+  const expected = -vectors.GQ.reduce((sum, load, i) => i % 6 === 2 ? sum + load : sum, 0)
+  const supported = [...solved.GQ.springForce.values()].reduce((sum, force) => sum + force[2], 0) +
+    m.cables.reduce((sum, cable) => sum + (solved.GQ.cableT.get(cable.id) ?? 0) * cable.dir.z, 0)
+  if (Math.abs(supported - expected) > Math.max(10, expected * .015))
+    warnings.push({ level: 'error', text: 'Vertical reactions do not balance applied loads. Check for disconnected or unsupported members.' })
   // members
   const members: FrameMember[] = []
   const objs = new Map(p.objects.map((o) => [o.id, o]))
   for (const [id, nodeIds] of m.memberNodes) {
     const t = objs.get(id) as TrussObj
-    const sec = trussSection(t.typeId)
+    const sec = trussSection(t.typeId, t.structural)
     const upright = isVertical(t)
     let best: FrameMember | undefined
     for (const c of cases) {
@@ -536,10 +669,12 @@ export function solveFrame(p: Project, a: Analysis): FrameResult {
       }
       // the truss tables are working loads; a factored case is compared with 1.5 × them (the tables' own margin)
       const rf = c.ult ? 1.5 : 1
-      const allowM = sec.tt.allowMoment * 1000 * rf, allowV = sec.tt.allowShear * 1000 * rf
-      let util = Math.max(M / allowM, V / allowV)
+      const rated = t.structural?.reference.trim() ? t.structural : undefined
+      const allowM = (rated?.momentKNm ?? sec.tt.allowMoment) * 1000 * rf
+      const allowV = (rated?.shearKN ?? sec.tt.allowShear) * 1000 * rf
+      let util = allowM > 0 && allowV > 0 ? Math.max(M / allowM, V / allowV) : NaN
       let allowAxial: number | undefined
-      if (upright || Ncomp < -1000) {
+      if (Number.isFinite(util) && (upright || Ncomp < -1000)) {
         // column buckling of the whole truss: a free-standing upright is a cantilever (K ≈ 2.1)
         const L = upright ? t.length : (t.length)
         // guyed at the head it is held sideways there (K ≈ 1); in a roof frame the heads sway together (K ≈ 2)
@@ -549,14 +684,18 @@ export function solveFrame(p: Project, a: Analysis): FrameResult {
         allowAxial = Math.min(sec.axialAllowN, Pcr / 2.5) * rf
         util = Math.max(util, -Ncomp / allowAxial + M / allowM)
       }
-      if (!best || util > best.util) best = { id, name: t.name, role: upright ? 'upright' : 'span', util, caseId: c.id, momentKNm: M / 1000, shearKN: V / 1000, axialKN: N / 1000,
-        allowMomentKNm: sec.tt.allowMoment, allowShearKN: sec.tt.allowShear, allowAxialKN: allowAxial && allowAxial / 1000, deflectionMm: 0, deflectionLimitMm: 0, notes: [] }
+      if (!best || (Number.isFinite(util) ? util > best.util : M + V > best.momentKNm * 1000 + best.shearKN * 1000)) best = { id, name: t.name, role: upright ? 'upright' : 'span', util, caseId: c.id, momentKNm: M / 1000, shearKN: V / 1000, axialKN: N / 1000,
+        allowMomentKNm: allowM / (1000 * rf), allowShearKN: allowV / (1000 * rf), allowAxialKN: allowAxial && allowAxial / 1000, deflectionMm: 0, deflectionLimitMm: 0, notes: [] }
     }
     // deflection under G+Q: sag of the span relative to the straight line through its ends' supports
     const u = solved.GQ.u
     const dz = nodeIds.map((n) => u[n * 6 + 2])
     let sag = 0
-    if (!upright) {
+    if (t.piece === 'ring') {
+      sag = Math.max(...dz) - Math.min(...dz)
+      best!.deflectionLimitMm = ((t.ringDiameter ?? 4) / p.settings.deflectionLimit) * 1000
+      best!.notes.push('curved member approximated by straight elements; review ring joints and torsion')
+    } else if (!upright) {
       const r = a.trusses[id]
       const sup = (r?.supports ?? []).map((s) => s.s).sort((x, y) => x - y)
       const spanL = Math.max(0.5, ...sup.slice(1).map((s, i) => s - sup[i]), sup.length < 2 ? t.length : 0)
@@ -610,6 +749,7 @@ export function solveFrame(p: Project, a: Analysis): FrameResult {
       if (f[2] < 0) uplift = true
     }
     reactions.push({ id: tid, name: t.name, kind: 'base', byCase, worstKg: Math.round(worst), uplift })
+    if (!t.basePlate?.reference?.trim()) warnings.push({ id: tid, level: 'warn', text: t.name + ': base reactions use assumed restraint. Confirm the plate, anchors or ballast, and bearing surface.' })
     if (uplift) warnings.push({ id: tid, level: 'error', text: `${t.name}: base lifts in a wind case. Ballast the base for at least the uplift shown.` })
   }
   const guys: FrameGuy[] = m.cables.map((c) => {
@@ -632,11 +772,12 @@ export function solveFrame(p: Project, a: Analysis): FrameResult {
     if (gy.worstKg > gy.wllKg) warnings.push({ id: gy.upright, level: 'error', text: `${gy.name}: ${gy.worstKg} kg tension, over its ${gy.wllKg} kg WLL.` })
   }
   for (const mb of members) {
+    if (!Number.isFinite(mb.util)) warnings.push({ id: mb.id, level: 'error', text: mb.name + ' has modelled reactions but no verified member capacity.' })
     if (mb.util > 1) warnings.push({ id: mb.id, level: 'error', text: `${mb.name}: ${(mb.util * 100).toFixed(0)} % in the 3D frame (${cases.find((c) => c.id === mb.caseId)?.name}).` })
     for (const note of mb.notes) warnings.push({ id: mb.id, level: 'warn', text: `${mb.name}: ${note}.` })
   }
   const shape = { members: [...m.memberNodes].map(([id, ids]) => ({ id, points: ids.map((n) => ({ p: m.nodes[n].p, d: { x: solved.GQ.u[n * 6], y: solved.GQ.u[n * 6 + 1], z: solved.GQ.u[n * 6 + 2] } })) })) }
-  return { ok: !warnings.some((w) => w.level === 'error'), cases, members: members.sort((x, y) => y.util - x.util), reactions, guys, code, shape, nodes: m.nodes.length, warnings }
+  return { ok: !warnings.some((w) => w.level === 'error'), cases, members: members.sort((x, y) => y.util - x.util), reactions, transfers, guys, code, shape, nodes: m.nodes.length, warnings }
 }
 
 export interface MotorFailure { hoistId: string; name: string; worstHoist?: { name: string; kg: number; capacityKg?: number; over: boolean }; worstMember?: { name: string; util: number }; collapses: boolean }

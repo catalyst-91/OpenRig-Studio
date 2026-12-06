@@ -2,7 +2,7 @@ import { trussEnds3 } from './joints'
 import { Euler, MathUtils, Vector3 } from 'three'
 import { findTruss } from '../library/builtin'
 import type { Project, TrussObj } from '../lib/types'
-import { chordLength, chordPosition, trussChords, type TrussMount } from './trussChords'
+import { chordLength, trussChords, type TrussMount } from './trussChords'
 
 export const couplerModels = {
   fixed: { name: '90° fixed coupler', tube: [48, 51], source: 'https://doughty-engineering.co.uk/products/doughty-clamp-90-fixed-coupler/', model: 'Doughty T57102' },
@@ -17,17 +17,20 @@ export interface TrussCoupler {
   b?: TrussMount
   centresMm?: number
   reference?: string
+  verticalTransfer?: { stiffnessKNm: number; limitKg: number; reference: string; tubeMinMm?: number; tubeMaxMm?: number }
 }
 
 function chordFrame(t: TrussObj, mount: TrussMount) {
   if (!Number.isFinite(mount.station) || mount.station < 0 || mount.station > chordLength(t)) return undefined
-  const point = chordPosition(t, mount)
-  if (!point) return undefined
+  const chord = trussChords(t).find((item) => item.id === mount.chord)
+  if (!chord) return undefined
   const orientation = new Euler(MathUtils.degToRad(t.rot.x), MathUtils.degToRad(t.rot.y), MathUtils.degToRad(t.rot.z))
   const diameter = findTruss(t.typeId).chordD
   const angle = t.piece === 'ring' ? mount.station / ((t.ringDiameter ?? 4) / 2) : 0
   const tangent = t.piece === 'ring' ? new Vector3(-Math.sin(angle), Math.cos(angle), 0) : new Vector3(1, 0, 0)
-  const centre = new Vector3(point.x, point.y, point.z).add(new Vector3(0, 0, diameter / 2).applyEuler(orientation))
+  const radius = (t.ringDiameter ?? 4) / 2 + chord.y
+  const centre = (t.piece === 'ring' ? new Vector3(radius * Math.cos(angle), radius * Math.sin(angle), chord.z)
+    : new Vector3(mount.station, chord.y, chord.z)).applyEuler(orientation).add(t.pos)
   return { centre, tangent: tangent.applyEuler(orientation), diameterMm: diameter * 1000 }
 }
 
@@ -38,7 +41,10 @@ export function inspectCoupler(project: Project, connection: TrussCoupler) {
   const a = first && chordFrame(first, connection.a), b = second && connection.b && chordFrame(second, connection.b)
   const issues: string[] = []
   if (!a || (connection.kind !== 'eye' && (!b || first === second))) issues.push('Select valid chord stations on the required truss members.')
-  if ([a, b].some((frame) => frame && (frame.diameterMm < model.tube[0] - .01 || frame.diameterMm > model.tube[1] + .01)))
+  const data = connection.verticalTransfer
+  const min = data?.tubeMinMm, max = data?.tubeMaxMm
+  const range = data?.reference.trim() && min !== undefined && max !== undefined && Number.isFinite(min) && Number.isFinite(max) && min > 0 && max >= min ? [min, max] : model.tube
+  if ([a, b].some((frame) => frame && (frame.diameterMm < range[0] - .01 || frame.diameterMm > range[1] + .01)))
     issues.push('A selected chord is outside the reference clamp diameter range.')
   let angle: number | undefined, distance: number | undefined
   if (a && b) {
@@ -51,6 +57,15 @@ export function inspectCoupler(project: Project, connection: TrussCoupler) {
       issues.push('The picked stations do not match the planned centre spacing and transverse alignment.')
   }
   return { model, first, second, a: a?.centre, b: b?.centre, u: a?.tangent, v: b?.tangent, angle, distance, issues }
+}
+
+export function structuralCoupler(project: Project, connection: TrussCoupler) {
+  const transfer = connection.verticalTransfer
+  if (!connection.b || !transfer?.reference.trim() || !Number.isFinite(transfer.stiffnessKNm) ||
+    !Number.isFinite(transfer.limitKg) || transfer.stiffnessKNm <= 0 || transfer.limitKg <= 0) return
+  const check = inspectCoupler(project, connection)
+  if (!check.issues.length && check.first && check.second && !check.first.piece && !check.second.piece &&
+    !check.first.directMount && !check.second.directMount && !check.first.ballastFor && !check.second.ballastFor) return transfer
 }
 
 const searchGap = .35

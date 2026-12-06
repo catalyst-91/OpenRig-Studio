@@ -25,8 +25,8 @@ export const TRUSS_TYPES: TrussType[] = [
   layoutTruss({ id: 'prolyte-x30d', maker: 'Prolyte', model: 'X30D triangle', shape: 'tri', depth: 0.29, chordSpacing: 0.239, chordD: 0.051, chordT: 0.002, braceD: 0.016, weightPerM: 3.8 }),
   layoutTruss({ id: 'prolyte-x30v', maker: 'Prolyte', model: 'X30V box', shape: 'box', depth: 0.29, chordSpacing: 0.239, chordD: 0.051, chordT: 0.002, braceD: 0.016, weightPerM: 5.1 }),
   // Eurotruss FD32/FD33 specifications and Global Truss F32100 product data.
-  layoutTruss({ id: 'eurotruss-fd32', maker: 'Eurotruss', model: 'FD32 ladder', shape: 'ladder', depth: 0.29, chordSpacing: 0.24, chordD: 0.05, chordT: 0.002, braceD: 0.02, weightPerM: 3 }),
-  layoutTruss({ id: 'eurotruss-fd33', maker: 'Eurotruss', model: 'FD33 triangle', shape: 'tri', depth: 0.29, chordSpacing: 0.24, chordD: 0.05, chordT: 0.002, braceD: 0.02, weightPerM: 4.5 }),
+  layoutTruss({ id: 'eurotruss-fd32', maker: 'Eurotruss', model: 'FD32 ladder', shape: 'ladder', depth: 0.29, chordSpacing: 0.24, chordD: 0.05, chordT: 0.002, braceD: 0.02, weightPerM: 3, loadTableUrl: 'https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf' }),
+  layoutTruss({ id: 'eurotruss-fd33', maker: 'Eurotruss', model: 'FD33 triangle', shape: 'tri', depth: 0.258, width: 0.29, chordSpacing: 0.24, chordD: 0.05, chordT: 0.002, braceD: 0.02, weightPerM: 4.5, loadTableUrl: 'https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf' }),
   layoutTruss({ id: 'global-f32', maker: 'Global Truss', model: 'F32 ladder', shape: 'ladder', depth: 0.29, chordSpacing: 0.24, chordD: 0.05, chordT: 0.002, braceD: 0.02, weightPerM: 2.5 }),
   box('prolyte-h30v', 'Prolyte', 'H30V (290 mm box)', 0.29, 0.239, 0.051, 0.002, 0.016, 5.4, 9.5, 6.5),
   box('prolyte-h40v', 'Prolyte', 'H40V (389 mm box)', 0.389, 0.339, 0.051, 0.002, 0.016, 6.9, 15.5, 7.5),

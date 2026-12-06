@@ -1,8 +1,8 @@
 import { reviewChanges } from './loadPaths'
-import { inspectCoupler } from './rigHardwareSelection'
+import { structuralCoupler, inspectCoupler } from './rigHardwareSelection'
 import { floatingProjectors } from './rigSuggestions'
 import { detectConflicts } from './conflicts'
-import { chordPosition, mountStation, trussChords } from './trussChords'
+import { chordPosition, chordLength, hasRingFrameData, mountStation, ringCentreline, trussChords } from './trussChords'
 import { ledCanvasIndex } from './ledCanvas'
 import { fixtureConflicts } from './fixtureClearance'
 import { SCREEN_ATTACHMENTS } from './projectionMount'
@@ -38,9 +38,12 @@ export function winchTruss(trusses: TrussObj[], pos: Vec3): { t: TrussObj; s: nu
 }
 
 export function stationOnTruss(t: TrussObj, p: Vec3) {
-  const [a] = trussEnds(t)
-  const local = rotZ({ x: p.x - a.x, y: p.y - a.y, z: 0 }, -t.rot.z)
-  return { s: local.x, off: Math.abs(local.y), dz: p.z - t.pos.z }
+  const [start] = trussEnds(t)
+  const axis = trussAxis(t)
+  const dx = p.x - start.x, dy = p.y - start.y
+  const plan = axis.x ** 2 + axis.y ** 2
+  const s = plan > 1e-8 ? (dx * axis.x + dy * axis.y) / plan : 0
+  return { s, off: Math.hypot(dx - s * axis.x, dy - s * axis.y), dz: p.z - start.z - s * axis.z }
 }
 
 // ---------- speaker arrays ----------
@@ -160,6 +163,8 @@ export interface HoistResult {
 export interface UnsupportedPick { pos: Vec3; kg: number }
 
 export interface Analysis {
+  ringLoads?: Record<string, { loads: TrussResult['loads']; supports: TrussResult['supports'] }>
+  uprightLoads?: Record<string, TrussResult['loads']>
   directMounts?: Record<string, { surface: 'ceiling' | 'wall'; kg: number; limitKg?: number; reference?: string }>
   standalonePicks: Record<string, UnsupportedPick[]>
   trusses: Record<string, TrussResult>
@@ -178,18 +183,24 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     const check = inspectCoupler(p, connection)
     const label = check.first?.name ?? connection.a.trussId
     for (const issue of check.issues) warnings.push({ id: connection.a.trussId, level: 'error', text: label + ' · ' + check.model.name + ': ' + issue })
-    warnings.push({ id: connection.a.trussId, level: 'warn', text: label + ' · ' + check.model.name + ': confirm the local chord and hardware load path. Coupler loads are excluded from structural analysis.' })
+    if (!structuralCoupler(p, connection)) warnings.push({ id: connection.a.trussId, level: 'warn', text: label + ' · ' + check.model.name + ': no verified vertical transfer model is assigned.' })
   }
   const attached: Record<string, string> = {}
   const missingPicks = new Map<string, UnsupportedPick[]>()
   const nearTruss = new Set<string>()
+  const frameSupported = new Set<string>()
+  const ringLoads: NonNullable<Analysis['ringLoads']> = {}
+  const uprightLoads: Record<string, TrussResult['loads']> = {}
   const allTruss = p.objects.filter((o): o is TrussObj => o.kind === 'truss')
   for (const t of allTruss) {
-    if (t.piece === 'ring' || findTruss(t.typeId).layoutOnly) {
-      warnings.push({ id: t.id, level: 'error', text: `${t.name}: layout geometry only. Weight and load paths are excluded from structural totals.` })
+    if (t.piece === 'ring') {
+      if (hasRingFrameData(t) && !t.directMount && !t.ballastFor) ringLoads[t.id] = { loads: [], supports: [] }
+      else warnings.push({ id: t.id, level: 'error', text: `${t.name}: curved member load path is excluded until ring-specific strength and stiffness data is entered.` })
     }
+    else if (!t.piece && findTruss(t.typeId).layoutOnly && !(t.structural?.reference.trim() && t.structural.momentKNm > 0 && t.structural.shearKN > 0))
+      warnings.push({ id: t.id, level: 'error', text: `${t.name}: member loads included. Enter the applicable structural ratings and restraint reference before using the result.` })
   }
-  const trusses = allTruss.filter((t) => isBeam(t) && !findTruss(t.typeId).layoutOnly && !t.ballastFor) // outriggers lie on the floor // spans analysed as beams; towers & cubes handled below
+  const trusses = allTruss.filter((t) => !t.piece && !isVertical(t) && !t.ballastFor) // outriggers lie on the floor // spans analysed as beams; towers & cubes handled below
   const hoists = p.objects.filter((o): o is HoistObj => o.kind === 'hoist')
   const trussLoads: Record<string, TrussResult['loads']> = Object.fromEntries(trusses.map((t) => [t.id, []]))
   const trussSupports: Record<string, { s: number; id: string }[]> = Object.fromEntries(trusses.map((t) => [t.id, []]))
@@ -212,13 +223,16 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
   }
 
   // corner cubes: a hoist above the cube (or a tower below it) supports every truss joined into it
-  const towers = allTruss.filter((t) => isVertical(t) && !findTruss(t.typeId).layoutOnly)
+  for (const link of p.trussCouplers ?? []) if (link.b && structuralCoupler(p, link)) {
+    frameSupported.add(link.a.trussId)
+    frameSupported.add(link.b.trussId)
+  }
+  const towers = allTruss.filter((t) => isVertical(t) && !t.ballastFor)
   const towerSupports: Record<string, { from: string; kg: number }[]> = Object.fromEntries(towers.map((t) => [t.id, []]))
   const cubeLoads: { id: string; kg: number; label: string; to: { kind: 'hoist' | 'tower' | 'truss' | 'ground'; id?: string; s?: number } }[] = []
   for (const c of allTruss.filter(isCube)) {
     if (c.triCorner) {
-      warnings.push({ id: c.id, level: 'warn', text: c.name + ': layout-only corner. Verify the manufacturer’s joint, weight and load path separately.' })
-      continue
+      warnings.push({ id: c.id, level: 'warn', text: c.name + ': layout-only corner rating. The load path is estimated in the 3D frame. Verify the exact part and joint restraint.' })
     }
     if (c.directMount) {
       directKg += registerDirect(c, cubeKg(c.typeId))
@@ -237,7 +251,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     }
     const h = hoists.find((h) => !h.supportTrussId && !h.directLoadId && !attached[h.id] && h.suspension !== 'ground' && Math.hypot(h.pos.x - C.x, h.pos.y - C.y) < d && Math.abs(h.pos.z - (C.z + d / 2)) < 0.6)
     const tw = h ? undefined : towers.find((v) => { const top = trussEnds3(v)[1]; return Math.hypot(top.x - C.x, top.y - C.y, top.z - (C.z - d / 2)) < d * 0.4 })
-    const kg = cubeKg(c.typeId)
+    const kg = c.cornerWeightKg ?? cubeKg(c.typeId)
     if (h) {
       attached[h.id] = c.id
       joined.forEach((j) => trussSupports[j.t.id].push({ s: j.s, id: h.id }))
@@ -254,6 +268,17 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
   // hoists → trusses
   for (const h of hoists) {
     if (attached[h.id] || h.directLoadId) continue
+    const ring = h.supportTrussId && allTruss.find((item) => item.id === h.supportTrussId && ringLoads[item.id])
+    if (ring) {
+      const station = mountStation(ring, h.pos)
+      const at = ringCentreline(ring, station)
+      if (Math.hypot(h.pos.x - at.x, h.pos.y - at.y) <= PLAN_TOL &&
+          Math.abs(h.pos.z - at.z) <= findTruss(ring.typeId).depth / 2 + .5) {
+        ringLoads[ring.id].supports.push({ s: station, id: h.id })
+        attached[h.id] = ring.id
+      } else warnings.push({ id: h.id, level: 'error', text: h.name + ': support is not aligned to the ring centreline.' })
+      continue
+    }
     let best: { t: TrussObj; s: number; off: number } | null = null
     for (const t of trusses) {
       if (t.directMount) continue
@@ -287,6 +312,14 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
       if (!selected || !chord) {
         warnings.push({ id: o.id, level: 'error', text: o.name + ': selected truss or chord is missing. Choose a valid mount.' })
         return null
+      }
+      if (ringLoads[selected.id]) {
+        ringLoads[selected.id].loads.push({ id: o.id, s: Math.max(0, Math.min(chordLength(selected), mount.station)), kg, label })
+        return selected.id
+      }
+      if (towers.includes(selected)) {
+        ;(uprightLoads[selected.id] ??= []).push({ id: o.id, s: Math.max(0, Math.min(selected.length, mount.station)), kg, label })
+        return selected.id
       }
       if (!trussLoads[selected.id]) {
         warnings.push({ id: o.id, level: 'error', text: o.name + ': chord is placed for layout only. Its load is excluded from the span analysis.' })
@@ -489,7 +522,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     }
     const tt = findTruss(t.typeId)
     const chords = tt.shape === 'box' ? 4 : tt.shape === 'tri' ? 3 : 2
-    const EI = aluminiumEI(tt.chordD, tt.chordT, tt.chordSpacing, chords, tt.E)
+    const EI = t.structural?.strongEIkNm2 ? t.structural.strongEIkNm2 * 1000 : aluminiumEI(tt.chordD, tt.chordT, tt.chordSpacing, chords, tt.E)
     const udl = tt.weightPerM + (t.extraKg ?? 0)
     if (t.directMount) {
       warnings.push({ id: t.id, level: 'warn', text: `${t.name}: verify the vertical reaction at each direct support against its individual rating.` })
@@ -501,17 +534,18 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
       }
     }
     const beam = solveBeam({ length: t.length, EI, udlKgPerM: udl, supports: trussSupports[t.id], loads: trussLoads[t.id] })
-    const allowM = tt.allowMoment / p.settings.safetyFactorTruss
-    const allowV = tt.allowShear / p.settings.safetyFactorTruss
+    const rated = t.structural?.reference.trim() ? t.structural : undefined
+    const allowM = (rated?.momentKNm ?? tt.allowMoment) / p.settings.safetyFactorTruss
+    const allowV = (rated?.shearKN ?? tt.allowShear) / p.settings.safetyFactorTruss
     const span = Math.max(beam.maxSpan, beam.maxCantilever * 2, 0.001)
     const dLim = span / p.settings.deflectionLimit
-    const uM = beam.maxMomentKNm / allowM
-    const uV = beam.maxShearKN / allowV
+    const uM = allowM > 0 ? beam.maxMomentKNm / allowM : 0
+    const uV = allowV > 0 ? beam.maxShearKN / allowV : 0
     const uD = beam.maxDeflection / dLim
     trussRes[t.id] = { id: t.id, beam, utilMoment: uM, utilShear: uV, utilDefl: uD, util: Math.max(uM, uV, uD), loads: trussLoads[t.id], supports: trussSupports[t.id], selfKg: udl * t.length }
-    if (!beam.ok) warnings.push({ id: t.id, level: 'error', text: trussSupports[t.id].length
-      ? `${t.name}: ${beam.error}` : `${t.name}: ${t.directMount ? 'enter two distinct, verified support positions for this direct mount.' : 'no connected motors or supported towers. Add approved supports before loading this span.'}` })
-    else {
+    if (!beam.ok) warnings.push({ id: t.id, level: frameSupported.has(t.id) ? 'info' : 'error', text: trussSupports[t.id].length
+      ? `${t.name}: ${beam.error}` : frameSupported.has(t.id) ? `${t.name}: see 3D Frame Check for coupler-supported reactions.` : `${t.name}: ${t.directMount ? 'enter two distinct, verified support positions for this direct mount.' : 'no connected motors or supported towers. Add approved supports before loading this span.'}` })
+    else if (beam.ok) {
       if (uM > 1) warnings.push({ id: t.id, level: 'error', text: `${t.name}: bending ${Math.round(uM * 100)}% of allowable.` })
       if (uV > 1) warnings.push({ id: t.id, level: 'error', text: `${t.name}: shear ${Math.round(uV * 100)}% of allowable.` })
       if (uD > 1) warnings.push({ id: t.id, level: 'warn', text: `${t.name}: deflection ${(beam.maxDeflection * 1000).toFixed(1)} mm exceeds span/${p.settings.deflectionLimit}.` })
@@ -580,7 +614,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
   const towerRes: Record<string, { loadKg: number; selfKg: number; sources: { from: string; kg: number }[] }> = {}
   for (const v of towers) {
     const tt = findTruss(v.typeId)
-    const sources = [...(hoistFromTruss[v.id] ?? []), ...towerSupports[v.id]]
+    const sources = [...(hoistFromTruss[v.id] ?? []), ...towerSupports[v.id], ...(uprightLoads[v.id] ?? []).map((load) => ({ from: load.id, kg: load.kg }))]
     const selfKg = (tt.weightPerM + (v.extraKg ?? 0)) * v.length + (v.basePlate?.weightKg ?? 0)
     const loadKg = sources.reduce((a, x) => a + x.kg, 0)
     towerRes[v.id] = { loadKg, selfKg, sources }
@@ -606,7 +640,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
   for (const c of detectConflicts(p)) warnings.push({ id: c.id, level: c.level, text: c.text })
   const standalonePicks = Object.fromEntries([...missingPicks].filter(([id]) => !attached[id] && !nearTruss.has(id)))
   if (p.weather?.on) for (const w of weatherChecks(p.weather)) if (w.level !== 'info') warnings.push(w)
-  const result: Analysis = { directMounts, standalonePicks, trusses: trussRes, hoists: hoistRes, towers: towerRes,
+  const result: Analysis = { ringLoads, uprightLoads, directMounts, standalonePicks, trusses: trussRes, hoists: hoistRes, towers: towerRes,
     attached, warnings, totals: { flownKg, groundKg, fixtures, powerW, hoists: hoists.length } }
   for (const [id, review] of Object.entries(p.connectionReviews ?? {})) {
     const changes = reviewChanges(p, result, id, review)

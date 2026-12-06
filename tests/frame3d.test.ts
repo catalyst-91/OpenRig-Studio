@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { analyse } from '../src/renderer/src/engine/analysis'
 import { motorFailure, outOfLevel, solveFrame } from '../src/renderer/src/engine/frame3d'
 import { solveChains } from '../src/renderer/src/engine/structural'
-import { makeBox, makeHoist, makeTruss, newProject } from '../src/renderer/src/lib/store'
+import { makeBox, makeFixture, makeHoist, makeTruss, newProject } from '../src/renderer/src/lib/store'
 
 function run(spans: number, motors: number[]) {
   const p = newProject()
@@ -12,6 +12,67 @@ function run(spans: number, motors: number[]) {
 }
 
 describe('3D frame solver', () => {
+  it('carries FD32 fixture and member weight to FD33 uprights through defined swivel transfers', () => {
+    const p = newProject()
+    const lane = makeTruss('eurotruss-fd32', { x: 0, y: 0, z: 4 }, 3, 'Rear')
+    lane.extraKg = 0
+    const uprights = [0, 3].map((x) => {
+      const tower = makeTruss('eurotruss-fd33', { x, y: .11, z: 0 }, 4.5, 'Upright ' + x)
+      tower.rot.y = -90
+      tower.extraKg = 0
+      tower.basePlate = { width: 1, depth: 1, thickness: .01, weightKg: 20 }
+      return tower
+    })
+    // The fixture load is between the nodes rather than at either clamp.
+    const fixture = makeFixture(p, Object.keys(p.fixtureTypes)[0], lane.pos)
+    fixture.trussMount = { trussId: lane.id, chord: 'bottom', station: 1.5 }
+    p.objects = [lane, ...uprights, fixture]
+    p.trussCouplers = uprights.map((tower, i) => ({
+      id: 'clamp-' + i, kind: 'swivel', centresMm: 110,
+      a: { trussId: lane.id, chord: 'bottom', station: i * 3 },
+      b: { trussId: tower.id, chord: 'bottom-near', station: 3.88 },
+      verticalTransfer: { stiffnessKNm: 10000, limitKg: 100, reference: 'Test fixture' }
+    }))
+    // Match the selected FD33 chord offsets so the joint centres are transverse to both tube axes.
+    const u = uprights[0]
+    const shift = .12 * .577
+    uprights.forEach((tower, i) => { tower.pos.x = i * 3 - shift; tower.pos.y = .23 })
+    const a = analyse(p)
+    expect(a.trusses[lane.id].loads.some((load) => load.id === fixture.id)).toBe(true)
+    const f = solveFrame(p, a)
+    expect(f.error).toBeUndefined()
+    expect(f.transfers).toHaveLength(2)
+    expect(f.transfers!.every((transfer) => transfer.peakKg > 4.5)).toBe(true)
+    const expected = a.trusses[lane.id].selfKg + a.trusses[lane.id].loads[0].kg + 2 * a.towers[u.id].selfKg
+    expect(f.reactions.reduce((sum, reaction) => sum + reaction.byCase.GQ.fz, 0)).toBeCloseTo(expected, 0)
+    expect(f.ok).toBe(false) // capacity absent, even though the gravity solution is accounted for
+    p.trussCouplers[0].verticalTransfer!.limitKg = 1
+    const overloaded = solveFrame(p, analyse(p))
+    expect(overloaded.warnings.some((warning) => warning.text.includes('coupler vertical demand'))).toBe(true)
+  })
+
+  it('models a ring after ring-specific data and explicit motor assignments are entered', () => {
+    const p = newProject()
+    const ring = makeTruss('global-f34', { x: 0, y: 0, z: 5 }, 4 * Math.PI, 'Ring')
+    ring.piece = 'ring'
+    ring.ringDiameter = 4
+    ring.structural = { reference: 'Analytical test', momentKNm: 10, shearKN: 10, strongEIkNm2: 1200, weakEIkNm2: 1200 }
+    const motors = [[2, 0], [-2, 0], [0, 2], [0, -2]].map(([x, y]) => ({
+      ...makeHoist('h500', { x, y, z: 5.2 }), supportTrussId: ring.id
+    }))
+    const fixture = makeFixture(p, Object.keys(p.fixtureTypes)[0], ring.pos)
+    fixture.trussMount = { trussId: ring.id, chord: 'bottom-near', station: 2 }
+    p.objects = [ring, ...motors, fixture]
+    const a = analyse(p)
+    expect(a.ringLoads?.[ring.id].loads).toHaveLength(1)
+    const f = solveFrame(p, a)
+    expect(f.error).toBeUndefined()
+    expect(f.members).toHaveLength(1)
+    expect(f.reactions).toHaveLength(4)
+    expect(f.reactions.reduce((sum, support) => sum + support.byCase.GQ.fz, 0))
+      .toBeCloseTo(7 * 4 * Math.PI + a.ringLoads![ring.id].loads[0].kg, 0)
+  })
+
   it('matches the continuous-beam solution for a straight run', () => {
     const p = run(3, [0, 3, 6, 9])
     const a = analyse(p)

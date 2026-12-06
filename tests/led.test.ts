@@ -152,14 +152,14 @@ describe('expanded equipment catalogue', () => {
     expect(html).toContain('Yamaha DXR8mkII')
   })
 
-  it('excludes newly added layout profiles from structural analysis', () => {
+  it('includes catalogue member mass while requiring unverified structural capacity', () => {
     const project = newProject()
     const truss = makeTruss('eurotruss-fd32', { x: 0, y: 0, z: 6 }, 4)
     project.objects = [truss]
     const result = analyse(project)
     expect(findTruss(truss.typeId)).toMatchObject({ shape: 'ladder', weightPerM: 3, layoutOnly: true })
-    expect(result.trusses[truss.id]).toBeUndefined()
-    expect(result.warnings.some((warning) => warning.id === truss.id)).toBe(true)
+    expect(result.trusses[truss.id].selfKg).toBeGreaterThan(0)
+    expect(result.warnings.some((warning) => warning.id === truss.id && warning.text.includes('applicable structural ratings'))).toBe(true)
   })
 })
 

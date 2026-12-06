@@ -36,8 +36,10 @@ export function EngineerSummary() {
       const frame = solveFrame(project, a)
       const fails = frame.error ? [] : motorFailure(project, a)
       const framePages = frame.error ? [] : [
-        { title: "Engineer's summary · 3D frame", body: '<p>All truss, uprights and joints solved together as one frame. Load cases: ' + escField(frame.cases.map((c) => c.name).join(', ')) + '.</p>' +
+        { title: "Engineer's summary · 3D frame", body: '<p>Straight members, uprights and modelled joints solved together. Load cases: ' + escField(frame.cases.map((c) => c.name).join(', ')) + '.</p>' +
           table(['Member', 'Role', 'Use', 'Worst case', 'Moment kNm', 'Shear kN', 'Axial kN', 'Axial allow kN', 'Sag / sway mm'], frame.members.map((m) => [m.name, m.role, pct(m.util), frame.cases.find((c) => c.id === m.caseId)?.name ?? '', m.momentKNm.toFixed(2) + ' / ' + m.allowMomentKNm, m.shearKN.toFixed(2) + ' / ' + m.allowShearKN, m.axialKN.toFixed(1), m.allowAxialKN ? m.allowAxialKN.toFixed(0) : '—', m.deflectionMm.toFixed(1) + ' (' + m.deflectionLimitMm.toFixed(0) + ')'])) +
+          (frame.warnings.length ? '<h2>Frame findings</h2><ul>' + frame.warnings.map((item) => '<li>' + escField(item.text) + '</li>').join('') + '</ul>' : '') +
+          (frame.transfers?.length ? '<h2>Coupler vertical reactions</h2>' + table(['Connection', 'Peak service load', 'Limit'], frame.transfers.map((link) => [escField(link.name), kg(link.peakKg), kg(link.limitKg)])) : '') +
           '<h2>Reactions</h2>' + table(['Point', 'Kind', ...frame.cases.map((c) => c.name), 'Rating'], frame.reactions.map((r) => [r.name, r.kind === 'base' ? 'upright base' : 'motor', ...frame.cases.map((c) => r.byCase[c.id] ? kg(r.byCase[c.id].fz) + (r.byCase[c.id].fx || r.byCase[c.id].fy ? ' / ' + kg(Math.hypot(r.byCase[c.id].fx, r.byCase[c.id].fy)) + ' side' : '') : '—'), r.capacityKg ? kg(r.capacityKg) : '—'])) },
         ...(fails.length ? [{ title: "Engineer's summary · one motor failure", body: table(['Motor out', 'Result', 'Worst other motor', 'Worst truss'], fails.map((f) => [f.name, f.collapses ? 'No other load path' : f.worstHoist?.over || (f.worstMember?.util ?? 0) > 1 ? 'Overloads' : 'Holds', f.worstHoist ? f.worstHoist.name + ' ' + kg(f.worstHoist.kg) : '—', f.worstMember ? f.worstMember.name + ' ' + pct(f.worstMember.util) : '—'])) }] : [])
       ]

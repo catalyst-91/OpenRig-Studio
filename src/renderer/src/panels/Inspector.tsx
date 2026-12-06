@@ -155,6 +155,7 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
   const update = useStore((s) => s.updateObj)
   const r = analysis.trusses[o.id]
   const tt = findTruss(o.typeId)
+  const dataSheet = tt.loadTableUrl ?? findTruss(originalSpecId(o.typeId)).loadTableUrl
   const [lengthChoice, setLengthChoice] = useState<number>()
   const nearestStock = Math.max(.25, Math.round((lengthChoice ?? o.length) * 4) / 4)
   const [connectedChoice, setConnectedChoice] = useState<{ length: number; customLength: boolean }>()
@@ -189,12 +190,26 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
             {TRUSS_TYPES.map((t) => <option key={t.id} value={t.id}>{t.maker} {t.model}</option>)}
           </select>
         </Field>
+        {<details className="section">
+          <summary>Structural data</summary>
+          {dataSheet && <p><a href={dataSheet} target="_blank" rel="noreferrer">Manufacturer load data</a></p>}
+          <p className="hint">Enter values for this installed orientation, restraint and load case. {o.piece === 'cube' ? ' The corner model assumes a rigid joint.' : ' Blank stiffness uses a geometric estimate.'}</p>
+          <Field label="Reference"><Txt value={o.structural?.reference ?? ''} onChange={(reference) => update(o.id, { structural: { momentKNm: tt.allowMoment, shearKN: tt.allowShear, ...o.structural, reference } })} /></Field>
+          {([
+            ['momentKNm', 'Moment limit', 'kN·m'], ['shearKN', 'Shear limit', 'kN'],
+            ['strongEIkNm2', 'Local Y stiffness', 'kN·m²'], ['weakEIkNm2', 'Local Z stiffness', 'kN·m²']
+          ] as const).filter(([key]) => o.piece !== 'cube' || key === 'momentKNm' || key === 'shearKN').map(([key, label, unit]) => <Field key={key} label={label}><Num min={0} unit={unit}
+            value={o.structural?.[key] ?? (key === 'momentKNm' ? tt.allowMoment : key === 'shearKN' ? tt.allowShear : 0)}
+            onChange={(value) => update(o.id, { structural: { reference: '', momentKNm: tt.allowMoment, shearKN: tt.allowShear, ...o.structural, [key]: value } })} /></Field>)}
+        </details>}
+        {o.piece === 'cube' && <Field label="Installed corner weight"><Num min={0} unit="kg" value={o.cornerWeightKg ?? cubeKg(o.typeId)}
+          onChange={(cornerWeightKg) => update(o.id, { cornerWeightKg })} /></Field>}
         {o.piece === 'ring' ? <>
           <Field label="Centreline diameter"><MM value={o.ringDiameter ?? 4} onChange={(value) => {
             const ringDiameter = Math.max(1, value)
             update(o.id, { ringDiameter, length: Math.PI * ringDiameter })
           }} /></Field>
-          <p className="hint">Layout only. Weight and load paths are excluded from structural totals.</p>
+          <p className="hint">For a ring frame model, enter ring-specific ratings and stiffness in Structural data, assign its hoists explicitly, and review the 3D Frame Check.</p>
         </> : o.piece === 'cube' ? <p className="hint">{o.triCorner
           ? 'Triangular corner · layout only. Confirm the exact part, mass and load path.'
           : `Corner cube / junction block, ${mmTxt(tt.depth)} – about ${cubeKg(o.typeId)} kg.`}</p> : <>
@@ -239,7 +254,7 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
         {o.customLength ? <p className="hint">Custom single length · {mmTxt(o.length)}</p> : <SectionBar length={o.length} onRound={chooseLength} />}
         <div className="kv">
           <span>Self weight</span><span>{(tt.weightPerM * o.length).toFixed(1)} kg</span>
-          {tt.layoutOnly ? <><span>Structural rating</span><span>Layout only</span></> : <><span>Allow. moment / shear</span><span>{tt.allowMoment} kNm / {tt.allowShear} kN</span></>}
+          {tt.layoutOnly ? <><span>Structural rating</span><span>{o.structural?.reference.trim() && o.structural.momentKNm > 0 && o.structural.shearKN > 0 ? 'Project data' : 'Capacity required'}</span></> : <><span>Allow. moment / shear</span><span>{tt.allowMoment} kNm / {tt.allowShear} kN</span></>}
           {analysis.towers[o.id] && <><span>Load from spans</span><span>{analysis.towers[o.id].loadKg.toFixed(1)} kg</span><span>Total to floor</span><span>{(analysis.towers[o.id].loadKg + analysis.towers[o.id].selfKg).toFixed(1)} kg</span></>}
         </div>
         {isVertical(o) && <div className="section">
@@ -253,12 +268,15 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
               </Field>)}
             </div>
             <Field label="Plate weight"><Num value={o.basePlate.weightKg} min={0} unit="kg" onChange={(value) => update(o.id, { basePlate: { ...o.basePlate!, weightKg: Math.max(0, value) } })} /></Field>
+            <Field label="Base restraint reference"><Txt value={o.basePlate.reference ?? ''} onChange={(reference) => update(o.id, { basePlate: { ...o.basePlate!, reference } })} /></Field>
+            <Field label="Rotational stiffness"><Num value={o.basePlate.rotationalKNmRad ?? 50000} min={0} unit="kN·m/rad"
+              onChange={(rotationalKNmRad) => update(o.id, { basePlate: { ...o.basePlate!, rotationalKNmRad } })} /></Field>
             <button className="btn small" onClick={() => update(o.id, { basePlate: undefined })}>Remove plate</button>
           </>}
         </div>}
         {isVertical(o) && analysis.towers[o.id] && <UprightStabilityCard id={o.id} analysis={analysis} />}
-        {isVertical(o) && !tt.layoutOnly && <GuysEditor o={o} />}
-        {!isVertical(o) && !tt.layoutOnly && <LineLoadsEditor o={o} />}
+        {isVertical(o) && <GuysEditor o={o} />}
+        {!isVertical(o) && <LineLoadsEditor o={o} />}
         </>}
       </div>
       {r && (
@@ -449,6 +467,8 @@ function StackDiagram({ stack }: { stack: NonNullable<ReturnType<typeof rigStack
 
 function HoistFields({ o, analysis }: { o: HoistObj; analysis: Analysis }) {
   const update = useStore((s) => s.updateObj)
+  const objects = useStore((s) => s.project.objects)
+  const supportRuns = objects.filter((item): item is TrussObj => item.kind === 'truss' && item.piece !== 'cube')
   const r = analysis.hoists[o.id]
   const setLeg = (i: number, patch: Partial<HoistObj['legs'][number]>) => update(o.id, { legs: o.legs.map((l, j) => (j === i ? { ...l, ...patch } : l)) })
   const addBridle = () =>
@@ -476,6 +496,10 @@ function HoistFields({ o, analysis }: { o: HoistObj; analysis: Analysis }) {
     <>
       <div className="section">
         <h4>Hoist</h4>
+        {supportRuns.length > 0 && <Field label="Assigned support truss"><select value={o.supportTrussId ?? ''} onChange={(event) => update(o.id, { supportTrussId: event.target.value || undefined })}>
+          <option value="">Detect straight span by position</option>
+          {supportRuns.map((run) => <option key={run.id} value={run.id}>{run.name}</option>)}
+        </select></Field>}
         <Field label="Type">
           <select value={o.typeId} onChange={(e) => update(o.id, { typeId: e.target.value, suspension: e.target.value === 'tower-gs' ? 'ground' : o.suspension === 'ground' ? 'direct' : o.suspension })}>
             {HOIST_TYPES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}

@@ -87,6 +87,19 @@ export function fixtureMountRotation(t: TrussObj, m: TrussMount): Vec3 {
   return { x: round(rot.x * 180 / Math.PI), y: round(rot.y * 180 / Math.PI), z: round(rot.z * 180 / Math.PI) }
 }
 
+export function hasRingFrameData(truss: TrussObj) {
+  const spec = truss.structural
+  return !!(truss.piece === 'ring' && spec?.reference.trim() &&
+    [spec.momentKNm, spec.shearKN, spec.strongEIkNm2, spec.weakEIkNm2].every((value) =>
+      value !== undefined && Number.isFinite(value) && value > 0))
+}
+
+export function ringCentreline(truss: TrussObj, station: number) {
+  const radius = (truss.ringDiameter ?? 4) / 2
+  const angle = station / radius
+  return new Vector3(radius * Math.cos(angle), radius * Math.sin(angle), 0).applyEuler(euler(truss)).add(truss.pos)
+}
+
 export function mountStation(t: TrussObj, pos: Vec3) {
   const q = new Vector3(pos.x - t.pos.x, pos.y - t.pos.y, pos.z - t.pos.z)
     .applyQuaternion(new Quaternion().setFromEuler(euler(t)).invert())

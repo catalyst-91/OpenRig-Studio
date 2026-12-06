@@ -137,7 +137,9 @@ export interface BaseObj {
 
 export interface TrussObj extends BaseObj {
   customLength?: boolean
-  basePlate?: { width: number; depth: number; thickness: number; weightKg: number }
+  structural?: { reference: string; momentKNm: number; shearKN: number; strongEIkNm2?: number; weakEIkNm2?: number }
+  cornerWeightKg?: number
+  basePlate?: { width: number; depth: number; thickness: number; weightKg: number; rotationalKNmRad?: number; reference?: string }
   /** Local chord centres at each flange of a layout-only triangular corner. */
   triCorner?: { a: Vec3[]; b: Vec3[] }
   kind: 'truss'

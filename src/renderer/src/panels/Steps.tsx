@@ -472,7 +472,7 @@ function TrussStep() {
           {TRUSS_TYPES.map((t) => (
             <div key={t.id} {...placementDrag({ kind: 'truss', typeId: t.id, vertical })} className={`li${placing?.typeId === t.id ? ' on' : ''}`} onClick={() => { setQ((current) => ({ ...current, type: t.id })); set({ placing: { kind: 'truss', typeId: t.id, vertical }, status: `Click in the view to place ${vertical ? 'an upright' : 'a run'} of ${t.model}` }) }}>
               <Tile cat="truss">{vertical ? <Glyph.upright /> : <Glyph.truss />}</Tile>
-              <div className="t"><div className="a">{t.maker} {t.model}</div><div className="b">{t.layoutOnly ? 'Layout geometry only' : `${t.weightPerM} kg/m · M ${t.allowMoment} kNm · V ${t.allowShear} kN`}</div></div>
+              <div className="t"><div className="a">{t.maker} {t.model}</div><div className="b">{t.layoutOnly ? 'Capacity data required' : `${t.weightPerM} kg/m · M ${t.allowMoment} kNm · V ${t.allowShear} kN`}</div></div>
               {t.sourceUrl && <a href={t.sourceUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Specs ↗</a>}
               <span className="tag">{t.fifthChord ? '5 chord' : t.shape}</span>
             </div>
