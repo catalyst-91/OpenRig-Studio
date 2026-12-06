@@ -46,6 +46,7 @@ export type ViewLayout = 'single' | 'h2' | 'v2' | 'quad'
 export interface SnapSettings { grid: boolean; end: boolean; centre: boolean; chord: boolean; mount: boolean }
 export interface UiPrefs {
   showFocusPoints: boolean
+  trussAngleStep: number
   trussResize: 'ask' | 'auto' | 'off'
   askJoins: boolean
   hoverInfo: boolean
@@ -60,6 +61,7 @@ export interface UiPrefs {
 const UI_KEY = 'openrig-ui'
 const DEFAULT_UI: UiPrefs = {
   showFocusPoints: true,
+  trussAngleStep: 0,
   trussResize: 'ask', askJoins: true, hoverInfo: true, symbols2D: true,
   snaps: { grid: true, end: true, centre: true, chord: true, mount: true },
   swapPanels: false, leftCollapsed: false, rightCollapsed: false, viewbarHidden: ['previews', 'walk', 'drafting', 'find', 'drag', 'cables', 'symbols'], keymap: {}

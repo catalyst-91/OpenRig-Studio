@@ -1,4 +1,4 @@
-import { CLAMPLESS, chordLength, chordPosition, defaultChord, mountStation, trussChords } from '../engine/trussChords'
+import { CLAMPLESS, chordLength, chordPosition, defaultChord, mountingChords, mountStation, trussChords } from '../engine/trussChords'
 import { findTruss } from '../library/builtin'
 import { useStore } from '../lib/store'
 import type { BoxObj, FixtureObj, TrussObj } from '../lib/types'
@@ -44,6 +44,11 @@ export function ChordMount({ object }: { object: FixtureObj | BoxObj }) {
         const chord = side === 'top' ? topChord(run) : defaultChord(run)
         if (chord) apply(run, chord.id, mount.station, side)
       }}><option value="under">Hang below truss</option><option value="top">Mount on top of truss</option></select></Field>}
+      {object.kind === 'fixture' && <label className="chk"><input type="checkbox" checked={!!mount.followAngle}
+        onChange={(e) => updateObj(object.id, { trussMount: { ...mount, followAngle: e.target.checked } })} /> Follow truss angle</label>}
+      <div className="btns">{mountingChords(run, 'under').map((chord) => <button key={chord.id}
+        className={'btn small' + (mount.chord === chord.id && mount.side !== 'top' ? ' primary' : '')}
+        onClick={() => apply(run, chord.id, mount.station, 'under')}>Hang on {chord.label.toLowerCase()}</button>)}</div>
       <Field label="Chord"><select value={mount.chord} onChange={(e) => apply(run, e.target.value, mount.station)}>
         {!chords.some((chord) => chord.id === mount.chord) && <option value={mount.chord}>Choose a valid chord</option>}
         {chords.map((chord) => <option key={chord.id} value={chord.id}>{chord.label}</option>)}

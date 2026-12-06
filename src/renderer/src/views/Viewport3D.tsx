@@ -12,7 +12,7 @@ import { validateDraft } from '../engine/drafting'
 import { stageBoxFor } from '../library/db/stageBoxes'
 import { PreviewPlayback, usePreview } from './previewPlayback'
 import { between, previewBounds, verticalFov, type Shot } from '../engine/showPreview'
-import { chordPosition, defaultChord, mountStation, type TrussMount } from '../engine/trussChords'
+import { chordPosition, defaultChord, mountStation, nearestBottomChord, type TrussMount } from '../engine/trussChords'
 import { blockedFixture } from '../engine/fixtureClearance'
 import { consumePlacement, PLACEMENT_MIME, type Placement } from '../lib/placementDrag'
 import { routePoint, type RoutePoint } from '../engine/production'
@@ -817,6 +817,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
   const rotationSnap = useStore((s) => s.rotationSnapDeg)
   const snap = useStore((s) => s.snap)
   const tier = TIERS[useStore((s) => s.tier)]
+  const trussAngleStep = useStore((s) => s.ui.trussAngleStep)
   const showLabels = useStore((s) => s.showLabels) && primary
   const autoViz = useAutoViz((s) => s.running)
   const showBeams = useStore((s) => s.showBeams) || autoViz
@@ -998,7 +999,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
     if (!o.directMount && !(o.kind === 'fixture' && o.floorMounted) && (state.autoHang || (o.kind === 'fixture' && auto)) && moving && (o.kind === 'fixture' || (o.kind === 'box' && o.role === 'load'))) {
       const n = nearestTruss(project, { ...o, pos } as SceneObj, 0.6)
       if (n && (state.autoHang || n.t.id === auto?.trussId)) {
-        const chord = n.t.id === o.trussMount?.trussId ? o.trussMount.chord : defaultChord(n.t)?.id
+        const chord = n.t.id === o.trussMount?.trussId ? o.trussMount.chord : nearestBottomChord(n.t, n.station, pos)?.id
         if (chord) trussMount = { ...(n.t.id === o.trussMount?.trussId ? o.trussMount : undefined),
           trussId: n.t.id, chord, station: n.station }
         pos = trussMount ? chordPosition(n.t, trussMount, o) ?? n.pos : n.pos
@@ -1116,9 +1117,9 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
         let best = 1.5
         for (const t of st.project.objects) {
           if (t.kind !== 'truss' || !(isBeam(t) || t.piece === 'ring')) continue
-          const chord = defaultChord(t)
-          if (!chord) continue
           const station = nt?.t.id === t.id ? nt.s : mountStation(t, { x, y, z: t.pos.z })
+          const chord = nearestBottomChord(t, station, { x, y, z: t.pos.z })
+          if (!chord) continue
           const mount = { trussId: t.id, chord: chord.id, station }
           const point = chordPosition(t, mount)
           if (!point) continue
@@ -1449,7 +1450,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
           mode={gizmo}
           space="local"
           translationSnap={useStore.getState().ui.snaps.grid ? snap || null : null}
-          rotationSnap={rotationSnap ? THREE.MathUtils.degToRad(rotationSnap) : null}
+          rotationSnap={(selectedObject?.kind === 'truss' && trussAngleStep ? THREE.MathUtils.degToRad(trussAngleStep) : rotationSnap ? THREE.MathUtils.degToRad(rotationSnap) : null)}
           size={0.8}
           onMouseDown={() => {
             if (!selectedObject) return

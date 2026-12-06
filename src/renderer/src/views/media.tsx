@@ -93,9 +93,9 @@ export function ScreenFace({ o }: { o: BoxObj }) {
   return (
     <mesh position={[0, -o.size.y / 2 - 0.002, 0]} rotation={[Math.PI / 2, 0, 0]} geometry={cabinetGeometry}>
       {!cabinetGeometry && <planeGeometry args={[o.size.x, o.size.z]} />}
-      {m?.kind === 'image' ? <shaderMaterial side={THREE.DoubleSide} toneMapped={false}
+      {(m?.kind === 'image' || m?.kind === 'video') ? <shaderMaterial side={THREE.DoubleSide} toneMapped={false}
         vertexShader={artworkVertex} fragmentShader={artworkFragment} uniforms={{
-          artwork: { value: tex }, brightness: { value: b },
+          artwork: { value: tex }, brightness: { value: b }, video: { value: m.kind === 'video' },
           surfaceSize: { value: new THREE.Vector2(o.size.x, o.size.z) },
           fitSize: { value: new THREE.Vector2(...imageFitSize(...mapping.size, artworkAspect(tex.image), mapping.fit)) },
           basisU: { value: new THREE.Vector2(...mapping.basisU) }, basisV: { value: new THREE.Vector2(...mapping.basisV) },
@@ -114,6 +114,7 @@ void main() {
 `
 const artworkFragment = `
 uniform sampler2D artwork;
+uniform bool video;
 uniform float brightness;
 uniform vec2 surfaceSize;
 uniform vec2 fitSize;
@@ -127,7 +128,7 @@ void main() {
   if (any(lessThan(sampleAt, vec2(0.0))) || any(greaterThan(sampleAt, vec2(1.0)))) discard;
   vec4 pixel = texture2D(artwork, sampleAt);
   if (pixel.a < 0.01) discard;
-  gl_FragColor = vec4(pixel.rgb * brightness, 1.0);
+  gl_FragColor = vec4((video ? sRGBTransferEOTF(pixel).rgb : pixel.rgb) * brightness, 1.0);
   #include <colorspace_fragment>
 }
 `

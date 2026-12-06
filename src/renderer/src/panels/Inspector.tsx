@@ -1,3 +1,4 @@
+import { isLocked } from '../engine/classes'
 import { surfaceBelow } from '../engine/conflicts'
 import { validateDraft } from '../engine/drafting'
 import { createLinks } from '../engine/linkedLayout'
@@ -19,10 +20,10 @@ import { housePoints, reviewedHousePoint } from '../engine/houseRigging'
 import { Fragment, useMemo, useState } from 'react'
 import { makeBox, useStore } from '../lib/store'
 import { SPEAKER_ROLES } from '../lib/types'
-import type { FixtureObj, HoistObj, SceneObj, SlingMaterial, SpeakerArrayObj, TrussObj, Vec3, BoxObj } from '../lib/types'
+import type { FixtureObj, HoistObj, Project, SceneObj, SlingMaterial, SpeakerArrayObj, TrussObj, Vec3, BoxObj } from '../lib/types'
 import { HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES, findSpeaker, findTruss, bumpersFor, GENERIC_FIXTURES } from '../library/builtin'
 import { hangAlong, hangStations, type HangOptions } from '../engine/hangTools'
-import { trussChords } from '../engine/trussChords'
+import { chordLength, nearestBottomChord, trussChords } from '../engine/trussChords'
 import { arrayGeometry, arrayPickPoints, suggestFramePicks, type Analysis } from '../engine/analysis'
 import { cubeKg, isVertical } from '../engine/joints'
 import { UprightStabilityCard } from './UprightStability'
@@ -36,6 +37,7 @@ import { SLING_MATERIALS, steelMakeUp } from '../engine/rigmath'
 import { Field, MM, Num, Txt, Util, UtilBar, mmTxt } from './ui'
 import { chairCapacity, seatsTable, setTableChairs, stageCentre, tableChairs } from '../engine/tableSeating'
 import { uid } from '../lib/store'
+import { PatchEquipmentFields } from './PatchEquipment'
 import { EffectPatch } from './EffectPatch'
 import { clearRoomHaze, useRoomHaze } from '../lib/roomHaze'
 import { isAirEffect, ROOM_HAZE_DEFAULTS, SFX_DEFAULTS, SFX_NOTES, type SfxSettings } from '../engine/sfx'
@@ -651,6 +653,8 @@ function FixtureFields({ o, analysis }: { o: FixtureObj; analysis: Analysis }) {
       <div className="section">
         <h4>Power</h4>
         <PowerField o={o} libW={ft?.powerW} maker={ft?.manufacturer} model={ft?.shortName || ft?.name} />
+        {ft?.autoPowerSource && <p className="hint">Power filled from {ft.autoPowerSource}.</p>}
+        {ft?.autoWeightSource && <p className="hint">Weight filled from {ft.autoWeightSource}.</p>}
       </div>
       <div className="section">
         <h4>Light</h4>
@@ -1001,6 +1005,9 @@ function SetFields({ o }: { o: BoxObj }) {
         </select>
       </Field>
       {o.role === 'deck' && <DeckFields o={o} />}
+      {o.patchEquipment && <PatchEquipmentFields object={o} />}
+      {(o.beatCharacter !== undefined || o.furnitureParts && /^(performer|singer|guitarist|presenter|audience member|seated person|wheelchair user)/i.test(o.name)) &&
+        <label className="chk"><input type="checkbox" checked={o.beatCharacter ?? true} onChange={(event) => update(o.id, { beatCharacter: event.target.checked })} /> Move to detected beat</label>}
       {(o.sfx || o.effectId) && <EffectPatch box={o} />}
       {o.sfx && <SfxFields o={o} />}
       {o.shape === 'drape' && <Field label="Cloth fullness"><Num value={o.drapeFullness ?? 2} min={1} max={3} step={.1} onChange={(drapeFullness) => update(o.id, { drapeFullness })} /></Field>}
@@ -1139,7 +1146,19 @@ function DirectMountFields({ objects }: { objects: SceneObj[] }) {
 function MultiInspector({ objs, analysis }: { objs: SceneObj[]; analysis: Analysis }) {
   const updateMany = useStore((s) => s.updateMany)
   const ids = objs.map((o) => o.id)
-  const fixtures = objs.filter((o) => o.kind === 'fixture') as FixtureObj[]
+  const fixtures = objs.filter((o): o is FixtureObj => o.kind === 'fixture' && !o.effectFixtureFor)
+  const [batchMessage, setBatchMessage] = useState('')
+  const applyFixtureChanges = (change: (fixture: FixtureObj, project: Project) => void) => {
+    const state = useStore.getState()
+    const fixtureIds = new Set(fixtures.map((o) => o.id))
+    try {
+      const draft = structuredClone(state.project)
+      for (const fixture of draft.objects) if (fixture.kind === 'fixture' && fixtureIds.has(fixture.id) && !isLocked(draft, fixture)) change(fixture, draft)
+      validateDraft(state.project, draft)
+      state.commit((p) => { p.objects = draft.objects })
+      setBatchMessage('')
+    } catch (error) { setBatchMessage((error as Error).message) }
+  }
   const spaceEvenly = (axis: 'x' | 'y') => {
     const sorted = [...objs].sort((a, b) => a.pos[axis] - b.pos[axis])
     const a = sorted[0].pos[axis], b = sorted[sorted.length - 1].pos[axis]
@@ -1151,6 +1170,18 @@ function MultiInspector({ objs, analysis }: { objs: SceneObj[]; analysis: Analys
     <div className="pb">
       <div className="section">
         <h4>{objs.length} objects selected</h4>
+        <Field label="Layer"><select value={objs.every((o) => o.layer === objs[0].layer) ? objs[0].layer : ''} onChange={(event) => {
+          const layer = event.target.value
+          if (layer) updateMany(ids, (o) => { if (!o.locked) o.layer = layer })
+        }}><option value="">Mixed layers</option>{useStore.getState().project.layers.map((layer) => <option key={layer.name}>{layer.name}</option>)}</select></Field>
+        <div className="btns">
+          <button className="btn small" onClick={() => updateMany(ids, (o) => { o.hideFromPaperwork = undefined })}>Include in PDF</button>
+          <button className="btn small" onClick={() => updateMany(ids, (o) => { o.hideFromPaperwork = true })}>Hide from PDF</button>
+          <button className="btn small" onClick={() => updateMany(ids, (o) => { o.locked = true })}>Lock all</button>
+          <button className="btn small" onClick={() => updateMany(ids, (o) => { o.locked = false })}>Unlock all</button>
+        </div>
+        <Field label="Power per item"><Num value={objs.every((o) => o.powerW === objs[0].powerW) ? objs[0].powerW ?? 0 : 0} min={0} unit="W"
+          onChange={(powerW) => updateMany(ids, (o) => { if (!o.locked) o.powerW = powerW || undefined })} /></Field>
         <div className="btns">
           <button className="btn small" onClick={() => spaceEvenly('x')}>Space evenly X</button>
           <button className="btn small" onClick={() => spaceEvenly('y')}>Space evenly Y</button>
@@ -1164,6 +1195,36 @@ function MultiInspector({ objs, analysis }: { objs: SceneObj[]; analysis: Analys
       {fixtures.length > 0 && (
         <div className="section">
           <h4>{fixtures.length} fixtures</h4>
+          {batchMessage && <p className="bad" role="status">{batchMessage}</p>}
+          {fixtures.length > 1 && <button className="btn small" onClick={() => applyFixtureChanges((fixture) => {
+            const first = fixtures[0]
+            Object.assign(fixture, { typeId: first.typeId, mode: first.mode, zoom: first.zoom, pan: first.pan,
+              tilt: first.tilt, intensity: first.intensity, focusId: first.focusId, beamColor: first.beamColor, gobo: first.gobo,
+              shutters: first.shutters ? { ...first.shutters } : undefined, iris: first.iris, mix: first.mix ? { ...first.mix } : undefined })
+          })}>Copy first fixture’s profile and light settings</button>}
+          {fixtures.some((f) => f.trussMount) && <div className="btns">
+            <button className="btn small" onClick={() => applyFixtureChanges((fixture, project) => {
+              const mount = fixture.trussMount
+              const truss = mount && project.objects.find((item): item is TrussObj => item.kind === 'truss' && item.id === mount.trussId)
+              if (!mount || !truss) return
+              const station = Math.min(chordLength(truss), mount.station)
+              const chord = nearestBottomChord(truss, station, fixture.pos)
+              if (!chord) return
+              fixture.trussMount = { ...mount, chord: chord.id, station, side: 'under' }
+              if (!mount.followAngle) fixture.rot = { ...fixture.rot, x: 0, y: 0 }
+            })}>Hang on bottom chords</button>
+            <button className="btn small" onClick={() => updateMany(ids, (o) => { if (o.kind === 'fixture' && o.trussMount && !o.locked) o.trussMount.followAngle = true })}>Follow truss angles</button>
+            <button className="btn small" onClick={() => updateMany(ids, (o) => { if (o.kind === 'fixture' && o.trussMount && !o.locked) o.trussMount.followAngle = false })}>Stop following angles</button>
+          </div>}
+          <Field label="Zoom"><Num value={fixtures[0].zoom} min={1} max={120} unit="°" onChange={(zoom) => updateMany(ids, (o) => { if (o.kind === 'fixture' && !o.locked) o.zoom = zoom })} /></Field>
+          {fixtures.every((f) => f.typeId === fixtures[0].typeId) && <Field label="DMX mode"><select
+            value={fixtures.every((f) => f.mode === fixtures[0].mode) ? fixtures[0].mode : ''} onChange={(e) => {
+              const mode = e.target.value
+              if (mode) applyFixtureChanges((fixture) => { fixture.mode = mode })
+            }}>
+            <option value="">Mixed modes</option>
+            {useStore.getState().project.fixtureTypes[fixtures[0].typeId]?.modes.map((mode) => <option key={mode.name}>{mode.name}</option>)}
+          </select></Field>}
           <Field label="Position"><Txt value="" placeholder="set for all" onChange={(v) => updateMany(ids, (o) => o.kind === 'fixture' && (o.position = v))} /></Field>
           <Field label="Colour / gel"><Txt value="" placeholder="set for all" onChange={(v) => updateMany(ids, (o) => o.kind === 'fixture' && (o.color = v))} /></Field>
           <Field label="Purpose"><Txt value="" placeholder="set for all" onChange={(v) => updateMany(ids, (o) => o.kind === 'fixture' && (o.purpose = v))} /></Field>

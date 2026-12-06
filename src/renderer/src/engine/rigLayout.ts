@@ -171,6 +171,8 @@ export function spanAngles(truss: TrussObj) {
   return { heading: MathUtils.radToDeg(Math.atan2(axis.y, axis.x)), pitch: MathUtils.radToDeg(Math.asin(MathUtils.clamp(axis.z, -1, 1))) }
 }
 
+export const snapTrussAngle = (angle: number, increment: number) => increment > 0 ? Math.round(angle / increment) * increment : angle
+
 export function spanRotation(truss: TrussObj, heading: number, pitch: number) {
   const yaw = MathUtils.degToRad(heading), rise = MathUtils.degToRad(pitch)
   const desired = new Vector3(Math.cos(rise) * Math.cos(yaw), Math.cos(rise) * Math.sin(yaw), Math.sin(rise))

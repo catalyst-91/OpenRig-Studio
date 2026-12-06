@@ -4,7 +4,10 @@ type Filter = { name: string; extensions: string[] }
 
 const api = {
   cpuTimes: (): Promise<{ idle: number; total: number }> => ipcRenderer.invoke('sys:cpu-times'),
+  openDiagnostics: () => ipcRenderer.invoke('diagnostics:open') as Promise<string>,
+  logRendererFault: (message: string) => ipcRenderer.send('diagnostics:error', message),
   sysInfo: () => ipcRenderer.invoke('sys:info'),
+  pickVideo: (): Promise<{ path: string; name: string } | null> => ipcRenderer.invoke('media:pick-video'),
   openFiles: (filters: Filter[], multi = false) => ipcRenderer.invoke('file:open', { filters, multi }),
   chooseRodeo: (): Promise<boolean> => ipcRenderer.invoke('drawing:choose-rodeo'),
   convertRodeoDrawing: (path: string): Promise<{ path: string; name: string; data: Uint8Array }> =>

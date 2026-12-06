@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { arrangeFixtures, connectedIds, moveRig, resizeRigSpan, rigConnections, spanAngles, spanRotation } from '../engine/rigLayout'
+import { arrangeFixtures, connectedIds, moveRig, resizeRigSpan, rigConnections, snapTrussAngle, spanAngles, spanRotation } from '../engine/rigLayout'
 import type { Analysis } from '../engine/analysis'
 import { chordLength, defaultChord, trussChords } from '../engine/trussChords'
 import { useStore } from '../lib/store'
@@ -8,6 +8,8 @@ import { Field, MM, Num } from './ui'
 
 export function RigLayout({ objects, analysis }: { objects: SceneObj[]; analysis?: Analysis }) {
   const project = useStore((s) => s.project)
+  const angleStep = useStore((s) => s.ui.trussAngleStep)
+  const setUi = useStore((s) => s.setUi)
   const group = useStore((s) => s.transformConnected)
   const set = useStore((s) => s.set)
   const commit = useStore((s) => s.commit)
@@ -33,6 +35,26 @@ export function RigLayout({ objects, analysis }: { objects: SceneObj[]; analysis
         <ul>{linked.map((o) => <li key={o.id}>{o.name}</li>)}</ul>
       </details>}
       <p className="hint">Use the viewport arrows or rings. Selected trusses carry their chord mounts. Turn on whole-structure move to carry connected trusses too. Multiple selected items move together. Fixed supports and locked items block the move.</p>
+    </>}
+    {objects.some((object) => object.kind === 'truss') && <>
+      <Field label="Truss angle snap"><select value={angleStep} onChange={(e) => setUi({ trussAngleStep: Number(e.target.value) })}>
+        <option value={0}>Off</option>{[5, 15, 30, 45, 90].map((step) => <option key={step} value={step}>{step}° increments</option>)}
+      </select></Field>
+      {angleStep > 0 && <button className="btn small" onClick={() => {
+        try {
+          let draft = project
+          const handled = new Set<string>()
+          for (const item of objects) {
+            if (item.kind !== 'truss' || item.piece || handled.has(item.id)) continue
+            const span = draft.objects.find((candidate): candidate is TrussObj => candidate.kind === 'truss' && candidate.id === item.id)!
+            const current = spanAngles(span)
+            const members = group && graph ? connectedIds(graph, item.id) : new Set([item.id, ...draft.objects.filter((o) => o.trussMount?.trussId === item.id).map((o) => o.id)])
+            for (const id of members) handled.add(id)
+            draft = moveRig(draft, span, members, span.pos, spanRotation(span, snapTrussAngle(current.heading, angleStep), snapTrussAngle(current.pitch, angleStep)))
+          }
+          if (draft !== project) commit((p) => { p.objects = draft.objects })
+        } catch (error) { setMessage((error as Error).message) }
+      }}>Snap selected truss angles</button>}
     </>}
     {objects.length === 1 && first.kind === 'truss' && !first.piece && analysis && <SpanFields key={first.id + ':' + first.length + ':' + JSON.stringify(first.rot)} truss={first} connected={project.objects.some((object) => object.kind === 'truss' && graph?.get(first.id)?.has(object.id))} apply={(length, heading, pitch, adjustConnected) => {
       try {

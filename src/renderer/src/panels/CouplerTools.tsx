@@ -1,18 +1,32 @@
 import { positionCoupler } from '../engine/rigLayout'
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { couplerCrossing, couplerModels, inspectCoupler, occupiedCouplerStation, type TrussCoupler } from '../engine/rigHardwareSelection'
 import { chordLength, defaultChord, trussChords, type TrussMount } from '../engine/trussChords'
 import { isLocked } from '../engine/classes'
 import { uid, useStore } from '../lib/store'
 import type { TrussObj } from '../lib/types'
-import { Field, MM } from './ui'
+import { Field, MM, Modal, Txt } from './ui'
 
 export function CouplerTools({ first, second, attached }: { first: TrussObj; second?: TrussObj; attached: Record<string, string> }) {
   const pick = useStore((s) => s.couplerPick)
   const joints = useStore((s) => s.project.trussCouplers)
   const activePick = pick?.first === first.id && pick?.second === second?.id ? pick : undefined
-  return <CouplerForm key={activePick?.revision ?? 'manual'} first={first} second={second} attached={attached}
-    crossing={activePick && second ? couplerCrossing(first, second, joints) : undefined} />
+  const [open, setOpen] = useState(false)
+  const shown = open || !!activePick
+  const close = () => {
+    if (activePick) useStore.getState().set({ couplerPick: undefined })
+    setOpen(false)
+  }
+  const count = joints?.filter((joint) => joint.a.trussId === first.id || joint.b?.trussId === first.id).length ?? 0
+  if (!defaultChord(first) && !count) return null
+  return <div className="section">
+    <button className="btn small" onClick={() => setOpen(true)} aria-haspopup="dialog">Manage couplers and eye bolts · {count}</button>
+    {shown && createPortal(<Modal title={`Truss couplers · ${first.name}`} onClose={close} wide>
+      <CouplerForm key={activePick?.revision ?? 'manual'} first={first} second={second} attached={attached}
+        crossing={activePick && second ? couplerCrossing(first, second, joints) : undefined} />
+    </Modal>, document.body)}
+  </div>
 }
 
 function CouplerForm({ first, second, attached, crossing }: {
@@ -54,8 +68,7 @@ function CouplerForm({ first, second, attached, crossing }: {
       setMessage(!position && check.issues.length ? 'Saved for review. Resolve the geometry flags before moving it as a connected unit.' : 'Coupler recorded.')
     } catch (error) { setMessage((error as Error).message) }
   }
-  return <details className="section" open={crossing ? true : undefined}>
-    <summary>Truss couplers and eye bolts</summary>
+  return <div className="section">
     <p className="hint">Add each coupler at its own chord and station. Use positions near 0 or the run length to work at opposite ends.</p>
     {crossing && <p className="hint">Stations are suggested from the modelled webbing. Confirm actual brace clearance and tube centres before positioning.</p>}
     <Field label="Hardware type"><select value={kind} onChange={(e) => setKind(e.target.value as TrussCoupler['kind'])}>
@@ -74,7 +87,7 @@ function CouplerForm({ first, second, attached, crossing }: {
       <Field label="Verified tube centres"><MM value={space || (kind === 'swivel' ? .11 : 0)} onChange={setSpace} /></Field>
       {check.angle != null && <p>Drawing angle {check.angle.toFixed(1)}° · centres {check.distance?.toFixed(1)} mm</p>}
     </>}
-    <Field label="Hardware reference"><input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Part or certificate ID" /></Field>
+    <Field label="Hardware reference"><Txt value={reference} onChange={setReference} placeholder="Part or certificate ID" /></Field>
     {!!check.issues.length && <p className="warn">{check.issues.join(' ')}</p>}
     <div className="btns">
       <button className="btn" disabled={!valid} onClick={() => add()}>{kind === 'eye' ? 'Add eye pickup' : 'Record truss join'}</button>
@@ -89,7 +102,7 @@ function CouplerForm({ first, second, attached, crossing }: {
       </div>
     })}
     {message && <p role="status">{message}</p>}
-  </details>
+  </div>
 }
 
 function ChordStation({ t, mount, setMount, label }: { t: TrussObj; mount: TrussMount; setMount: (value: TrussMount) => void; label: string }) {

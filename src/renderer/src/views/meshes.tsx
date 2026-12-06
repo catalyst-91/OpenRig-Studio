@@ -1,4 +1,5 @@
 import { isSurfBar, type FixtureEmitter } from '../library/fixtureEmitters'
+import { PatchEquipmentMesh } from './PatchEquipmentMesh'
 import { useAutoViz } from '../lib/autoViz'
 import { useRoomHaze } from '../lib/roomHaze'
 import { triangularCornerLines } from '../engine/joints'
@@ -15,7 +16,7 @@ import { BeamCone, fxOffset, maskTexture } from './Beam'
 import { surfaceBelow } from '../engine/conflicts'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import type { BoxObj, FixtureObj, FixtureType, FocusObj, HoistObj, SpeakerArrayObj, SpeakerType, TrussObj, Vec3 } from '../lib/types'
+import type { BoxObj, FixtureObj, FixtureType, FocusObj, HoistObj, SceneObj, SpeakerArrayObj, SpeakerType, TrussObj, Vec3 } from '../lib/types'
 import { findHoist, findTruss } from '../library/builtin'
 import { arrayGeometry } from '../engine/analysis'
 import type { TierSettings } from '../engine/perf'
@@ -269,6 +270,15 @@ function ZipTies({ o, width }: { o: FixtureObj; width: number }) {
   </group>
 }
 
+const viewportDeckCache = new WeakMap<SceneObj[], BoxObj[]>()
+function viewportDecks(objects: SceneObj[]) {
+  const cached = viewportDeckCache.get(objects)
+  if (cached) return cached
+  const decks = objects.filter((object): object is BoxObj => object.kind === 'box' && object.role === 'deck')
+  viewportDeckCache.set(objects, decks)
+  return decks
+}
+
 export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spotCount, focus, look }: {
   o: FixtureObj; ft?: FixtureType; selected: boolean; tier: TierSettings; beams: boolean; emitters: FixtureEmitter[]; spotCount: number; focus?: FocusObj; look?: LiveLook | null
 }) {
@@ -295,7 +305,7 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spot
   const headZ = moving ? -h + headR * 1.05 : -h * 0.55
   // beam geometry
   // throw ends where the beam meets the deck or floor below (tilt 0 = straight down)
-  const floorZ = useStore((s) => surfaceBelow(s.project, { x: base.pos.x, y: base.pos.y, z: base.pos.z - 0.3 }))
+  const floorZ = useStore((s) => surfaceBelow(s.project, { x: base.pos.x, y: base.pos.y, z: base.pos.z - 0.3 }, viewportDecks(s.project.objects)))
   const down = Math.cos(Math.min(85, Math.abs(tilt)) * D2R)
   const throwLen = Math.min(25, Math.max(1, (o.pos.z - floorZ - h * 0.6) / Math.max(0.15, down)))
   const zoom = surf ? Math.min(40, Math.max(3, o.zoom)) : o.zoom
@@ -456,6 +466,7 @@ export function SpeakerMesh({ o, selected, user }: { o: SpeakerArrayObj; selecte
 export function BoxMesh({ o, selected }: { o: BoxObj; selected: boolean }) {
   const cabinetGeometry = useMemo(() => ledCutoutGeometry(o), [o])
   const realistic = useStore((s) => s.renderMode === 'real')
+  if (o.patchEquipment) return <PatchEquipmentMesh object={o} selected={selected} />
   if (o.model) return <CustomModel o={o} selected={selected} />
   if (o.venueModel) return <VenueModelMesh o={o} selected={selected} selColor={SEL} />
   if (o.role !== 'screen') {

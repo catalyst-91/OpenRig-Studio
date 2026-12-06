@@ -9,6 +9,14 @@ export const useBeatAudio = create<{
   message?: string
 }>(() => ({ source: 'system', status: 'off' }))
 
+export function beatVisualPulse(): number {
+  const lock = useBeatAudio.getState().lock
+  if (!lock) return 0
+  const elapsed = performance.now() / 1000 - lock.at
+  if (elapsed < 0 || elapsed > 2) return 0
+  return (1 + Math.cos(2 * Math.PI * elapsed * lock.bpm / 60)) / 2
+}
+
 let generation = 0
 let dispose: (() => void) | undefined
 

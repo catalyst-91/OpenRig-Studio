@@ -3,7 +3,7 @@ import { ImagePlus } from 'lucide-react'
 import { useStore } from '../lib/store'
 import type { BoxObj } from '../lib/types'
 import { loadSetImage } from '../views/setMeshes'
-import { mediaSurface, type ImageFit } from '../engine/artworkMapping'
+import { mediaSurface, spansMedia, type ImageFit } from '../engine/artworkMapping'
 import { Field, Modal } from './ui'
 
 interface Artwork {
@@ -96,24 +96,24 @@ export function ObjectArtwork({ object, kind }: { object: BoxObj; kind: 'media' 
   const media = kind === 'media'
   const followers = media && objects.some((item) => mediaSurface(item) && item.artworkSourceId === object.id)
   const sources = media ? objects.filter((item): item is BoxObj => mediaSurface(item) && item.id !== object.id &&
-    item.media?.kind === 'image' && !item.artworkSourceId) : []
+    spansMedia(item) && !item.artworkSourceId) : []
   const linked = object.artworkSourceId && sources.some((item) => item.id === object.artworkSourceId)
   const url = media ? object.media?.imageData : object.image
   const name = (media ? object.media?.label : undefined) ?? object.name
   const hasImage = media ? object.media?.kind === 'image' : !!url
   return <div className="artwork-control">
-    {media && (sources.length > 0 || object.artworkSourceId) && <Field label="Image layout">
+    {media && (sources.length > 0 || object.artworkSourceId) && <Field label="Media layout">
       <select value={object.artworkSourceId ?? ''} disabled={followers} onChange={(e) => update(object.id, { artworkSourceId: e.target.value || undefined })}>
-        <option value="">Use this surface's image</option>
-        {object.artworkSourceId && !linked && <option value={object.artworkSourceId} disabled>Shared image source missing</option>}
-        {sources.map((item) => <option key={item.id} value={item.id}>Span image from {item.name}</option>)}
+        <option value="">Use this surface’s media</option>
+        {object.artworkSourceId && !linked && <option value={object.artworkSourceId} disabled>Shared media source missing</option>}
+        {sources.map((item) => <option key={item.id} value={item.id}>Span media from {item.name}</option>)}
       </select>
     </Field>}
-    {followers && <p className="hint">This image spans linked surfaces using their positions. Change fitting here to update the whole image.</p>}
-    {!linked && <Field label="Image fit"><select value={object.imageFit ?? 'contain'} onChange={(e) => update(object.id, { imageFit: e.target.value as ImageFit })}>
+    {followers && <p className="hint">This media spans linked surfaces using their positions. Change fitting here to update all linked surfaces.</p>}
+    {!linked && <Field label={media ? "Media fit" : "Image fit"}><select value={object.imageFit ?? 'contain'} onChange={(e) => update(object.id, { imageFit: e.target.value as ImageFit })}>
       <option value="contain">Fit entire image</option>{media && <option value="cover">Fill and crop</option>}<option value="stretch">Stretch to fit</option>
     </select></Field>}
-    {linked && <p className="hint">Uses the shared image and fit from the source surface.</p>}
+    {linked && <p className="hint">Uses the shared playback and fit from the source surface.</p>}
     {url && !linked && <img src={url} alt="" />}
     {!linked && <div className="btns">
       <ImagePickerButton label={hasImage ? 'Replace image…' : 'Choose image…'} current={url ? { url, name } : undefined} onApply={(art) =>
@@ -121,6 +121,11 @@ export function ObjectArtwork({ object, kind }: { object: BoxObj; kind: 'media' 
           ? { media: { kind: 'image', imageData: art.url, label: art.name, brightness: object.media?.brightness ?? 1 } }
           : { image: art.url })
       } />
+      {media && <button className="btn small" onClick={async () => {
+        const file = await window.api.pickVideo()
+        if (file) update(object.id, { media: { kind: 'video', path: file.path, label: file.name, brightness: object.media?.brightness ?? 1 } })
+      }}>{object.media?.kind === 'video' ? 'Replace video…' : 'Choose video…'}</button>}
+      {media && object.media?.kind === 'video' && <span className="hint">{object.media.label ?? 'Video file'}</span>}
       {hasImage && <button className="btn small" onClick={() => update(object.id, media ? { media: undefined } : { image: undefined })}>Remove image</button>}
     </div>}
   </div>

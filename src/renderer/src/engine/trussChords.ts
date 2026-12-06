@@ -9,6 +9,7 @@ export interface TrussMount {
   /** number of cable ties along the unit */
   ties?: number
   side?: 'top' | 'under'
+  followAngle?: boolean
 }
 /** Units usually supplied without a clamp: fixed to truss with ties or brackets. */
 export const CLAMPLESS = /pixel\s*(tube|bar|stick)|led\s*(tube|stick|strip)|\btube\b|astera|titan|helios|neon\s*flex|batten\s*tube/i
@@ -51,8 +52,39 @@ export function triangleRoll(t: TrussObj, apexUp: boolean): Vec3 | undefined {
   return { x: rot.x * 180 / Math.PI, y: rot.y * 180 / Math.PI, z: rot.z * 180 / Math.PI }
 }
 
+export function mountingChords(t: TrussObj, side: 'top' | 'under') {
+  const rotation = new Quaternion().setFromEuler(euler(t))
+  const heights = trussChords(t).map((chord) => ({ chord, z: new Vector3(0, chord.y, chord.z).applyQuaternion(rotation).z }))
+  const edge = side === 'top' ? Math.max(...heights.map(({ z }) => z)) : Math.min(...heights.map(({ z }) => z))
+  return heights.filter(({ z }) => Math.abs(z - edge) < .002).map(({ chord }) => chord)
+}
+
+export function nearestBottomChord(t: TrussObj, station: number, position: Vec3) {
+  const bottom = mountingChords(t, 'under')
+  if (bottom.length < 2) return bottom[0]
+  let best = bottom[0], distance = Infinity
+  for (const chord of bottom) {
+    const at = chordPosition(t, { trussId: t.id, chord: chord.id, station })
+    if (!at) continue
+    const gap = Math.hypot(at.x - position.x, at.y - position.y, at.z - position.z)
+    if (gap < distance) { distance = gap; best = chord }
+  }
+  return best
+}
+
 export function defaultChord(t: TrussObj) {
-  return trussChords(t).find((c) => c.id === 'bottom-centre') ?? [...trussChords(t)].sort((a, b) => a.z - b.z)[0]
+  const chords = mountingChords(t, 'under')
+  return chords.find((c) => c.id === 'bottom-centre') ?? chords[0]
+}
+
+export function fixtureMountRotation(t: TrussObj, m: TrussMount): Vec3 {
+  const orient = new Quaternion().setFromEuler(euler(t))
+  if (t.piece === 'ring') orient.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), m.station / ((t.ringDiameter ?? 4) / 2) + Math.PI / 2))
+  const up = new Vector3(0, 0, 1).applyQuaternion(orient.clone().invert())
+  if (Math.hypot(up.y, up.z) >= .001) orient.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.atan2(-up.y, up.z)))
+  if (m.side === 'top') orient.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI))
+  const rot = new Euler().setFromQuaternion(orient)
+  return { x: round(rot.x * 180 / Math.PI), y: round(rot.y * 180 / Math.PI), z: round(rot.z * 180 / Math.PI) }
 }
 
 export function mountStation(t: TrussObj, pos: Vec3) {
@@ -75,9 +107,13 @@ export function chordPosition(t: TrussObj, mount: TrussMount, object?: SceneObj)
     const angle = s / r
     local.set((r + chord.y) * Math.cos(angle), (r + chord.y) * Math.sin(angle), local.z)
   }
-  if (!top) local.z -= type.chordD / 2
-  const w = local.applyEuler(euler(t))
-  if (top) w.z += type.chordD / 2
+  const rotation = euler(t)
+  const w = local.applyEuler(rotation)
+  const axis = (t.piece === 'ring' ? new Vector3(-Math.sin(s / ((t.ringDiameter ?? 4) / 2)), Math.cos(s / ((t.ringDiameter ?? 4) / 2)), 0)
+    : new Vector3(1, 0, 0)).applyEuler(rotation)
+  const up = new Vector3(0, 0, 1).addScaledVector(axis, -axis.z)
+  if (up.lengthSq() < 1e-6) up.set(0, 0, 1).applyEuler(rotation)
+  w.addScaledVector(up.normalize(), (top ? 1 : -1) * type.chordD / 2)
   if (object?.kind === 'box') w.sub(new Vector3(0, 0, object.size.z / 2).applyEuler(euler(object)))
   return { x: round(t.pos.x + w.x), y: round(t.pos.y + w.y), z: round(t.pos.z + w.z) }
 }
@@ -95,6 +131,7 @@ export function syncChordMounts(project: Project) {
       mount.station = clampStation(t, mount.station)
       o.pos = position
       if (o.kind === 'fixture') {
+        if (mount.followAngle) o.rot = fixtureMountRotation(t, mount)
         if (mount.fixing === 'magnet' || mount.fixing === 'zip-ties') continue
         const type = project.fixtureTypes[o.typeId]
         if (!o.clampType && !CLAMPLESS.test((type?.name ?? '') + ' ' + o.name))

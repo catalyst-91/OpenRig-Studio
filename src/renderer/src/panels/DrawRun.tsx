@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useThree } from '@react-three/fiber'
 import { Line } from '@react-three/drei'
 import { Plane, Raycaster, Vector2, Vector3 } from 'three'
+import { snapTrussAngle } from '../engine/rigLayout'
 import { breakdownText } from '../engine/trussSections'
 import { makeBox, makeTruss, useStore } from '../lib/store'
 import type { Vec3 } from '../lib/types'
@@ -33,6 +34,16 @@ export function DrawRunOverlay() {
       const snap = (n: number) => Math.round(n / grid) * grid
       return { x: snap(value.x), y: snap(-value.z), z: tool.elevation }
     }
+    const endpoint = (e: PointerEvent) => {
+      const end = point(e)
+      if (!end || !start || tool.kind !== 'truss') return end
+      const step = useStore.getState().ui.trussAngleStep
+      if (!step) return end
+      const dx = end.x - start.x, dy = end.y - start.y
+      const angle = snapTrussAngle(Math.atan2(dy, dx) * 180 / Math.PI, step) * Math.PI / 180
+      const length = Math.hypot(dx, dy)
+      return { ...end, x: start.x + length * Math.cos(angle), y: start.y + length * Math.sin(angle) }
+    }
     const down = (e: PointerEvent) => {
       if (e.button !== 0 || pointer != null) return
       start = point(e)
@@ -45,14 +56,14 @@ export function DrawRunOverlay() {
     }
     const move = (e: PointerEvent) => {
       if (pointer !== e.pointerId || !start) return
-      const end = point(e)
+      const end = endpoint(e)
       if (end) setLine([start, end])
       e.stopImmediatePropagation()
     }
     const stop = (e: PointerEvent) => {
       if (e.pointerId !== pointer || !start) return
       e.stopImmediatePropagation()
-      const end = e.type === 'pointerup' ? point(e) : undefined
+      const end = e.type === 'pointerup' ? endpoint(e) : undefined
       const run = end && Math.hypot(end.x - start.x, end.y - start.y) >= .1 ? { tool, start, end } : undefined
       start = undefined
       pointer = undefined
@@ -90,10 +101,11 @@ function placeDrawnRun(run: DrawnRun, stock = false) {
   const state = useStore.getState()
   if (tool.kind === 'truss') {
     const truss = makeTruss(tool.typeId, start, stock ? stockRunLength(length) : length)
-    truss.rot.z = heading
+    truss.rot.z = snapTrussAngle(heading, state.ui.trussAngleStep)
     truss.customLength = !stock
     state.addObjects([truss])
     state.checkJoins(truss.id)
+    if (!useStore.getState().joinPrompt) state.checkResize(truss.id)
   } else {
     const wall = tool.kind === 'wall'
     const object = makeBox(wall ? 'Wall' : 'Ceiling I-beam', {

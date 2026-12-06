@@ -1,10 +1,12 @@
+import { useFrame } from '@react-three/fiber'
+import { beatVisualPulse } from '../lib/beatAudio'
 import { artworkAspect, imageFitSize } from '../engine/artworkMapping'
 // Set and stage pieces: shapes (riser, round riser, ramp, stairs, arch, flat, drape), surface
 // materials with procedural textures, and imported pictures for scenic art and cut-outs.
 // Geometry is built in the scene's Z-up frame, centred on the object position, front facing −Y.
 import { ScreenFace } from './media'
 import { ProjectionMesh } from './ProjectionMesh'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import type { BoxObj, SetMaterial } from '../lib/types'
 import { partGeometry, mergedParts, finishMaterial } from './partGeometry'
@@ -240,9 +242,10 @@ export function SetPieceMesh({ o, selected, realistic, selColor }: { o: BoxObj; 
   const frontSize = imageFitSize(w, h, aspect, fit)
   const sideSize = imageFitSize(d, h, aspect, fit)
   const cutout = !!img && o.shape === 'flat'
-  return (
-    <group>
-      {!o.projection && o.media && o.media.kind !== 'none' && <ScreenFace o={o} />}
+  const character = o.beatCharacter ?? (!!o.furnitureParts && /^(performer|singer|guitarist|presenter|audience member|seated person|wheelchair user)/i.test(o.name))
+  const content = <>
+
+      {!o.projection && (o.artworkSourceId || (o.media && o.media.kind !== 'none')) && <ScreenFace o={o} />}
       {o.projection && <ProjectionMesh screen={o} geometry={geos} />}
       {!cutout && furn && furn.map((f, i) => <mesh key={f.key} geometry={f.geo} material={selected ? sel : furnMats![i]} castShadow={f.finish !== 'glass'} receiveShadow />)}
       {!cutout && !furn && geos.map((g, i) => <mesh key={i} geometry={g} material={selected ? sel : g.userData.part === 'metal' ? (o.deckSystem?.kind === 'layher' ? DECK_GALV : DECK_STEEL) : g.userData.part === 'skirt' ? skirtMat : m} castShadow receiveShadow />)}
@@ -265,8 +268,19 @@ export function SetPieceMesh({ o, selected, realistic, selColor }: { o: BoxObj; 
           )}
         </>
       )}
-    </group>
-  )
+  </>
+  return character ? <BeatCharacter>{content}</BeatCharacter> : <group>{content}</group>
+}
+
+function BeatCharacter({ children }: { children: React.ReactNode }) {
+  const group = useRef<THREE.Group>(null)
+  useFrame(() => {
+    if (!group.current) return
+    const pulse = beatVisualPulse()
+    group.current.position.z = pulse * .036
+    group.current.rotation.y = pulse * .032
+  })
+  return <group ref={group}>{children}</group>
 }
 
 /** Read an image file into a data URL, scaled to fit `max` px, optionally knocking out a flat background. */

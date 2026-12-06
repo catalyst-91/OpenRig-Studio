@@ -274,15 +274,6 @@ function ScreenSetup() {
         </select>
       </Field>
       <ObjectArtwork object={scr} kind="media" />
-      {m.kind === 'video' && (
-        <div className="btns">
-          <button className="btn" onClick={async () => {
-            const f = await window.api.openFiles([{ name: 'Video', extensions: ['mp4', 'mov', 'webm', 'm4v'] }])
-            if (f[0]) setM({ path: f[0].path, label: f[0].name })
-          }}>Choose file…</button>
-          <span className="hint" style={{ margin: 0 }}>{m.label}</span>
-        </div>
-      )}
       {m.kind === 'camera' && (
         <>
           <Field label="Device">
@@ -333,6 +324,7 @@ function AudienceSetup() {
         <Field label="Standing area depth"><Num value={a.roomDepth ?? 10} min={1} unit="m" onChange={(roomDepth) => u({ roomDepth })} /></Field>
       </>}
       <label className="chk"><input type="checkbox" checked={!!a.animate} onChange={(e) => u({ animate: e.target.checked })} /> Animate the audience in preview</label>
+      {a.animate && <p className="hint">The audience and stage characters respond to the detected beat when audio BPM is connected.</p>}
       <Field label="Seats filled" unit="%"><Num value={Math.round(a.fill * 100)} min={0} max={100} onChange={(v) => u({ fill: Math.max(0, Math.min(1, v / 100)) })} /></Field>
       <label className="chk"><input type="checkbox" checked={a.standing} onChange={(e) => u({ standing: e.target.checked })} /> Guests standing round cocktail tables</label>
       <div className="btns"><button className="btn small" disabled={!a.on} onClick={() => u({ seed: Math.floor(Math.random() * 1e6) })}>Shuffle who sits where</button></div>

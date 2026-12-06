@@ -1,3 +1,4 @@
+import { useFixtureAutoSpecs } from './lib/fixtureAutoSpecs'
 import { saveRestorePoint } from './lib/restorePoints'
 import { Viewbar } from './panels/Viewbar'
 import { actionForKey } from './lib/shortcuts'
@@ -57,6 +58,7 @@ const I = { size: 14, strokeWidth: 1.7 }
 const HELP_SECTION: Record<string, string> = { venue: 'venue', rigging: 'rigging', truss: 'truss', lighting: 'lighting', audio: 'audio', led: 'led', projection: 'projection', structural: 'structural', patch: 'patch', visualise: 'visualise', plot: 'plot', export: 'export' }
 
 export function App() {
+  useFixtureAutoSpecs()
   const [splash, setSplash] = useState<false | 'launch' | 'about'>('launch')
   const timelineOpen = useTimelineUi((u) => u.open)
   const s = useStore()

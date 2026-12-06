@@ -75,6 +75,7 @@ export async function parseGdtf(data: Uint8Array, path?: string, source: Fixture
     cls: classify(name + ' ' + (ft.Description ?? '')),
     emitterGeometry,
     weightKg: weight || estimateWeight(w, d, h),
+    weightEstimated: !weight || undefined,
     dims: { w, d, h },
     modes: modes.length ? modes : [{ name: 'Default', footprint: 1 }],
     gdtfGuid: String(ft.FixtureTypeID ?? ''),

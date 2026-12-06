@@ -1,3 +1,4 @@
+import { beatVisualPulse } from '../lib/beatAudio'
 import { useFrame } from '@react-three/fiber'
 import { toWorld } from '../engine/rigChanges'
 // A full house: a seated person in each filled chair and guests standing round cocktail tables, drawn
@@ -133,6 +134,7 @@ const dummy = new THREE.Object3D()
 const colour = new THREE.Color()
 function Crowd({ people, seated, animate }: { people: Person[]; seated: boolean; animate?: boolean }) {
   const parts = geometries()[seated ? 'seated' : 'standing']
+  const group = useRef<THREE.Group>(null)
   const refs = useRef<Partial<Record<Part, THREE.InstancedMesh | null>>>({})
   const cap = Math.ceil(Math.max(1, people.length) / 256) * 256
   useEffect(() => {
@@ -156,30 +158,35 @@ function Crowd({ people, seated, animate }: { people: Person[]; seated: boolean;
     }
   }, [people, parts, animate])
   const last = useRef(-1)
+  const animated = useMemo(() => people.slice(0, 350).map((person) => ({
+    person, phase: hash01(person.id, 19) * 8, scale: .94 + hash01(person.id, 5) * .12
+  })), [people])
   useFrame(({ clock }) => {
-    if (!animate) return
+    if (!animate) {
+      if (group.current) group.current.position.z = 0
+      return
+    }
     const t = clock.elapsedTime
     const frame = Math.floor(t * 15)
     if (frame === last.current) return
     last.current = frame
-    for (const part of Object.keys(parts) as Part[]) {
-      const mesh = refs.current[part]
-      if (!mesh) continue
-      for (let index = 0; index < Math.min(350, people.length); index++) {
-        const person = people[index]
-        const phase = t * 1.8 + hash01(person.id, 19) * 8
-        dummy.position.set(person.x + (seated ? .012 : .043) * Math.sin(phase), person.y, person.z)
-        dummy.rotation.set(.016 * Math.cos(phase), .022 * Math.sin(phase), person.rot * Math.PI / 180 + .055 * Math.sin(phase))
-        dummy.scale.setScalar(.94 + hash01(person.id, 5) * .12)
-        dummy.updateMatrix()
-        mesh.setMatrixAt(index, dummy.matrix)
-      }
-      mesh.instanceMatrix.needsUpdate = true
-    }
+    const beat = beatVisualPulse()
+    if (group.current) group.current.position.z = beat * (seated ? .008 : .024)
+    const meshes = Object.values(refs.current)
+    animated.forEach(({ person, phase: offset, scale }, index) => {
+      const phase = t * 1.8 + offset
+      const sway = Math.sin(phase)
+      dummy.position.set(person.x + (seated ? .012 : .043) * sway, person.y, person.z + beat * (seated ? .015 : .05))
+      dummy.rotation.set(.016 * Math.cos(phase), .022 * sway, person.rot * Math.PI / 180 + .055 * sway)
+      dummy.scale.setScalar(scale)
+      dummy.updateMatrix()
+      for (const mesh of meshes) mesh?.setMatrixAt(index, dummy.matrix)
+    })
+    for (const mesh of meshes) if (mesh) mesh.instanceMatrix.needsUpdate = true
   })
   if (!people.length) return null
-  return <>{(Object.keys(parts) as Part[]).map((part) => <instancedMesh key={part + cap} ref={(m) => { refs.current[part] = m }}
-    args={[parts[part], materials[part], cap]} castShadow receiveShadow frustumCulled={false} raycast={() => {}} />)}</>
+  return <group ref={group}>{(Object.keys(parts) as Part[]).map((part) => <instancedMesh key={part + cap} ref={(m) => { refs.current[part] = m }}
+    args={[parts[part], materials[part], cap]} castShadow receiveShadow frustumCulled={false} raycast={() => {}} />)}</group>
 }
 
 export function AudienceLayer({ project, settings }: { project: Project; settings?: AudienceSettings }) {

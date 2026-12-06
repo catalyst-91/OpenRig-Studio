@@ -15,6 +15,9 @@ export interface FixtureType {
   shortName?: string
   cls: FixtureClass
   weightKg: number
+  weightEstimated?: boolean
+  autoWeightSource?: string
+  autoPowerSource?: string
   dims: { w: number; d: number; h: number } // metres
   modes: { name: string; footprint: number; channels?: string[]; pixels?: import('../library/fixtureEmitters').FixturePixels }[]
   beamAngle?: number // degrees
@@ -264,6 +267,8 @@ export interface BoxObj extends BaseObj {
   stageIo?: import('../engine/autoCable').StageIo
   ampRack?: import('../engine/autoCable').AmpRack
   effectId?: string
+  patchEquipment?: import('../engine/patchEquipment').PatchEquipment
+  beatCharacter?: boolean
   /** previz for lasers, cold sparks and CO2 */
   sfx?: import('../engine/sfx').SfxSettings
   /** safety distances for this effect, overriding the defaults */

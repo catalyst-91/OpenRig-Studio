@@ -1,4 +1,5 @@
 // Stage object library: searchable, by category, with isometric thumbnails. Click to place or drag into the view.
+import { PatchEquipmentLibrary } from './PatchEquipment'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Search, Upload, Box as BoxIcon, Trash2 } from 'lucide-react'
 import { makeBox, uid, useStore } from '../lib/store'
@@ -99,6 +100,7 @@ export function createStageObject(p: Project, item: StageObject, at?: { x: numbe
   if (airEffect) o.sfx = { ...SFX_DEFAULTS[airEffect] }
   o.furnitureParts = structuredClone(item.parts)
   o.weightKg = item.kg
+  if (/^(performer|singer|guitarist|presenter|audience member|seated person|wheelchair user)/i.test(item.name)) o.beatCharacter = true
   o.cls = item.cls
   if (/^(broadcast camera|cinema camera|ptz camera)/i.test(item.name))
     o.cameraSymbol = { ptz: /^ptz/i.test(item.name), show: true }
@@ -178,6 +180,7 @@ export function StageLibrary() {
   const counts = useMemo(() => Object.fromEntries(STAGE_CATEGORIES.map((c) => [c, STAGE_OBJECTS.filter((o) => o.cat === c).length])), [])
   return (
     <div className="section stage-lib" ref={ref}>
+      <PatchEquipmentLibrary />
       <h4>Stage objects library <span className="hint" style={{ margin: 0, fontWeight: 400 }}>{STAGE_OBJECTS.length} items</span></h4>
       <div className="lib-search"><Search size={13} /><input ref={input} placeholder="Search tables, wedges, drum kit…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       <div className="lib-cats">

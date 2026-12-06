@@ -451,6 +451,8 @@ function RigStacks() {
 
 // ---------------- 3 truss ----------------
 function TrussStep() {
+  const angleStep = useStore((s) => s.ui.trussAngleStep)
+  const setUi = useStore((s) => s.setUi)
   const set = useStore((s) => s.set)
   const placing = useStore((s) => s.placing)
   const addObjects = useStore((s) => s.addObjects)
@@ -480,6 +482,9 @@ function TrussStep() {
       </div>
       <div className="section">
         <h4>Draw or add a straight run</h4>
+        <Field label="Angle snap"><select value={angleStep} onChange={(e) => setUi({ trussAngleStep: Number(e.target.value) })}>
+          <option value={0}>Off</option>{[5, 15, 30, 45, 90].map((angle) => <option key={angle} value={angle}>{angle}° increments</option>)}
+        </select></Field>
         <Field label="Type"><select value={q.type} onChange={(e) => setQ({ ...q, type: e.target.value })}>{TRUSS_TYPES.map((t) => <option key={t.id} value={t.id}>{t.fifthChord ? '5 chord' : t.shape} · {t.maker} {t.model}</option>)}</select></Field>
         <button className="btn primary" onClick={() => set({ camView: 'top', placing: undefined, runTool: { kind: 'truss', typeId: q.type, elevation: q.trim } })}>Draw truss line</button>
         <button className="btn" onClick={() => set({ camView: 'top', placing: undefined, runTool: { kind: 'steel', elevation: q.trim } })}>Draw ceiling I-beam at trim</button>

@@ -13,3 +13,6 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>
 )
+
+window.addEventListener('error', (event) => window.api.logRendererFault(event.error?.stack ?? event.message))
+window.addEventListener('unhandledrejection', (event) => window.api.logRendererFault(event.reason?.stack ?? String(event.reason)))

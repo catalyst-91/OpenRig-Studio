@@ -7,6 +7,7 @@ export class Boundary extends Component<{ name: string; children: ReactNode }, {
     return { error }
   }
   componentDidCatch(error: Error) {
+    window.api.logRendererFault(`[${this.props.name}] ${error.stack ?? error.message}`)
     console.error(`[${this.props.name}]`, error)
   }
   render() {

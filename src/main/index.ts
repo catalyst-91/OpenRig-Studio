@@ -1,3 +1,4 @@
+import { startDiagnostics } from './diagnostics'
 import { recogniseDrawingText } from './venueOcr'
 import { convertRodeoDrawing } from './rodeo'
 import { app, autoUpdater as nativeUpdater, BrowserWindow, desktopCapturer, dialog, ipcMain, safeStorage, session, shell, systemPreferences } from 'electron'
@@ -130,6 +131,15 @@ ipcMain.handle('sys:info', async () => {
 
 // ---------- generic file IO ----------
 const recentNativeDrawings = new Set<string>()
+ipcMain.handle('media:pick-video', async (event) => {
+  if (!win || event.sender !== win.webContents) return null
+  const result = await dialog.showOpenDialog(win, {
+    filters: [{ name: 'Video', extensions: ['mp4', 'mov', 'webm', 'm4v'] }], properties: ['openFile']
+  })
+  const path = result.filePaths[0]
+  return !result.canceled && path ? { path, name: basename(path) } : null
+})
+
 const nativeExtensions = new Set(['.vwx', '.vvn'])
 const companionExtensions = new Set(['.pdf', '.dxf', '.mvr'])
 ipcMain.handle('file:open', async (_e, opts: { filters: Electron.FileFilter[]; multi?: boolean }) => {
@@ -543,6 +553,7 @@ ipcMain.handle('update:install', () => {
 ipcMain.handle('app:version', () => app.getVersion())
 
 app.whenReady().then(() => {
+  startDiagnostics(() => win)
   session.defaultSession.setDisplayMediaRequestHandler((request, cb) => {
     if (request.audioRequested && (!request.userGesture || !request.frame || request.frame !== win?.webContents.mainFrame)) {
       cb({})

@@ -6,6 +6,8 @@ export type ImageFit = 'contain' | 'cover' | 'stretch'
 export const mediaSurface = (object: SceneObj): object is BoxObj =>
   object.kind === 'box' && (object.role === 'screen' || !!object.projection)
 
+export const spansMedia = (o: BoxObj) => o.media?.kind === 'image' || o.media?.kind === 'video'
+
 function physicalSurface(o: BoxObj) {
   const overhead = o.projection?.surface === 'top'
   const rotation = new Euler(o.rot.x * Math.PI / 180, o.rot.y * Math.PI / 180, o.rot.z * Math.PI / 180)
@@ -19,11 +21,11 @@ function physicalSurface(o: BoxObj) {
 export function artworkMapping(object: BoxObj, objects: SceneObj[]) {
   const source = object.artworkSourceId
     ? objects.find((candidate): candidate is BoxObj => candidate.id === object.artworkSourceId && mediaSurface(candidate) &&
-      !candidate.artworkSourceId && candidate.media?.kind === 'image') ?? object
+      !candidate.artworkSourceId && spansMedia(candidate)) ?? object
     : object
   const base = physicalSurface(source)
   const surface = source === object ? base : physicalSurface(object)
-  const followers = source.media?.kind === 'image' ? objects.filter((candidate): candidate is BoxObj =>
+  const followers = spansMedia(source) ? objects.filter((candidate): candidate is BoxObj =>
     mediaSurface(candidate) && candidate.artworkSourceId === source.id && candidate.id !== source.id) : []
   let minU = -base.width / 2, maxU = base.width / 2, minV = -base.height / 2, maxV = base.height / 2
   for (const member of followers) {
@@ -53,6 +55,6 @@ export function imageFitSize(width: number, height: number, aspect: number, fit:
 }
 
 export function artworkAspect(image: unknown) {
-  const size = image as { width?: number; height?: number } | null | undefined
-  return (size?.width ?? 0) / (size?.height ?? 0)
+  const size = image as { width?: number; height?: number; videoWidth?: number; videoHeight?: number } | null | undefined
+  return (size?.videoWidth || size?.width || 0) / (size?.videoHeight || size?.height || 0)
 }

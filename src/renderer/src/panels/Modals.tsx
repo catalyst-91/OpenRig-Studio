@@ -576,6 +576,8 @@ export function SettingsModal() {
             ) : <p className="hint">Profiling…</p>}
           </div>
           <div className="section">
+            <h4>Diagnostics</h4>
+            <button className="btn small" onClick={async () => { const error = await window.api.openDiagnostics(); if (error) useStore.getState().setStatus(error) }}>Open local crash logs</button>
             <h4>Updates</h4>
             <div className="kv"><span>Version</span><span>{ver}</span></div>
             <div className="btns"><button className="btn" onClick={async () => { setUpd('Checking…'); const r = await window.api.updateCheck(); setUpd(r.state === 'dev' ? 'Updates are checked in installed builds only.' : r.state === 'unconfigured' ? 'This build has no update feed. Download the latest installer from GitHub Releases.' : r.state === 'error' ? `Error: ${r.message}` : r.state === 'manual' ? `Version ${r.version} is available. Download the Mac installer from GitHub Releases and replace OpenRig Studio in Applications.` : r.state === 'ready' ? `Version ${r.version} is ready. Choose Restart to update in the status bar.` : r.state === 'available' ? `Version ${r.version} is available. See the status bar for download progress.` : r.state === 'current' ? `No update offered. Release feed version: ${r.version}.` : 'This installation cannot check for updates. Download the latest installer from GitHub Releases.') }}>Check for updates</button>
