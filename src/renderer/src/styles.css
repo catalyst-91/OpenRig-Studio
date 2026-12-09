@@ -686,3 +686,8 @@ table.keys td:first-child { width: 150px; }
 .doc-view .hardware-schedule input { width: 100%; min-width: 0; }
 .doc-view details.sheet > summary { cursor: pointer; }
 .doc-view details.sheet .chk { color: #282d35; }
+
+/* fixture spec lookups: source links readable on the dark panels */
+.spec-lookups a { color: var(--accent); }
+.spec-lookups a:hover { text-decoration: underline; }
+.spec-lookups td .hint { margin-top: 2px; }

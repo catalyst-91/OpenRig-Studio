@@ -1,3 +1,4 @@
+import { fixtureWatts } from './fixtureSpecs'
 import { findWinch } from './kinetics'
 import { AMPLIFIERS, DISTRO_PROFILES, amplifierMains, type DistroProfileId } from '../library/db/powerEquipment'
 import { findSpeaker } from '../library/builtin'
@@ -85,7 +86,9 @@ export function objectWatts(p: Project, o: SceneObj, basis: 'max' | 'avg' = 'max
   }
   if (o.powerW != null && o.powerW > 0) return o.powerW
   if (o.kind === 'fixture') {
-    const w = p.fixtureTypes[o.typeId]?.powerW
+    const ft = p.fixtureTypes[o.typeId]
+    // source-backed ratings are per supply: use the one for this show's voltage
+    const w = ft && fixtureWatts(ft, p.power?.voltage ?? defaultPower().voltage)
     return w && w > 0 ? w : null
   }
   if (o.kind === 'speaker') {

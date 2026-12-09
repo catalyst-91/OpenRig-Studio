@@ -57,6 +57,8 @@ export interface UiPrefs {
   rightCollapsed: boolean
   viewbarHidden: string[]
   keymap: Record<string, string>
+  /** look up missing fixture specs on manufacturer websites (identifiers only) */
+  onlineSpecLookup: boolean
 }
 const UI_KEY = 'openrig-ui'
 const DEFAULT_UI: UiPrefs = {
@@ -64,7 +66,8 @@ const DEFAULT_UI: UiPrefs = {
   trussAngleStep: 0,
   trussResize: 'ask', askJoins: true, hoverInfo: true, symbols2D: true,
   snaps: { grid: true, end: true, centre: true, chord: true, mount: true },
-  swapPanels: false, leftCollapsed: false, rightCollapsed: false, viewbarHidden: ['previews', 'walk', 'drafting', 'find', 'drag', 'cables', 'symbols'], keymap: {}
+  swapPanels: false, leftCollapsed: false, rightCollapsed: false, viewbarHidden: ['previews', 'walk', 'drafting', 'find', 'drag', 'cables', 'symbols'], keymap: {},
+  onlineSpecLookup: true
 }
 function loadUi(): UiPrefs {
   if (typeof window === 'undefined') return DEFAULT_UI

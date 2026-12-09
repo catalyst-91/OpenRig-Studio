@@ -42,6 +42,30 @@ export interface PdfInfo {
   doc: pdfjs.PDFDocumentProxy
 }
 
+/** The text of each page of a PDF, one line per text row (for reading spec sheets and manuals). */
+export async function pdfPageTexts(data: Uint8Array, maxPages = 120): Promise<string[]> {
+  const doc = await pdfjs.getDocument({ data: data.slice(), useWorkerFetch: false, BinaryDataFactory: PdfDecoderData }).promise
+  const pages: string[] = []
+  try {
+    for (let i = 1; i <= Math.min(doc.numPages, maxPages); i++) {
+      const content = await (await doc.getPage(i)).getTextContent()
+      let line = '', lastY: number | undefined
+      const rows: string[] = []
+      for (const item of content.items as { str?: string; transform?: number[]; hasEOL?: boolean }[]) {
+        if (typeof item.str !== 'string') continue
+        const y = item.transform?.[5]
+        if (lastY !== undefined && y !== undefined && Math.abs(y - lastY) > 2) { rows.push(line); line = '' }
+        line += (line && !line.endsWith(' ') ? ' ' : '') + item.str
+        lastY = y
+        if (item.hasEOL) { rows.push(line); line = ''; lastY = undefined }
+      }
+      if (line) rows.push(line)
+      pages.push(rows.map((r) => r.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n'))
+    }
+  } finally { void doc.cleanup() }
+  return pages
+}
+
 export async function openPdf(data: Uint8Array, options: { firstThumbnailOnly?: boolean } = {}): Promise<PdfInfo> {
   const doc = await pdfjs.getDocument({ data: data.slice(), useWorkerFetch: false, BinaryDataFactory: PdfDecoderData }).promise
   const pages: PdfInfo['pages'] = []

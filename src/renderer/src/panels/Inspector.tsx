@@ -679,6 +679,8 @@ function FixtureFields({ o, analysis }: { o: FixtureObj; analysis: Analysis }) {
         <PowerField o={o} libW={ft?.powerW} maker={ft?.manufacturer} model={ft?.shortName || ft?.name} />
         {ft?.autoPowerSource && <p className="hint">Power filled from {ft.autoPowerSource}.</p>}
         {ft?.autoWeightSource && <p className="hint">Weight filled from {ft.autoWeightSource}.</p>}
+        {ft?.specStatus?.state === 'needs-review' && <p className="warn">Fixture specs need review: {ft.specStatus.issues[0]} Open Tools › Show data › Equipment specs.</p>}
+        {ft?.specStatus?.state === 'unavailable' && !ft.powerW && <p className="hint">No source-backed power figure found for this fixture. Power stays unknown until entered.</p>}
       </div>
       <div className="section">
         <h4>Light</h4>

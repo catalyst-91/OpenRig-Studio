@@ -32,6 +32,12 @@ export interface FixtureType {
   gdtfPath?: string // local cache file
   gdtfRid?: number
   powerW?: number
+  /** source-backed figures pinned into the project, keyed by field/basis/supply/source (engine/fixtureSpecs) */
+  specFields?: Record<string, import('../engine/fixtureSpecs').FieldRecord>
+  /** fields the show has fixed by hand; lookups never change these */
+  specPinned?: ('powerW' | 'weightKg')[]
+  /** last lookup outcome, kept with the show so reopening offline shows the same state */
+  specStatus?: { state: 'resolved' | 'needs-review' | 'unavailable'; at: string; catalogue: number; issues: string[]; proposed?: { powerW?: number; weightKg?: number } }
 }
 
 export interface TrussType {

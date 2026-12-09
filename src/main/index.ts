@@ -7,6 +7,7 @@ import { DmxEngine } from './dmx'
 import { FieldServer } from './fieldServer'
 import { LoadCellInput } from './loadCells'
 import { ConsoleLink } from './consoleLink'
+import { SpecFetcher } from './specFetch'
 import { join, basename, extname, dirname } from 'node:path'
 import { promises as fs, constants, existsSync } from 'node:fs'
 import os from 'node:os'
@@ -380,6 +381,12 @@ ipcMain.handle('gdtf:download', async (_e, rid: number, fileName: string) => {
   const buf = Buffer.from(await res.arrayBuffer())
   await fs.writeFile(target, buf)
   return { path: target, data: new Uint8Array(buf) }
+})
+
+let specFetcher: SpecFetcher | undefined
+ipcMain.handle('spec:lookup', async (_e, maker: unknown, model: unknown, sku?: unknown) => {
+  specFetcher ??= new SpecFetcher(userDir('spec-cache'))
+  try { return await specFetcher.lookup(maker, model, sku) } catch (e) { return { ok: false, docs: [], error: (e as Error).message } }
 })
 
 ipcMain.handle('gdtf:import', async (_e, name: string, data: Uint8Array) => {

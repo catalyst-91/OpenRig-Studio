@@ -542,11 +542,20 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
 <section id="equipment-specs">
   <h2>Equipment spec review</h2>
   <ol>
-    <li>Open <strong>Plot &amp; Paperwork → Equipment spec review</strong> and select a placed equipment type.</li>
+    <li>Open <strong>Tools → Show data → Equipment specs</strong> and select a placed equipment type.</li>
     <li>Compare the project figures with the current catalogue, or open a revised GDTF for a matching fixture.</li>
     <li>Review the affected objects, changed figures and resulting structural, power and patch checks. Apply only when the revision is appropriate for the show.</li>
     <li>Find previous acceptances under <strong>Accepted revisions</strong>. Use Restore points if the change needs to be rolled back.</li>
   </ol>
+  <h3>Fixture spec lookups</h3>
+  <p>When you place or import a fixture, OpenRig looks up its power and weight in the background. Placement and import finish straight away. Each product is looked up once, by its GDTF GUID or by manufacturer and model.</p>
+  <ol>
+    <li>The verified catalogue comes first. It holds manufacturer-documented figures, each with its source document, page and retrieval date.</li>
+    <li>If figures are still missing and <strong>Look up missing specs on manufacturer websites</strong> is ticked, OpenRig reads the manufacturer’s own product page or spec sheet: Robe, Martin, ETC, CHAUVET Professional, GLP and Ayrton. Only the manufacturer and product name are sent. A page that doesn’t name the product is ignored.</li>
+    <li>GDTF physical properties fill anything still unknown. Figures from the built-in database are indicative and are never applied without review.</li>
+  </ol>
+  <p>A source-backed figure fills a missing value, or replaces an estimate, automatically. Power is taken for the show’s supply voltage, set under <strong>Power</strong>. In order of preference, that is the maximum mains input, then stated consumption, then typical input, then VA, then rated current × voltage. A lamp or LED rating is recorded but never used as mains power, so a MegaPointe plans at 670 W, not its 470 W lamp rating.</p>
+  <p>Fixture spec lookups list each product as <strong>Resolved</strong>, <strong>Needs review</strong> or <strong>Unavailable</strong>. A product needs review when figures disagree, when it might be a different variant, or when a figure would change a value already in the show. Choose <strong>Use …</strong> to accept the source-backed figure, or <strong>Keep project values</strong> to pin your own. A pinned value is never changed by a lookup. <strong>Sources</strong> lists every figure seen: value, supply, document, page, published label, retrieval date, and whether it was used. Filled figures are saved in the show, so it reopens the same offline. Undo takes back a fill.</p>
 </section>
 
 <section id="issuing">

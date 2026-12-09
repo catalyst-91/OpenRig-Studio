@@ -38,6 +38,8 @@ const api = {
   gdtfList: (refresh = false) => ipcRenderer.invoke('gdtf:list', refresh),
   gdtfDownload: (rid: number, fileName: string) => ipcRenderer.invoke('gdtf:download', rid, fileName),
   gdtfLocal: (): Promise<string[]> => ipcRenderer.invoke('gdtf:local'),
+  /** Manufacturer spec pages for a product: identifiers only. */
+  specLookup: (maker: string, model: string, sku?: string): Promise<import('../main/specFetch').LookupResult> => ipcRenderer.invoke('spec:lookup', maker, model, sku),
   gdtfImport: (name: string, data: Uint8Array): Promise<string> => ipcRenderer.invoke('gdtf:import', name, data),
   autosaveWrite: (name: string, data: string) => ipcRenderer.invoke('autosave:write', name, data),
   autosaveLatest: () => ipcRenderer.invoke('autosave:latest'),

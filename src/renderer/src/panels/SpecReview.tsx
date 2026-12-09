@@ -5,6 +5,7 @@ import { saveRestorePoint } from '../lib/restorePoints'
 import { useStore } from '../lib/store'
 import type { FixtureType } from '../lib/types'
 import { Field } from './ui'
+import { SpecLookupSummary } from './SpecLookupSummary'
 
 const labels = { fixture: 'Fixture', speaker: 'Speaker and frame', truss: 'Truss', led: 'LED panel and hardware' }
 
@@ -25,6 +26,7 @@ export function SpecReview() {
   const usedBy = active ? p.objects.filter((o) => active.ids.includes(o.id)).map((o) => o.name) : []
   return <section className="section"><h4>Equipment spec review</h4>
     <p className="hint">The project keeps its equipment figures until you apply an update. Compare with the current library or open a revised GDTF for a matching fixture.</p>
+    <SpecLookupSummary />
     <div className="btns">
       <button className="btn" disabled={busy} onClick={async () => {
         setBusy(true); setMessage('')

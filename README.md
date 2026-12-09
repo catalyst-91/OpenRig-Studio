@@ -279,7 +279,9 @@ Venue rebooking moves the show to a saved venue template in an unsaved copy. Fit
 
 ## Equipment specifications
 
-Open **Plot & Paperwork → Equipment spec review** to compare the figures used in the project with the current catalogue. Fixtures, truss, speaker cabinets and frames, LED panels and their associated hardware retain their saved figures. Import a revised GDTF to compare matching fixture definitions. Review the changes to weight, power, rigging and patch before accepting. Acceptance creates a restore point and adds an entry to the project’s revision history. For older shows, the first snapshot uses the figures available when the project is opened.
+Open **Tools → Show data → Equipment specs** to compare the figures used in the project with the current catalogue. Fixtures, truss, speaker cabinets and frames, LED panels and their associated hardware retain their saved figures. Import a revised GDTF to compare matching fixture definitions. Review the changes to weight, power, rigging and patch before accepting. Acceptance creates a restore point and adds an entry to the project’s revision history. For older shows, the first snapshot uses the figures available when the project is opened.
+
+Placed and imported fixtures get their power and weight looked up in the background, once per product. The order is the verified catalogue (`src/renderer/src/library/db/verifiedSpecs.json`), then the manufacturer's own product page or spec sheet (Robe, Martin, ETC, CHAUVET Professional, GLP and Ayrton, sending identifiers only), then GDTF. Each figure keeps its source document, page, label, supply voltage and retrieval date. Missing values are filled automatically. Figures that disagree, possible variant mix-ups, and changes to values already in the show wait for review. Unknown figures stay unknown. To rebuild the catalogue from an equipment seed snapshot, run `node scripts/ingest-equipment-seed.mjs <seed.json>`.
 
 ## Project layout
 
