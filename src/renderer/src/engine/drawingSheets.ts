@@ -38,6 +38,7 @@ export interface DraftingData {
   paper?: import('./viewports').Paper
   areas?: import('./viewports').DrawingArea[]
   sections?: import('./viewports').SectionCut[]
+  symbols?: import('./symbols').SymbolDef[]
   worksheets?: import('./worksheets').Worksheet[]
   legends?: import('./worksheets').LabelLegend[]
   seating?: import('./drafting').SeatingLayout[]

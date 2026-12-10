@@ -29,7 +29,7 @@ function AnchorField({ label, value, onChange }: { label: string; value?: Anchor
     <select value={value?.objectId ?? ''} onChange={(e) => { const o = objects.find((x) => x.id === e.target.value); onChange(o ? { objectId: o.id, at: anchorsOf(o)[0] } : { at: 'point' }) }}>
       <option value="">Stage datum</option>{lost && <option value={value!.objectId}>Object removed</option>}{objects.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
     </select>
-    {object && <select aria-label={label + ' point'} value={value!.at} onChange={(e) => onChange({ objectId: object.id, at: e.target.value })}>{anchorsOf(object).map((at) => <option key={at} value={at}>{ANCHOR_LABELS[at]}</option>)}</select>}
+    {object && <select aria-label={label + ' point'} value={value!.at} onChange={(e) => onChange({ objectId: object.id, at: e.target.value })}>{anchorsOf(object).map((at) => <option key={at} value={at}>{ANCHOR_LABELS[at] ?? at.slice(2)}</option>)}</select>}
   </div></Field>
 }
 
@@ -37,7 +37,7 @@ function TagFields({ mark, set }: { mark: ViewMark; set: (fields: string[]) => v
   const object = useStore((s) => s.project.objects.find((o) => o.id === mark.from.objectId))
   if (!object) return null
   const chosen = mark.fields ?? []
-  return <div className="sheet-vis">{fieldsFor(sourceOf(object)).map((id) => <label key={id} className="chk"><input type="checkbox" checked={chosen.includes(id)} onChange={(e) => set(e.target.checked ? [...chosen, id] : chosen.filter((x) => x !== id))} />{fieldLabel(id)}</label>)}</div>
+  return <div className="sheet-vis">{fieldsFor(sourceOf(object), useStore.getState().project).map((id) => <label key={id} className="chk"><input type="checkbox" checked={chosen.includes(id)} onChange={(e) => set(e.target.checked ? [...chosen, id] : chosen.filter((x) => x !== id))} />{fieldLabel(id)}</label>)}</div>
 }
 
 /** Settings for a table placed on a sheet */

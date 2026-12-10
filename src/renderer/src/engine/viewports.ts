@@ -1,6 +1,7 @@
 // Sheet viewports: what part of the model a view shows, at what printed scale, and the marks tied to objects in it.
 import { positionHeight } from '../export/positionSheet'
 import { analyse } from './analysis'
+import { insertionPoint, symbolPoint } from './symbols'
 import { sheetContext, worksheetProblem } from './worksheets'
 import { Euler, Vector3 } from 'three'
 import type { Project, SceneObj, SpeakerType, Vec3 } from '../lib/types'
@@ -99,9 +100,9 @@ export function cutOutlines(o: SceneObj, s: SectionCut, speakers: SpeakerType[] 
   })
 }
 
-export const ANCHOR_LABELS: Record<string, string> = { point: 'Insertion point', centre: 'Centre', start: 'Start', end: 'End', hook: 'Upper hook', '-x': 'Left face', '+x': 'Right face', '-y': 'Front face', '+y': 'Back face', '-z': 'Underside', '+z': 'Top' }
+export const ANCHOR_LABELS: Record<string, string> = { insertion: 'Insertion point', point: 'Insertion point', centre: 'Centre', start: 'Start', end: 'End', hook: 'Upper hook', '-x': 'Left face', '+x': 'Right face', '-y': 'Front face', '+y': 'Back face', '-z': 'Underside', '+z': 'Top' }
 export const anchorsOf = (o: SceneObj) => o.kind === 'truss' ? o.piece === 'ring' ? ['centre'] : ['start', 'centre', 'end']
-  : o.kind === 'box' ? ['centre', '-x', '+x', '-y', '+y', '-z', '+z'] : o.kind === 'hoist' ? ['point', 'hook'] : ['point']
+  : o.kind === 'box' ? [...(o.symbol ? ['insertion', ...o.symbol.points.map((x) => 'a:' + x.name)] : []), 'centre', '-x', '+x', '-y', '+y', '-z', '+z'] : o.kind === 'hoist' ? ['point', 'hook'] : ['point']
 
 export function anchorPosition(p: Project, a?: Anchor): Vec3 | undefined {
   if (!a) return undefined
@@ -112,6 +113,8 @@ export function anchorPosition(p: Project, a?: Anchor): Vec3 | undefined {
     const [s, e] = trussEnds3(o)
     return a.at === 'start' ? s : a.at === 'end' ? e : { x: (s.x + e.x) / 2, y: (s.y + e.y) / 2, z: (s.z + e.z) / 2 }
   }
+  if (o.kind === 'box' && a.at === 'insertion') return insertionPoint(o)
+  if (a.at.startsWith('a:')) return symbolPoint(o, a.at.slice(2))
   if (o.kind === 'box' && a.at !== 'centre') {
     const axis = a.at[1] as Axis, v = new Vector3()
     v[axis] = (a.at[0] === '-' ? -1 : 1) * o.size[axis] / 2

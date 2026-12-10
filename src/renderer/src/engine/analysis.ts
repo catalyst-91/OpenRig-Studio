@@ -453,6 +453,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
       }
     } else if (o.kind === 'box' && o.role === 'load') {
       const top = { ...o.pos, z: o.pos.z + o.size.z / 2 }
+      if (o.symbol && o.weightKg <= 0) warnings.push({ id: o.id, level: 'error', text: `${o.name}: weight is not entered, so its load is missing from the rigging results.` })
       const on = o.trussMount ? attachToTruss(o, top, o.weightKg, o.name) : attachToHoist(o, top, o.weightKg) ?? attachToTruss(o, top, o.weightKg, o.name)
       if (on) attached[o.id] = on
       else if (o.pos.z - o.size.z / 2 < .3) groundKg += o.weightKg || 0

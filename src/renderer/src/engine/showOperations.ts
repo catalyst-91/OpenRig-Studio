@@ -1,3 +1,4 @@
+import { applySymbol } from './symbols'
 import { analyse } from './analysis'
 import { cableRun, type CableRoute } from './production'
 import { checkPatch } from './patchcheck'
@@ -169,6 +170,7 @@ export function simulateFailure(project: Project, failure: Failure): Impact[] {
 export interface Assembly {
   id: string; name: string; objects: SceneObj[]; fixtureTypes: FixtureType[]; speakers?: SpeakerType[]; routes: CableRoute[]; signals: SignalLink[]; labels: Record<string, string>
   layers?: Project['layers']
+  symbols?: import('./symbols').SymbolDef[]
 }
 const plus = (a: Vec3, b: Vec3) => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z })
 
@@ -180,6 +182,7 @@ export function captureAssembly(project: Project, selection: string[], name: str
   const signals = (project.preview?.signals ?? []).filter((l) => selected.has(l.from) && selected.has(l.to))
   return structuredClone({ id, name, objects, fixtureTypes, speakers: speakers.filter((s) => objects.some((o) =>
     o.kind === 'speaker' && (o.typeId === s.id || o.bumperId === s.id || speakers.find((t) => t.id === o.typeId)?.bumperId === s.id))),
+    symbols: project.drafting?.symbols?.filter((s) => objects.some((o) => o.kind === 'box' && o.symbol?.id === s.id)),
     routes, signals, layers: project.layers.filter((l) => objects.some((o) => o.layer === l.name)),
     labels: Object.fromEntries(Object.entries(project.production?.cases ?? {}).filter(([key]) => selected.has(key))) })
 }
@@ -200,6 +203,7 @@ export function insertAssembly(project: Project, assembly: Assembly, at: Vec3, i
       throw new Error('Fixture profile differs from the destination project: ' + fixture.name)
     project.fixtureTypes[fixture.id] = fixture
   }
+  for (const symbol of source.symbols ?? []) if (!project.drafting?.symbols?.some((s) => s.id === symbol.id)) ((project.drafting ??= {}).symbols ??= []).push(symbol)
   for (const layer of source.layers ?? []) if (!project.layers.some((l) => l.name === layer.name)) project.layers.push(layer)
   for (const o of source.objects) {
     const old = o.id
@@ -224,6 +228,9 @@ export function insertAssembly(project: Project, assembly: Assembly, at: Vec3, i
       if (o.apexZ != null) o.apexZ += delta.z
       for (const leg of o.legs) leg.anchor = plus(leg.anchor, delta)
     } else if (o.kind === 'box') {
+      // a copy follows this show's own version of its symbol
+      const symbol = o.symbol && project.drafting?.symbols?.find((x) => x.id === o.symbol!.id)
+      if (symbol) applySymbol(o, symbol)
       if (o.led) {
         o.led.canvasLeader = lookup(o.led.canvasLeader); o.led.canvasPortRoutes = undefined; o.led.canvasPortMode = 'auto'
       }

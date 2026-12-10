@@ -8,7 +8,7 @@ import { Field, Txt } from './ui'
 const PAGE = 100
 const write = (fn: (d: DraftingData) => void) => useStore.getState().commit((p) => { fn(p.drafting ??= {}) })
 const FieldSelect = ({ source, value, none, label, onChange }: { source: WorksheetSource; value?: FieldId; none?: string; label: string; onChange: (id?: FieldId) => void }) =>
-  <select aria-label={label} value={value ?? ''} onChange={(e) => onChange((e.target.value || undefined) as FieldId | undefined)}>{none && <option value="">{none}</option>}{fieldsFor(source).map((id) => <option key={id} value={id}>{fieldLabel(id)}</option>)}</select>
+  <select aria-label={label} value={value ?? ''} onChange={(e) => onChange((e.target.value || undefined) as FieldId | undefined)}>{none && <option value="">{none}</option>}{fieldsFor(source, useStore.getState().project).map((id) => <option key={id} value={id}>{fieldLabel(id)}</option>)}</select>
 
 function Setup({ w }: { w: Worksheet }) {
   const set = (patch: Partial<Worksheet>) => write((d) => { d.worksheets = d.worksheets?.map((x) => x.id === w.id ? { ...x, ...patch } : x) })
@@ -17,7 +17,7 @@ function Setup({ w }: { w: Worksheet }) {
   return <div className="sheet-cols"><div>
     <Field label="Name"><Txt value={w.name} onChange={(name) => name.trim() && set({ name: name.trim() })} /></Field>
     <Field label="Records"><select value={w.source} onChange={(e) => {
-      const source = e.target.value as WorksheetSource, fields = fieldsFor(source), keep = (id?: FieldId) => id && fields.includes(id) ? id : undefined
+      const source = e.target.value as WorksheetSource, fields = fieldsFor(source, useStore.getState().project), keep = (id?: FieldId) => id && fields.includes(id) ? id : undefined
       set({ source, columns: w.columns.some(keep) ? w.columns.filter(keep) : fields.slice(0, 4), editable: w.editable.filter((id) => keep(id) && canEdit(id, source)), filters: filters.filter((f) => keep(f.field)), groupBy: keep(w.groupBy), sort: keep(w.sort) })
     }}>{Object.entries(SOURCES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
     <Field label="Group by"><FieldSelect label="Group by" source={w.source} value={w.groupBy} none="No groups" onChange={(groupBy) => set({ groupBy })} /></Field>
@@ -34,7 +34,7 @@ function Setup({ w }: { w: Worksheet }) {
     <table className="draft-table ws-columns"><thead><tr><th>Field</th><th>Can edit here</th><th /></tr></thead><tbody>{w.columns.map((id, i) => <tr key={id}><td>{fieldLabel(id)}</td>
       <td>{canEdit(id, w.source) ? <input type="checkbox" aria-label={'Allow editing ' + fieldLabel(id)} checked={w.editable.includes(id)} onChange={(e) => set({ editable: e.target.checked ? [...w.editable, id] : w.editable.filter((x) => x !== id) })} /> : <span className="hint">Calculated</span>}</td>
       <td><div className="btns"><button className="btn small" aria-label="Move left" disabled={!i} onClick={() => move(i, -1)}>↑</button><button className="btn small" aria-label="Move right" disabled={i === w.columns.length - 1} onClick={() => move(i, 1)}>↓</button><button className="btn small" aria-label="Remove column" disabled={w.columns.length === 1} onClick={() => set({ columns: w.columns.filter((x) => x !== id), editable: w.editable.filter((x) => x !== id) })}>✕</button></div></td></tr>)}</tbody></table>
-    <select aria-label="Add a column" value="" onChange={(e) => set({ columns: [...w.columns, e.target.value as FieldId] })}><option value="">Add a column…</option>{fieldsFor(w.source).filter((id) => !w.columns.includes(id)).map((id) => <option key={id} value={id}>{fieldLabel(id)}</option>)}</select>
+    <select aria-label="Add a column" value="" onChange={(e) => set({ columns: [...w.columns, e.target.value as FieldId] })}><option value="">Add a column…</option>{fieldsFor(w.source, useStore.getState().project).filter((id) => !w.columns.includes(id)).map((id) => <option key={id} value={id}>{fieldLabel(id)}</option>)}</select>
   </div></div>
 }
 

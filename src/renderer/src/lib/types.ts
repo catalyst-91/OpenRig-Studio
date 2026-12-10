@@ -297,6 +297,9 @@ export interface BoxObj extends BaseObj {
   seatingGroup?: string
   seatingSection?: string
   model?: import('../library/customModels').ModelPlacement
+  /** placed from a symbol definition in drafting.symbols */
+  symbol?: import('../engine/symbols').SymbolLink
+  symbolWeight?: number
   furnitureParts?: import('../library/furniture').FurniturePart[]
   /** realistic event furniture or a person, drawn instanced (chairs, clothed tables, lectern, presenter) */
   venueModel?: VenueModel

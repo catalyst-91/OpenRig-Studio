@@ -1,5 +1,6 @@
 // ASCII DXF (R12) export in millimetres – 3D lines on named layers.
 // Opens in Vectorworks, AutoCAD, SketchUp, Soundvision, ArrayCalc, MAPP 3D, EASE Focus and most CAD tools.
+import { placedShapes } from '../engine/symbols'
 import type { Project, SpeakerType } from '../lib/types'
 import { findSpeaker, findTruss } from '../library/builtin'
 import { arrayGeometry, rotZ, trussEnds } from '../engine/analysis'
@@ -53,9 +54,17 @@ export function exportDXF(p: Project, user: SpeakerType[], opts: { audience: boo
   for (const o of p.objects) {
     const pos: P3 = [M(o.pos.x), M(o.pos.y), M(o.pos.z)]
     switch (o.kind) {
-      case 'box':
+      case 'box': {
+        const drawn = placedShapes(p, o, 'plan'), at = (q: [number, number]): P3 => { const [x, y] = drawn!.map(q); return [M(x), M(y), M(o.pos.z - o.size.z / 2)] }
+        for (const s of drawn?.shapes ?? []) {
+          if (s.kind === 'text') { d.text('SYMBOLS', at([s.x, s.y]), M(s.h * drawn!.scale), s.text); continue }
+          const pts = s.kind === 'line' ? s.points : Array.from({ length: 33 }, (_, i): [number, number] => [s.x + s.r * Math.cos(i * Math.PI / 16), s.y + s.r * Math.sin(i * Math.PI / 16)])
+          pts.slice(1).forEach((q, i) => d.line('SYMBOLS', at(pts[i]), at(q)))
+          if (s.kind === 'line' && s.closed) d.line('SYMBOLS', at(pts.at(-1)!), at(pts[0]))
+        }
         d.box(o.role === 'deck' ? 'STAGE' : o.role === 'screen' ? 'VIDEO' : 'SET', pos, [M(o.size.x), M(o.size.y), M(o.size.z)], o.rot.z)
         break
+      }
       case 'truss': {
         const t = findTruss(o.typeId)
         if (o.piece === 'ring') {

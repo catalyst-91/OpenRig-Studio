@@ -1,3 +1,4 @@
+import { placedShapes } from '../engine/symbols'
 import { Euler, Vector3 } from 'three'
 import { triangularCornerLines } from '../engine/joints'
 import { inspectCoupler } from '../engine/rigHardwareSelection'
@@ -224,7 +225,15 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
     const plan = o.kind === 'lighting' || o.kind === 'rigging' || o.kind === 'audio'
     const bend = s.led?.bendDeg ? ledBend(s) : 0
     const furniture = s.venueMarker?.kind
-    if (plan && s.shape === 'outline' && s.outline && s.outline.length > 2) {
+    const drawn = placedShapes(p, s, o.kind === 'front' || o.kind === 'side' ? o.kind : 'plan')
+    if (drawn) {
+      const at = (q: [number, number]) => { const [u, v] = drawn.map(q); return [X(u), Y(v)] }
+      out.push(`<g data-symbol="${esc(s.symbol!.id)}" fill="none" stroke="${ink}" stroke-width="0.8">` + drawn.shapes.map((h) => {
+        if (h.kind === 'line') return `<${h.closed ? 'polygon' : 'polyline'} points="${h.points.map((q) => at(q).map((v) => v.toFixed(2)).join(',')).join(' ')}"${h.fill && h.closed ? ` fill="${o.dark ? '#262a30' : '#e6e6e6'}"` : ''}/>`
+        const [cx, cy] = at([h.x, h.y]).map((v) => v.toFixed(2))
+        return h.kind === 'circle' ? `<circle cx="${cx}" cy="${cy}" r="${px(h.r * drawn.scale).toFixed(2)}"/>` : `<text x="${cx}" y="${cy}" font-size="${px(h.h * drawn.scale).toFixed(2)}" text-anchor="middle" fill="${ink}" stroke="none">${esc(h.text)}</text>`
+      }).join('') + '</g>')
+    } else if (plan && s.shape === 'outline' && s.outline && s.outline.length > 2) {
       const pts = s.outline.map((q) => `${x + px(q.x * s.size.x)},${y - px(q.y * s.size.y)}`).join(' ')
       out.push(`<polygon points="${pts}" fill="${o.dark ? '#262a30' : '#f2f2f2'}" stroke="${ink}" stroke-width="0.8" transform="rotate(${-s.rot.z} ${x} ${y})"/>`)
     } else if (plan && furniture === 'table') {

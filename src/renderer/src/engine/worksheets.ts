@@ -109,9 +109,16 @@ export const FIELDS = {
   stock: { label: 'Cable length', unit: 'm', on: ['cables'], get: (c, r) => r.route && cableRun(c.project, r.route).stockM },
   quantity: { label: 'Quantity', on: ['cables'], total: true, get: (_, r) => r.route?.quantity, set: onRoute((route, text) => { route.quantity = whole(text, 1, 'Quantity') }) }
 } satisfies Record<string, FieldDef>
-export type FieldId = keyof typeof FIELDS
-const field = (id: string): FieldDef | undefined => (FIELDS as Record<string, FieldDef>)[id]
-export const fieldsFor = (source: WorksheetSource) => (Object.keys(FIELDS) as FieldId[]).filter((id) => field(id)!.on.includes(source))
+/** model fields, plus the custom record fields of symbols as `record:Name` */
+export type FieldId = keyof typeof FIELDS | `record:${string}`
+const record = (name: string): FieldDef => ({ label: name, on: ['equipment'], get: (_, r) => r.object?.kind === 'box' ? r.object.symbol?.records[name] : undefined, set: (p, r, text) => {
+  const o = p.objects.find((x) => x.id === r.objectId)
+  if (o?.kind !== 'box' || !o.symbol || !Object.hasOwn(o.symbol.records, name)) throw new Error(name + ' is not a record field of this item.')
+  o.symbol.records[name] = text
+} })
+const field = (id: string): FieldDef | undefined => id.startsWith('record:') ? record(id.slice(7)) : Object.hasOwn(FIELDS, id) ? (FIELDS as Record<string, FieldDef>)[id] : undefined
+export const fieldsFor = (source: WorksheetSource, p?: Project): FieldId[] => [...(Object.keys(FIELDS) as FieldId[]).filter((id) => field(id)!.on.includes(source)),
+  ...(source === 'equipment' ? [...new Set((p?.drafting?.symbols ?? []).flatMap((s) => s.records.map((x) => x.name)))].map((name): FieldId => `record:${name}`) : [])]
 export const canEdit = (id: string, source: WorksheetSource) => !!field(id)?.set && !(source === 'power')
 export const fieldLabel = (id: string) => { const f = field(id); return f ? f.label + (f.unit ? ' ' + f.unit : '') : id }
 

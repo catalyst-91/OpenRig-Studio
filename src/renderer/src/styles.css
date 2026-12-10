@@ -726,3 +726,19 @@ table.keys td:first-child { width: 150px; }
 .ws-filter { display: grid; grid-template-columns: 1.4fr 1fr 1fr auto; gap: 6px; margin: 4px 0; }
 .ws-group td { background: var(--panel2, rgba(127, 127, 127, .12)); font-weight: 600; }
 .ws-total td { font-weight: 600; border-top: 1px solid var(--line); }
+
+/* resource browser and symbol editor */
+.resource-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
+.resource { display: flex; gap: 10px; align-items: flex-start; padding: 8px; border: 1px solid var(--line); border-radius: 4px; }
+.resource .hint { display: block; margin: 2px 0 4px; }
+.symbol-thumb { flex: none; background: #fff; color: #162637; border-radius: 3px; }
+.symbol-canvas { display: block; width: 100%; background: #fff; color: #162637; border-radius: 4px; margin: 6px 0; touch-action: none; user-select: none; }
+.symbol-canvas.picking { cursor: crosshair; }
+.symbol-canvas .on { stroke: #1d6fc2; stroke-width: 2.6; }
+.symbol-grid line { stroke: #e3e9ee; stroke-width: 1; }
+.symbol-body { stroke: #9fb0bf; stroke-dasharray: 5 4; pointer-events: none; }
+.symbol-ghost { fill: none; stroke: #1d6fc2; stroke-width: 1.4; stroke-dasharray: 4 3; pointer-events: none; }
+.symbol-point circle { fill: #1596ad; } .symbol-point text, .symbol-note { font-size: 11px; fill: #4a5d6d; }
+.symbol-origin { stroke: #d07a00; stroke-width: 2; fill: none; pointer-events: none; }
+.symbol-vec { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .symbol-vec .field { grid-template-columns: 1fr; }
+.symbol-record { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; margin: 4px 0; }

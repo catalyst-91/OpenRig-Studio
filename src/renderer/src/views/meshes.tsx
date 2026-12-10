@@ -463,11 +463,18 @@ export function SpeakerMesh({ o, selected, user }: { o: SpeakerArrayObj; selecte
   )
 }
 
+/** insertion and attachment points of a selected symbol */
+function SymbolMarkers({ o }: { o: BoxObj }) {
+  return <>{[{ name: '', pos: o.symbol!.insertion }, ...o.symbol!.points].map((p, i) => <mesh key={i} position={[p.pos.x * o.size.x, p.pos.y * o.size.y, p.pos.z * o.size.z]} raycast={() => {}}>
+    <sphereGeometry args={[.05, 10, 6]} /><meshBasicMaterial color={i ? '#49d5ee' : '#f1aa32'} depthTest={false} /></mesh>)}</>
+}
+
 export function BoxMesh({ o, selected }: { o: BoxObj; selected: boolean }) {
   const cabinetGeometry = useMemo(() => ledCutoutGeometry(o), [o])
   const realistic = useStore((s) => s.renderMode === 'real')
   if (o.patchEquipment) return <PatchEquipmentMesh object={o} selected={selected} />
   if (o.model) return <CustomModel o={o} selected={selected} />
+  if (o.symbol && selected) return <><SetPieceMesh o={o} selected={selected} realistic={realistic} selColor={SEL} /><SymbolMarkers o={o} /></>
   if (o.venueModel) return <VenueModelMesh o={o} selected={selected} selColor={SEL} />
   if (o.role !== 'screen') {
     const mat = o.material ?? (realistic && o.role === 'deck' ? 'marley-black' : undefined)
