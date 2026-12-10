@@ -1,10 +1,10 @@
 // The whole rig solved as one 3D frame: utilisation including buckling, motor and base reactions per load
 // case, the deflected shape in 3D, and a one-motor-failure check.
 import { useMemo, useState } from 'react'
-import type { Analysis } from '../engine/analysis'
+import { BASIS_LABEL, type Analysis } from '../engine/analysis'
 import { DESIGN_CODES, motorFailure, outOfLevel, solveFrame, type FrameResult, type MotorFailure, type OutOfLevel } from '../engine/frame3d'
 import { useStore } from '../lib/store'
-import { Field, Num, Util, UtilBar } from './ui'
+import { Field, Num, Txt, Util, UtilBar } from './ui'
 
 const kg = (v: number) => `${Math.round(v).toLocaleString('en-GB')} kg`
 
@@ -14,6 +14,7 @@ export function FrameCheck({ analysis }: { analysis: Analysis }) {
   const showDeflected = useStore((s) => s.showDeflected)
   const set = useStore((s) => s.set)
   const commit = useStore((s) => s.commit)
+  const showLinks = useStore((s) => s.showFrameLinks)
   const [level, setLevel] = useState<OutOfLevel[] | null>(null)
   const res: FrameResult = useMemo(() => solveFrame(project, analysis), [project, analysis])
   const [failures, setFailures] = useState<MotorFailure[] | null>(null)
@@ -29,11 +30,28 @@ export function FrameCheck({ analysis }: { analysis: Analysis }) {
       </select></Field>
       <p className="hint">{res.code === 'working' ? 'Unfactored loads against the manufacturer tables.' : res.code === 'ansi-e121' ? 'Allowable stress combinations: D + L, D + W, D + 0.75 L + 0.75 W and 0.6 D + W for uplift, against the working tables.' : 'Factored cases (1.35 G + 1.5 Q, 1.35 G + 1.05 Q + 1.5 W, 1.0 G + 1.5 W) against 1.5 × the working tables. Motors and deflection use the unfactored cases.'}</p>
       {res.error ? <p className="hint" style={{ color: 'var(--warn)' }}>{res.error}</p> : <>
+        <div className={'frame-verdict ' + (res.ok && !res.unresolved.length ? 'ok' : 'blocked')} role="status">
+          <b>{res.ok && !res.unresolved.length ? 'Within the entered limits' : res.unresolved.length ? 'Estimate only: ' + res.unresolved.length + ' item' + (res.unresolved.length === 1 ? '' : 's') + ' unresolved' : 'Over a limit or incomplete'}</b>
+          <span>{res.ok && !res.unresolved.length ? 'Have a competent person review the references before use.' : 'This result cannot be used as approval.'}</span>
+        </div>
+        {res.unresolved.length > 0 && <details open><summary>Unresolved ({res.unresolved.length})</summary>
+          {res.unresolved.map((u, i) => <button key={i} className="li" disabled={!u.id} onClick={() => u.id && select([u.id])}><span className="t"><span className="b" style={{ whiteSpace: 'normal' }}>{u.text}</span></span></button>)}
+        </details>}
+        <label className="chk"><input type="checkbox" checked={showLinks} onChange={(e) => set({ showFrameLinks: e.target.checked })} /> Mark joints, supports and missing ratings in 3D</label>
         <label className="chk"><input type="checkbox" checked={showDeflected} onChange={(e) => set({ showDeflected: e.target.checked })} /> Show deflected shape in 3D (exaggerated)</label>
         <p className="hint">{res.nodes} nodes · {res.cases.length} load case{res.cases.length === 1 ? '' : 's'}: {res.cases.map((c) => c.name).join(', ')}{res.cases.length === 1 ? '. Turn on weather for wind cases.' : ''}</p>
         {res.warnings.filter((w) => w.level !== 'info').slice(0, 12).map((w, i) => (
-          <div key={i} className="li" onClick={() => w.id && select([w.id])}><div className="t"><div className="b" style={{ color: w.level === 'error' ? 'var(--bad)' : 'var(--warn)' }}>{w.text}</div></div></div>
+          <div key={i} className="li" onClick={() => w.id && select([w.id])}><div className="t"><div className="b" style={{ whiteSpace: 'normal', color: w.level === 'error' ? 'var(--bad)' : 'var(--warn)' }}>{w.text}</div></div></div>
         ))}
+        <h4>Load balance</h4>
+        <div className="production-table"><table className="grid-table"><thead><tr><th>Case</th><th>Applied</th><th>Held</th><th>Out by</th></tr></thead>
+          <tbody>{res.balance.map((b) => <tr key={b.caseId} style={{ color: b.ok ? undefined : 'var(--bad)' }}><td>{caseName(b.caseId)}</td><td>{kg(-b.appliedKg.z)}</td><td>{kg(b.supportKg.z)}</td><td>{b.residualKg.toFixed(1)} kg</td></tr>)}</tbody></table></div>
+        <h4>Joints and supports</h4>
+        {res.links.map((link) => <div key={link.kind + link.id + link.name} className="frame-link">
+          <div><b>{link.name}</b><span className={'pill ' + (link.resolved ? 'ok' : 'warn')}>{link.resolved ? link.kind === 'hoist' ? 'Modelled' : 'Reference held' : 'Unresolved'}</span></div>
+          <p className="hint">{link.model}{link.need ? '. ' + link.need[0].toUpperCase() + link.need.slice(1) : ''}.</p>
+          {link.key && <Field label="Connection reference"><Txt value={project.jointReferences?.[link.key] ?? ''} onChange={(v) => commit((p) => { (p.jointReferences ??= {})[link.key!] = v })} placeholder="Part and document" /></Field>}
+        </div>)}
         <h4>Members</h4>
         {res.members.slice(0, 30).map((m) => (
           <div key={m.id} className="li" onClick={() => select([m.id])} title={`Worst in: ${caseName(m.caseId)}`}>
@@ -41,7 +59,7 @@ export function FrameCheck({ analysis }: { analysis: Analysis }) {
               <div className="a">{m.name} <span className="hint">{m.role === 'upright' ? 'upright' : 'span'}</span></div>
               {Number.isFinite(m.util) && <UtilBar u={m.util} />}
               <div className="b" style={{ whiteSpace: 'normal' }}>
-                M {m.momentKNm.toFixed(2)} / {m.allowMomentKNm.toFixed(1)} kNm · V {m.shearKN.toFixed(2)} / {m.allowShearKN.toFixed(1)} kN
+                {BASIS_LABEL[m.basis]} · M {m.momentKNm.toFixed(2)}{m.basis === 'project' || m.basis === 'indicative' ? ' / ' + m.allowMomentKNm.toFixed(1) : ''} kNm · V {m.shearKN.toFixed(2)}{m.basis === 'project' || m.basis === 'indicative' ? ' / ' + m.allowShearKN.toFixed(1) : ''} kN
                 {m.allowAxialKN ? ` · N ${m.axialKN.toFixed(1)} / ${m.allowAxialKN.toFixed(0)} kN` : ''}
                 {` · ${m.role === 'upright' ? 'sway' : 'sag'} ${m.deflectionMm.toFixed(1)} mm (limit ${m.deflectionLimitMm.toFixed(0)})`}
               </div>
@@ -98,7 +116,7 @@ export function FrameCheck({ analysis }: { analysis: Analysis }) {
             <tr key={l.hoistId} onClick={() => select([l.hoistId])} style={{ cursor: 'pointer', color: l.worstHoist?.over || (l.worstMember?.util ?? 0) > 1 ? 'var(--bad)' : undefined }}>
               <td>{l.name}</td><td>{kg(l.baseKg)} → {kg(l.raisedKg)}</td>
               <td>{l.worstHoist ? `${l.worstHoist.name} ${kg(l.worstHoist.kg)}${l.worstHoist.capacityKg ? ` of ${kg(l.worstHoist.capacityKg)}` : ''}` : '—'}</td>
-              <td>{l.worstMember ? `${l.worstMember.name} ${Math.round(l.worstMember.util * 100)}%` : '—'}</td>
+              <td>{l.worstMember ? `${l.worstMember.name} ${Math.round(l.worstMember.util * 100)}%` : l.unrated ? 'not rated' : '—'}</td>
             </tr>
           ))}</tbody>
         </table></div> : <p className="hint">No motors carry truss in this rig: it stands on uprights.</p>)}
@@ -110,9 +128,9 @@ export function FrameCheck({ analysis }: { analysis: Analysis }) {
           <tbody>{failures.map((f) => (
             <tr key={f.hoistId} onClick={() => select([f.hoistId])} style={{ cursor: 'pointer', color: f.collapses || f.worstHoist?.over || (f.worstMember?.util ?? 0) > 1 ? 'var(--bad)' : undefined }}>
               <td>{f.name}</td>
-              <td>{f.collapses ? 'No other load path: the truss drops' : f.worstHoist?.over || (f.worstMember?.util ?? 0) > 1 ? 'Overloads' : 'Holds'}</td>
+              <td>{f.collapses ? 'No other load path: the truss drops' : f.worstHoist?.over || (f.worstMember?.util ?? 0) > 1 ? 'Overloads' : f.unrated ? 'Motors hold, truss not rated' : 'Holds'}</td>
               <td>{f.worstHoist ? `${f.worstHoist.name} ${kg(f.worstHoist.kg)}${f.worstHoist.capacityKg ? ` of ${kg(f.worstHoist.capacityKg)}` : ''}` : '—'}</td>
-              <td>{f.worstMember ? `${f.worstMember.name} ${Math.round(f.worstMember.util * 100)}%` : '—'}</td>
+              <td>{f.worstMember ? `${f.worstMember.name} ${Math.round(f.worstMember.util * 100)}%` : f.unrated ? 'not rated' : '—'}</td>
             </tr>
           ))}</tbody>
         </table></div> : <p className="hint">No motors carry truss in this rig: it stands on uprights.</p>)}

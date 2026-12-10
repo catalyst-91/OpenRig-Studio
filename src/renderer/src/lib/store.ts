@@ -172,6 +172,7 @@ interface State {
   heatmap: boolean
   /** draw the 3D frame solver's deflected shape, exaggerated */
   showDeflected: boolean
+  showFrameLinks: boolean
   showExport: boolean
   alignUnderlayId?: string
   crewTab?: import('../panels/CrewPlanning').CrewTab
@@ -183,7 +184,7 @@ interface State {
   killShade?: Record<string, import('../engine/seatKills').SeatStatus>
   /** load-in step-through in 3D: the minute of the build being shown */
   buildMinute?: number
-  showTools: 'preflight' | 'revisions' | 'handover' | 'cables' | 'pick' | 'variants' | 'crew' | 'loadin' | 'field' | 'preview' | 'signals' | 'readings' | 'impact' | 'failure' | 'assemblies' | 'merge' | 'drafting' | 'drawings' | 'finder' | 'survey' | 'restore' | 'issue' | 'substitute' | 'align' | 'scale' | 'crew-planning' | 'spec-review' | 'linked-layout' | 'roof-options' | 'problem-snapshots' | 'show-day' | 'audio-patch' | 'venue-drawing' | 'sightlines' | 'timeline' | 'focus' | 'console-link' | 'generator' | 'tracking' | 'cameras' | 'forecast' | 'tech-spec' | 'sfx-safety' | 'egress' | 'field-viewer' | 'walkthrough' | 'load-cells' | 'motor-cues' | 'kinetics' | 'seat-kills' | 'noise' | 'seating-sections' | 'carbon' | 'pixel-map' | 'scripts' | 'engineer' | 'rig-changes' | null
+  showTools: 'preflight' | 'revisions' | 'handover' | 'cables' | 'pick' | 'variants' | 'crew' | 'loadin' | 'field' | 'preview' | 'signals' | 'readings' | 'impact' | 'failure' | 'assemblies' | 'merge' | 'drafting' | 'drawings' | 'finder' | 'survey' | 'restore' | 'issue' | 'substitute' | 'align' | 'scale' | 'crew-planning' | 'spec-review' | 'structural-data' | 'linked-layout' | 'roof-options' | 'problem-snapshots' | 'show-day' | 'audio-patch' | 'venue-drawing' | 'sightlines' | 'timeline' | 'focus' | 'console-link' | 'generator' | 'tracking' | 'cameras' | 'forecast' | 'tech-spec' | 'sfx-safety' | 'egress' | 'field-viewer' | 'walkthrough' | 'load-cells' | 'motor-cues' | 'kinetics' | 'seat-kills' | 'noise' | 'seating-sections' | 'carbon' | 'pixel-map' | 'scripts' | 'engineer' | 'rig-changes' | null
   showVenueTemplates: boolean
   showConsoleCompare: boolean
   cableRoute: string | null
@@ -267,6 +268,7 @@ export const useStore = create<State>((set, get) => ({
   showBeams: true,
   heatmap: false,
   showDeflected: false,
+  showFrameLinks: false,
   showExport: false,
   showTools: null,
   showVenueTemplates: false,

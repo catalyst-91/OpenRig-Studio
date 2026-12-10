@@ -1,3 +1,4 @@
+import { StructuralCatalogue } from './StructuralCatalogue'
 import { ScriptsPanel } from './ScriptsPanel'
 import { PixelMapPanel } from './PixelMapPanel'
 import { CarbonPanel } from './CarbonPanel'
@@ -206,7 +207,7 @@ const TOOL_GROUPS: [string, string[]][] = [
   ['Lighting, video & cameras', ['focus', 'console-link', 'tracking', 'cameras', 'preview']],
   ['Site & safety', ['forecast', 'noise', 'sfx-safety']],
   ['Show day & sharing', ['show-day', 'field-viewer', 'walkthrough', 'crew-planning']],
-  ['Show data', ['scripts', 'variants', 'merge', 'restore', 'substitute', 'spec-review', 'problem-snapshots']]
+  ['Show data', ['scripts', 'variants', 'merge', 'restore', 'substitute', 'spec-review', 'structural-data', 'problem-snapshots']]
 ]
 /** Planning tool groups; any tab not listed anywhere lands in "Other" so nothing goes missing. */
 export function toolGroups<T extends string>(all: T[]): (readonly [string, readonly T[]])[] {
@@ -221,7 +222,7 @@ export function ShowTools() {
   const tab = useStore((s) => s.showTools)
   const set = useStore((s) => s.set)
   const tabs = { preflight: 'Preflight', revisions: 'Revisions', handover: 'Handover', cables: 'Cable routes',
-    pick: 'Pick list', variants: 'Variants', crew: 'Crew & labels', loadin: 'Load-in', field: 'Production details', preview: 'Stage previews', signals: 'Signal schematics', readings: 'Measurements', impact: 'Change impact', failure: 'Failure drills', assemblies: 'Assemblies', merge: 'Merge shows', drafting: 'Drafting', drawings: 'Drawing sheets', finder: 'Find objects', survey: 'Venue survey', restore: 'Restore points', issue: 'Issued packs', substitute: 'Substitute equipment', align: 'Align drawings', scale: 'Print-scale proof', 'crew-planning': 'Crew planning', 'spec-review': 'Equipment specs', 'linked-layout': 'Linked layout', 'roof-options': 'Roof alternatives', 'problem-snapshots': 'Problem snapshots', 'show-day': 'Show-day desk', 'audio-patch': 'Stagebox patch', 'venue-drawing': 'Interpret venue drawings', sightlines: 'Seat view & sightlines', timeline: 'Load-in timeline', engineer: "Engineer's summary", 'rig-changes': 'What changed (revised drawing)', 'focus': 'Focus palettes', 'console-link': 'Console link', generator: 'Generator & distro', tracking: 'Tracking previz', cameras: 'Broadcast cameras', forecast: 'Weather forecast', 'tech-spec': 'Tech spec & rider', 'sfx-safety': 'SFX safety', egress: 'Crowd egress', 'field-viewer': 'Phone field viewer', 'walkthrough': 'VR & AR walk-through', 'load-cells': 'Live load cells', 'motor-cues': 'Motor cues', 'kinetics': 'Kinetic arrays', 'seat-kills': 'Seat kills & access', 'noise': 'Off-site noise', 'seating-sections': 'Seating sections', 'carbon': 'Carbon report', 'pixel-map': 'Pixel maps for content', 'scripts': 'Scripts & plugins' } as const
+    pick: 'Pick list', variants: 'Variants', crew: 'Crew & labels', loadin: 'Load-in', field: 'Production details', preview: 'Stage previews', signals: 'Signal schematics', readings: 'Measurements', impact: 'Change impact', failure: 'Failure drills', assemblies: 'Assemblies', merge: 'Merge shows', drafting: 'Drafting', drawings: 'Drawing sheets', finder: 'Find objects', survey: 'Venue survey', restore: 'Restore points', issue: 'Issued packs', substitute: 'Substitute equipment', align: 'Align drawings', scale: 'Print-scale proof', 'crew-planning': 'Crew planning', 'spec-review': 'Equipment specs', 'structural-data': 'Truss and hardware data', 'linked-layout': 'Linked layout', 'roof-options': 'Roof alternatives', 'problem-snapshots': 'Problem snapshots', 'show-day': 'Show-day desk', 'audio-patch': 'Stagebox patch', 'venue-drawing': 'Interpret venue drawings', sightlines: 'Seat view & sightlines', timeline: 'Load-in timeline', engineer: "Engineer's summary", 'rig-changes': 'What changed (revised drawing)', 'focus': 'Focus palettes', 'console-link': 'Console link', generator: 'Generator & distro', tracking: 'Tracking previz', cameras: 'Broadcast cameras', forecast: 'Weather forecast', 'tech-spec': 'Tech spec & rider', 'sfx-safety': 'SFX safety', egress: 'Crowd egress', 'field-viewer': 'Phone field viewer', 'walkthrough': 'VR & AR walk-through', 'load-cells': 'Live load cells', 'motor-cues': 'Motor cues', 'kinetics': 'Kinetic arrays', 'seat-kills': 'Seat kills & access', 'noise': 'Off-site noise', 'seating-sections': 'Seating sections', 'carbon': 'Carbon report', 'pixel-map': 'Pixel maps for content', 'scripts': 'Scripts & plugins' } as const
   type Tab = keyof typeof tabs
   const groups = toolGroups(Object.keys(tabs) as Tab[])
   const paper = PAPERWORK.some(([, ids]) => (ids as readonly string[]).includes(tab ?? ''))
@@ -267,6 +268,7 @@ export function ShowTools() {
     {tab === 'linked-layout' && <LinkedLayout />}
     {tab === 'roof-options' && <RoofAlternatives />}
     {tab === 'spec-review' && <SpecReview />}
+    {tab === 'structural-data' && <StructuralCatalogue />}
     {tab === 'crew-planning' && <CrewPlanning />}
     {tab === 'issue' && <IssuePack />}
     {tab === 'substitute' && <Substitution />}

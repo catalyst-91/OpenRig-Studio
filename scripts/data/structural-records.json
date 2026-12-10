@@ -1,0 +1,4188 @@
+{
+ "format": "openrig-structural-records",
+ "version": 1,
+ "date": "2026-12-10",
+ "records": [
+  {
+   "id": "eurotruss:FD32",
+   "maker": "Eurotruss",
+   "family": "FD32",
+   "kind": "straight",
+   "sku": "FD32",
+   "name": "FD32 ladder truss",
+   "fits": [
+    "eurotruss-fd32"
+   ],
+   "pieces": [
+    {
+     "sku": "FD32-050",
+     "lengthM": 0.5,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD32-075",
+     "lengthM": 0.75,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD32-100",
+     "lengthM": 1,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD32-150",
+     "lengthM": 1.5,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD32-200",
+     "lengthM": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD32-250",
+     "lengthM": 2.5,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD32-300",
+     "lengthM": 3,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD32-350",
+     "lengthM": 3.5,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD32-400",
+     "lengthM": 4,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    }
+   ],
+   "facts": [
+    {
+     "field": "heightMm",
+     "value": 290,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD32"
+     }
+    },
+    {
+     "field": "widthMm",
+     "value": 50,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD32"
+     }
+    },
+    {
+     "field": "mainTubeMm",
+     "value": 50,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD32"
+     }
+    },
+    {
+     "field": "mainTubeWallMm",
+     "value": 2,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD32"
+     }
+    },
+    {
+     "field": "braceTubeMm",
+     "value": 20,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD32"
+     }
+    },
+    {
+     "field": "braceTubeWallMm",
+     "value": 2,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD32"
+     }
+    },
+    {
+     "field": "massKgPerM",
+     "value": 3,
+     "unit": "kg/m",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD32"
+     }
+    },
+    {
+     "field": "alloy",
+     "value": "EN AW-6082 T6",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD32"
+     }
+    },
+    {
+     "field": "connector",
+     "value": "CS1 - CON",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD32"
+     }
+    }
+   ],
+   "loadCases": [
+    {
+     "id": "eurotruss:FD32:simple-span",
+     "type": "simple-span",
+     "rows": [
+      {
+       "spanM": 2,
+       "udlKgM": 570,
+       "centreKg": 855,
+       "thirdKg": 570,
+       "quarterKg": 380,
+       "fifthKg": 285,
+       "sagMm": {
+        "udl": 2,
+        "centre": 2,
+        "third": 3,
+        "quarter": 2,
+        "fifth": 2
+       },
+       "connectionLimited": [
+        "centre"
+       ]
+      },
+      {
+       "spanM": 3,
+       "udlKgM": 379,
+       "centreKg": 687,
+       "thirdKg": 426,
+       "quarterKg": 322,
+       "fifthKg": 262,
+       "sagMm": {
+        "udl": 6,
+        "centre": 6,
+        "third": 7,
+        "quarter": 7,
+        "fifth": 7
+       },
+       "connectionLimited": [
+        "centre",
+        "third",
+        "quarter",
+        "fifth"
+       ]
+      },
+      {
+       "spanM": 4,
+       "udlKgM": 284,
+       "centreKg": 565,
+       "thirdKg": 368,
+       "quarterKg": 286,
+       "fifthKg": 236,
+       "sagMm": {
+        "udl": 15,
+        "centre": 12,
+        "third": 13,
+        "quarter": 15,
+        "fifth": 15
+       },
+       "connectionLimited": [
+        "centre",
+        "third",
+        "quarter",
+        "fifth"
+       ]
+      },
+      {
+       "spanM": 6,
+       "udlKgM": 127,
+       "centreKg": 380,
+       "thirdKg": 282,
+       "quarterKg": 190,
+       "fifthKg": 158,
+       "sagMm": {
+        "udl": 35,
+        "centre": 28,
+        "third": 35,
+        "quarter": 33,
+        "fifth": 35
+       },
+       "connectionLimited": [
+        "third"
+       ]
+      },
+      {
+       "spanM": 8,
+       "udlKgM": 70,
+       "centreKg": 280,
+       "thirdKg": 210,
+       "quarterKg": 140,
+       "fifthKg": 117,
+       "sagMm": {
+        "udl": 62,
+        "centre": 50,
+        "third": 63,
+        "quarter": 59,
+        "fifth": 62
+       }
+      },
+      {
+       "spanM": 10,
+       "udlKgM": 44,
+       "centreKg": 219,
+       "thirdKg": 164,
+       "quarterKg": 110,
+       "fifthKg": 91,
+       "sagMm": {
+        "udl": 97,
+        "centre": 79,
+        "third": 99,
+        "quarter": 92,
+        "fifth": 97
+       }
+      }
+     ],
+     "conditions": {
+      "ansiFactor": 0.85,
+      "selfWeight": "excluded",
+      "maxUnrestrainedM": 1.2
+     },
+     "basis": "Eurocode 9, DIN EN 1991-1-1",
+     "notes": [
+      "The leaflet does not say whether self weight is included. Adding the published self weight gives a constant bending limit across the long spans, so the loads are treated as additional to self weight.",
+      "Full values need the main tube held sideways at no more than 1200 mm.",
+      "Marked values are limited by shear and moment together at the connection."
+     ],
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "Loading Charts"
+     }
+    }
+   ],
+   "unknown": [
+    "uprightCapacity",
+    "weakAxisCapacity",
+    "torsionCapacity",
+    "lateralLoadCapacity",
+    "pieceMass"
+   ],
+   "notes": []
+  },
+  {
+   "id": "eurotruss:FD33",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "straight",
+   "sku": "FD33",
+   "name": "FD33 triangle truss",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "pieces": [
+    {
+     "sku": "FD33-025A",
+     "lengthM": 0.25,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD33-050",
+     "lengthM": 0.5,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD33-075",
+     "lengthM": 0.75,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD33-100",
+     "lengthM": 1,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD33-150",
+     "lengthM": 1.5,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD33-200",
+     "lengthM": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD33-250",
+     "lengthM": 2.5,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD33-300",
+     "lengthM": 3,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD33-350",
+     "lengthM": 3.5,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD33-400",
+     "lengthM": 4,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    }
+   ],
+   "facts": [
+    {
+     "field": "heightMm",
+     "value": 258,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD33"
+     }
+    },
+    {
+     "field": "widthMm",
+     "value": 290,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD33"
+     }
+    },
+    {
+     "field": "mainTubeMm",
+     "value": 50,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD33"
+     }
+    },
+    {
+     "field": "mainTubeWallMm",
+     "value": 2,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD33"
+     }
+    },
+    {
+     "field": "braceTubeMm",
+     "value": 20,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD33"
+     }
+    },
+    {
+     "field": "braceTubeWallMm",
+     "value": 2,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD33"
+     }
+    },
+    {
+     "field": "massKgPerM",
+     "value": 4.4,
+     "unit": "kg/m",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD33"
+     }
+    },
+    {
+     "field": "alloy",
+     "value": "EN AW-6082 T6",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD33"
+     }
+    },
+    {
+     "field": "connector",
+     "value": "CS1 - CON",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD33"
+     }
+    },
+    {
+     "field": "massKgPerM",
+     "value": 4.5,
+     "unit": "kg/m",
+     "source": {
+      "url": "https://www.eurotruss.com/product/fd33/",
+      "retrieved": "2026-12-10",
+      "label": "Weight"
+     }
+    }
+   ],
+   "loadCases": [
+    {
+     "id": "eurotruss:FD33:simple-span",
+     "type": "simple-span",
+     "rows": [
+      {
+       "spanM": 3,
+       "udlKgM": 444,
+       "centreKg": 667,
+       "thirdKg": 500,
+       "quarterKg": 333,
+       "fifthKg": 278,
+       "sagMm": {
+        "udl": 7,
+        "centre": 6,
+        "third": 8,
+        "quarter": 7,
+        "fifth": 8
+       }
+      },
+      {
+       "spanM": 5,
+       "udlKgM": 157,
+       "centreKg": 393,
+       "thirdKg": 295,
+       "quarterKg": 197,
+       "fifthKg": 164,
+       "sagMm": {
+        "udl": 21,
+        "centre": 17,
+        "third": 21,
+        "quarter": 20,
+        "fifth": 21
+       }
+      },
+      {
+       "spanM": 8,
+       "udlKgM": 59,
+       "centreKg": 236,
+       "thirdKg": 177,
+       "quarterKg": 118,
+       "fifthKg": 98,
+       "sagMm": {
+        "udl": 53,
+        "centre": 43,
+        "third": 54,
+        "quarter": 51,
+        "fifth": 53
+       }
+      },
+      {
+       "spanM": 10,
+       "udlKgM": 36,
+       "centreKg": 182,
+       "thirdKg": 136,
+       "quarterKg": 91,
+       "fifthKg": 76,
+       "sagMm": {
+        "udl": 83,
+        "centre": 68,
+        "third": 85,
+        "quarter": 80,
+        "fifth": 84
+       }
+      },
+      {
+       "spanM": 11,
+       "udlKgM": 29,
+       "centreKg": 161,
+       "thirdKg": 121,
+       "quarterKg": 81,
+       "fifthKg": 67,
+       "sagMm": {
+        "centre": 83,
+        "third": 103,
+        "quarter": 97,
+        "fifth": 102
+       }
+      },
+      {
+       "spanM": 12,
+       "udlKgM": 24,
+       "centreKg": 144,
+       "thirdKg": 108,
+       "quarterKg": 72,
+       "fifthKg": 60,
+       "sagMm": {
+        "udl": 120,
+        "centre": 100,
+        "third": 123,
+        "quarter": 115,
+        "fifth": 121
+       }
+      }
+     ],
+     "conditions": {
+      "ansiFactor": 0.85,
+      "selfWeight": "excluded"
+     },
+     "basis": "Eurocode 9, DIN EN 1991-1-1",
+     "notes": [
+      "The leaflet does not say whether self weight is included. Adding the published self weight gives a constant bending limit across the long spans, so the loads are treated as additional to self weight.",
+      "The orientation (apex up or down) is not stated for this table.",
+      "The 11 m UDL sag is printed as 1 mm, which is inconsistent with the rows either side. It is left unknown."
+     ],
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "Loading Charts"
+     }
+    }
+   ],
+   "unknown": [
+    "uprightCapacity",
+    "weakAxisCapacity",
+    "torsionCapacity",
+    "lateralLoadCapacity",
+    "pieceMass"
+   ],
+   "notes": []
+  },
+  {
+   "id": "eurotruss:FD34",
+   "maker": "Eurotruss",
+   "family": "FD34",
+   "kind": "straight",
+   "sku": "FD34",
+   "name": "FD34 square truss",
+   "fits": [
+    "eurotruss-fd34"
+   ],
+   "pieces": [
+    {
+     "sku": "FD34-025A",
+     "lengthM": 0.25,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD34-029",
+     "lengthM": 0.29,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD34-050",
+     "lengthM": 0.5,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD34-075",
+     "lengthM": 0.75,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD34-100",
+     "lengthM": 1,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD34-150",
+     "lengthM": 1.5,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD34-200",
+     "lengthM": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD34-250",
+     "lengthM": 2.5,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD34-300",
+     "lengthM": 3,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD34-350",
+     "lengthM": 3.5,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    },
+    {
+     "sku": "FD34-400",
+     "lengthM": 4,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Productcode"
+     }
+    }
+   ],
+   "facts": [
+    {
+     "field": "heightMm",
+     "value": 290,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD34"
+     }
+    },
+    {
+     "field": "widthMm",
+     "value": 290,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD34"
+     }
+    },
+    {
+     "field": "mainTubeMm",
+     "value": 50,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD34"
+     }
+    },
+    {
+     "field": "mainTubeWallMm",
+     "value": 2,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD34"
+     }
+    },
+    {
+     "field": "braceTubeMm",
+     "value": 20,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD34"
+     }
+    },
+    {
+     "field": "braceTubeWallMm",
+     "value": 2,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD34"
+     }
+    },
+    {
+     "field": "massKgPerM",
+     "value": 6,
+     "unit": "kg/m",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD34"
+     }
+    },
+    {
+     "field": "alloy",
+     "value": "EN AW-6082 T6",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD34"
+     }
+    },
+    {
+     "field": "connector",
+     "value": "CS1 - CON",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Specifications FD34"
+     }
+    }
+   ],
+   "loadCases": [
+    {
+     "id": "eurotruss:FD34:simple-span",
+     "type": "simple-span",
+     "rows": [
+      {
+       "spanM": 6,
+       "udlKgM": 254,
+       "centreKg": 761,
+       "thirdKg": 565,
+       "quarterKg": 380,
+       "fifthKg": 317,
+       "sagMm": {
+        "udl": 35,
+        "centre": 28,
+        "third": 35,
+        "quarter": 33,
+        "fifth": 35
+       }
+      },
+      {
+       "spanM": 9,
+       "udlKgM": 110,
+       "centreKg": 494,
+       "thirdKg": 370,
+       "quarterKg": 247,
+       "fifthKg": 206,
+       "sagMm": {
+        "udl": 78,
+        "centre": 63,
+        "third": 80,
+        "quarter": 74,
+        "fifth": 78
+       }
+      },
+      {
+       "spanM": 12,
+       "udlKgM": 59,
+       "centreKg": 356,
+       "thirdKg": 267,
+       "quarterKg": 178,
+       "fifthKg": 149,
+       "sagMm": {
+        "udl": 139,
+        "centre": 114,
+        "third": 142,
+        "quarter": 133,
+        "fifth": 141
+       }
+      },
+      {
+       "spanM": 14,
+       "udlKgM": 42,
+       "centreKg": 296,
+       "thirdKg": 222,
+       "quarterKg": 148,
+       "fifthKg": 123,
+       "sagMm": {
+        "udl": 190,
+        "centre": 157,
+        "third": 194,
+        "quarter": 182,
+        "fifth": 192
+       }
+      },
+      {
+       "spanM": 15,
+       "udlKgM": 36,
+       "centreKg": 271,
+       "thirdKg": 203,
+       "quarterKg": 135,
+       "fifthKg": 113,
+       "sagMm": {
+        "udl": 219,
+        "centre": 181,
+        "third": 223,
+        "quarter": 210,
+        "fifth": 221
+       }
+      },
+      {
+       "spanM": 16,
+       "udlKgM": 31,
+       "centreKg": 249,
+       "thirdKg": 187,
+       "quarterKg": 124,
+       "fifthKg": 104,
+       "sagMm": {
+        "udl": 250,
+        "centre": 208,
+        "third": 254,
+        "quarter": 239,
+        "fifth": 251
+       }
+      }
+     ],
+     "conditions": {
+      "ansiFactor": 0.85,
+      "selfWeight": "excluded"
+     },
+     "basis": "Eurocode 9, DIN EN 1991-1-1",
+     "notes": [
+      "The leaflet does not say whether self weight is included. Adding the published self weight gives a constant bending limit across the long spans, so the loads are treated as additional to self weight."
+     ],
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "Loading Charts"
+     }
+    },
+    {
+     "id": "eurotruss:FD34:cantilever",
+     "type": "cantilever",
+     "rows": [
+      {
+       "lengthM": 0.5,
+       "pointKg": 1142.4,
+       "udlKgM": 2284.9
+      },
+      {
+       "lengthM": 1,
+       "pointKg": 1139.8,
+       "udlKgM": 1139.8
+      },
+      {
+       "lengthM": 1.5,
+       "pointKg": 772.1,
+       "udlKgM": 758.1
+      },
+      {
+       "lengthM": 2,
+       "pointKg": 576.5,
+       "udlKgM": 567.2
+      },
+      {
+       "lengthM": 2.5,
+       "pointKg": 458.5,
+       "udlKgM": 366.8
+      },
+      {
+       "lengthM": 3,
+       "pointKg": 379.4,
+       "udlKgM": 252.9
+      },
+      {
+       "lengthM": 3.5,
+       "pointKg": 322.5,
+       "udlKgM": 184.3
+      }
+     ],
+     "basis": "Characteristic loads, Expo Engineering GmbH",
+     "reviewOnly": "The sheet also limits the support reaction B to 2.5 kN, which its own table exceeds. Ask Eurotruss which applies before using it.",
+     "notes": [
+      "Loads must enter at the bracing nodes. The back span must be at least twice the cantilever and held against uplift."
+     ],
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/04/17561-Loads-FD34.pdf#page=1",
+      "retrieved": "2026-12-10",
+      "page": 1,
+      "label": "Cantilever Loads"
+     }
+    }
+   ],
+   "unknown": [
+    "uprightCapacity",
+    "weakAxisCapacity",
+    "torsionCapacity",
+    "lateralLoadCapacity",
+    "pieceMass"
+   ],
+   "notes": []
+  },
+  {
+   "id": "eurotruss:FD/HD32 L45/H",
+   "maker": "Eurotruss",
+   "family": "FD32",
+   "kind": "corner",
+   "sku": "FD/HD32 L45/H",
+   "name": "2-way horizontal corner 45°",
+   "fits": [
+    "eurotruss-fd32"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 1000,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD32 L45/H"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD32 L45/H"
+     }
+    },
+    {
+     "field": "angleDeg",
+     "value": 45,
+     "unit": "°",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD32 L45/H"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD32 L60/H",
+   "maker": "Eurotruss",
+   "family": "FD32",
+   "kind": "corner",
+   "sku": "FD/HD32 L60/H",
+   "name": "2-way horizontal corner 60°",
+   "fits": [
+    "eurotruss-fd32"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 1000,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD32 L60/H"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD32 L60/H"
+     }
+    },
+    {
+     "field": "angleDeg",
+     "value": 60,
+     "unit": "°",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD32 L60/H"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD32 L90/H",
+   "maker": "Eurotruss",
+   "family": "FD32",
+   "kind": "corner",
+   "sku": "FD/HD32 L90/H",
+   "name": "2-way horizontal corner 90°",
+   "fits": [
+    "eurotruss-fd32"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD32 L90/H"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD32 L90/H"
+     }
+    },
+    {
+     "field": "angleDeg",
+     "value": 90,
+     "unit": "°",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD32 L90/H"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD32 L120/H",
+   "maker": "Eurotruss",
+   "family": "FD32",
+   "kind": "corner",
+   "sku": "FD/HD32 L120/H",
+   "name": "2-way horizontal corner 120°",
+   "fits": [
+    "eurotruss-fd32"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD32 L120/H"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD32 L120/H"
+     }
+    },
+    {
+     "field": "angleDeg",
+     "value": 120,
+     "unit": "°",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD32 L120/H"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD32 L135/H",
+   "maker": "Eurotruss",
+   "family": "FD32",
+   "kind": "corner",
+   "sku": "FD/HD32 L135/H",
+   "name": "2-way horizontal corner 135°",
+   "fits": [
+    "eurotruss-fd32"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD32 L135/H"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD32 L135/H"
+     }
+    },
+    {
+     "field": "angleDeg",
+     "value": 135,
+     "unit": "°",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD32 L135/H"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD32 T/H",
+   "maker": "Eurotruss",
+   "family": "FD32",
+   "kind": "corner",
+   "sku": "FD/HD32 T/H",
+   "name": "3-way horizontal T-joint",
+   "fits": [
+    "eurotruss-fd32"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD32 T/H"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 3,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD32 T/H"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD32 X/H",
+   "maker": "Eurotruss",
+   "family": "FD32",
+   "kind": "corner",
+   "sku": "FD/HD32 X/H",
+   "name": "4-way horizontal X-joint",
+   "fits": [
+    "eurotruss-fd32"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD32 X/H"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 4,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD32 X/H"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD32 L45/V",
+   "maker": "Eurotruss",
+   "family": "FD32",
+   "kind": "corner",
+   "sku": "FD/HD32 L45/V",
+   "name": "2-way vertical corner 45°",
+   "fits": [
+    "eurotruss-fd32"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 1000,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD32 L45/V"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD32 L45/V"
+     }
+    },
+    {
+     "field": "angleDeg",
+     "value": 45,
+     "unit": "°",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD32 L45/V"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD32 L60/V",
+   "maker": "Eurotruss",
+   "family": "FD32",
+   "kind": "corner",
+   "sku": "FD/HD32 L60/V",
+   "name": "2-way vertical corner 60°",
+   "fits": [
+    "eurotruss-fd32"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 1000,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD32 L60/V"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD32 L60/V"
+     }
+    },
+    {
+     "field": "angleDeg",
+     "value": 60,
+     "unit": "°",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD32 L60/V"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD32 L90/V",
+   "maker": "Eurotruss",
+   "family": "FD32",
+   "kind": "corner",
+   "sku": "FD/HD32 L90/V",
+   "name": "2-way vertical corner 90°",
+   "fits": [
+    "eurotruss-fd32"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD32 L90/V"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD32 L90/V"
+     }
+    },
+    {
+     "field": "angleDeg",
+     "value": 90,
+     "unit": "°",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD32 L90/V"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD32 L120/V",
+   "maker": "Eurotruss",
+   "family": "FD32",
+   "kind": "corner",
+   "sku": "FD/HD32 L120/V",
+   "name": "2-way vertical corner 120°",
+   "fits": [
+    "eurotruss-fd32"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD32 L120/V"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD32 L120/V"
+     }
+    },
+    {
+     "field": "angleDeg",
+     "value": 120,
+     "unit": "°",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD32 L120/V"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD32 L135/V",
+   "maker": "Eurotruss",
+   "family": "FD32",
+   "kind": "corner",
+   "sku": "FD/HD32 L135/V",
+   "name": "2-way vertical corner 135°",
+   "fits": [
+    "eurotruss-fd32"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD32 L135/V"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD32 L135/V"
+     }
+    },
+    {
+     "field": "angleDeg",
+     "value": 135,
+     "unit": "°",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD32 L135/V"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD32 T/V",
+   "maker": "Eurotruss",
+   "family": "FD32",
+   "kind": "corner",
+   "sku": "FD/HD32 T/V",
+   "name": "3-way vertical T-joint",
+   "fits": [
+    "eurotruss-fd32"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD32 T/V"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 3,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD32 T/V"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD32 X/V",
+   "maker": "Eurotruss",
+   "family": "FD32",
+   "kind": "corner",
+   "sku": "FD/HD32 X/V",
+   "name": "4-way vertical X-joint",
+   "fits": [
+    "eurotruss-fd32"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD32 X/V"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 4,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD32-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD32 X/V"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-L45",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-L45",
+   "name": "2-way corner 45°",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 1000,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-L45"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-L45"
+     }
+    },
+    {
+     "field": "angleDeg",
+     "value": 45,
+     "unit": "°",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-L45"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-L60",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-L60",
+   "name": "2-way corner 60°",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 1000,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-L60"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-L60"
+     }
+    },
+    {
+     "field": "angleDeg",
+     "value": 60,
+     "unit": "°",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-L60"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-L90",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-L90",
+   "name": "2-way corner 90°",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-L90"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-L90"
+     }
+    },
+    {
+     "field": "angleDeg",
+     "value": 90,
+     "unit": "°",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-L90"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-L120",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-L120",
+   "name": "2-way corner 120°",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-L120"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-L120"
+     }
+    },
+    {
+     "field": "angleDeg",
+     "value": 120,
+     "unit": "°",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-L120"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-L135",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-L135",
+   "name": "2-way corner 135°",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-L135"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-L135"
+     }
+    },
+    {
+     "field": "angleDeg",
+     "value": 135,
+     "unit": "°",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-L135"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-U90",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-U90",
+   "name": "2-way corner 90° up",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-U90"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-U90"
+     }
+    },
+    {
+     "field": "angleDeg",
+     "value": 90,
+     "unit": "°",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-U90"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-D90",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-D90",
+   "name": "2-way corner 90° down",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-D90"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 2,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-D90"
+     }
+    },
+    {
+     "field": "angleDeg",
+     "value": 90,
+     "unit": "°",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "FD/HD33-D90"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-T",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-T",
+   "name": "3-way T-joint",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD33-T"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 3,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD33-T"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-LDU/R",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-LDU/R",
+   "name": "4-way corner 90° up and down, right",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD33-LDU/R"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 4,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD33-LDU/R"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-LDU/L",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-LDU/L",
+   "name": "4-way corner 90° up and down, left",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD33-LDU/L"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 4,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD33-LDU/L"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-X",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-X",
+   "name": "4-way X-joint",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD33-X"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 4,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD33-X"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-050UD",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-050UD",
+   "name": "4-way up and down",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD33-050UD"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 4,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD33-050UD"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-TDU/L",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-TDU/L",
+   "name": "5-way T-joint up and down, left",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD33-TDU/L"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 5,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD33-TDU/L"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-TDU/R",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-TDU/R",
+   "name": "5-way T-joint up and down, right",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD33-TDU/R"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 5,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD33-TDU/R"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-XUD",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-XUD",
+   "name": "6-way X-joint up and down",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD33-XUD"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 6,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=3",
+      "retrieved": "2026-12-10",
+      "page": 3,
+      "label": "FD/HD33-XUD"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-LU/L",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-LU/L",
+   "name": "3-way corner 90° up, left (two tubes up)",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=4",
+      "retrieved": "2026-12-10",
+      "page": 4,
+      "label": "FD/HD33-LU/L"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 3,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=4",
+      "retrieved": "2026-12-10",
+      "page": 4,
+      "label": "FD/HD33-LU/L"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-LU/R",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-LU/R",
+   "name": "3-way corner 90° up, right (two tubes up)",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=4",
+      "retrieved": "2026-12-10",
+      "page": 4,
+      "label": "FD/HD33-LU/R"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 3,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=4",
+      "retrieved": "2026-12-10",
+      "page": 4,
+      "label": "FD/HD33-LU/R"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-050U",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-050U",
+   "name": "3-way 50 cm with up (two tubes up)",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=4",
+      "retrieved": "2026-12-10",
+      "page": 4,
+      "label": "FD/HD33-050U"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 3,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=4",
+      "retrieved": "2026-12-10",
+      "page": 4,
+      "label": "FD/HD33-050U"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-X-TU/R",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-X-TU/R",
+   "name": "4-way T-joint up, right (two tubes up)",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=4",
+      "retrieved": "2026-12-10",
+      "page": 4,
+      "label": "FD/HD33-X-TU/R"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 4,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=4",
+      "retrieved": "2026-12-10",
+      "page": 4,
+      "label": "FD/HD33-X-TU/R"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-TU/L",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-TU/L",
+   "name": "4-way T-joint up, left (two tubes up)",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=4",
+      "retrieved": "2026-12-10",
+      "page": 4,
+      "label": "FD/HD33-TU/L"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 4,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=4",
+      "retrieved": "2026-12-10",
+      "page": 4,
+      "label": "FD/HD33-TU/L"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-XU",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-XU",
+   "name": "5-way X-joint with up (two tubes up)",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=4",
+      "retrieved": "2026-12-10",
+      "page": 4,
+      "label": "FD/HD33-XU"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 5,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=4",
+      "retrieved": "2026-12-10",
+      "page": 4,
+      "label": "FD/HD33-XU"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-LD/L",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-LD/L",
+   "name": "3-way corner 90° down, left (two tubes down)",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=5",
+      "retrieved": "2026-12-10",
+      "page": 5,
+      "label": "FD/HD33-LD/L"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 3,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=5",
+      "retrieved": "2026-12-10",
+      "page": 5,
+      "label": "FD/HD33-LD/L"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-LD/R",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-LD/R",
+   "name": "3-way corner 90° down, right (two tubes down)",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=5",
+      "retrieved": "2026-12-10",
+      "page": 5,
+      "label": "FD/HD33-LD/R"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 3,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=5",
+      "retrieved": "2026-12-10",
+      "page": 5,
+      "label": "FD/HD33-LD/R"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-050D",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-050D",
+   "name": "3-way 50 cm with down (two tubes down)",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=5",
+      "retrieved": "2026-12-10",
+      "page": 5,
+      "label": "FD/HD33-050D"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 3,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=5",
+      "retrieved": "2026-12-10",
+      "page": 5,
+      "label": "FD/HD33-050D"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-TD/L",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-TD/L",
+   "name": "4-way T-joint down, left (two tubes down)",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=5",
+      "retrieved": "2026-12-10",
+      "page": 5,
+      "label": "FD/HD33-TD/L"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 4,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=5",
+      "retrieved": "2026-12-10",
+      "page": 5,
+      "label": "FD/HD33-TD/L"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-TD/R",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-TD/R",
+   "name": "4-way T-joint down, right (two tubes down)",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=5",
+      "retrieved": "2026-12-10",
+      "page": 5,
+      "label": "FD/HD33-TD/R"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 4,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=5",
+      "retrieved": "2026-12-10",
+      "page": 5,
+      "label": "FD/HD33-TD/R"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "eurotruss:FD/HD33-XD",
+   "maker": "Eurotruss",
+   "family": "FD33",
+   "kind": "corner",
+   "sku": "FD/HD33-XD",
+   "name": "5-way X-joint with down (two tubes down)",
+   "fits": [
+    "eurotruss-fd33"
+   ],
+   "facts": [
+    {
+     "field": "legMm",
+     "value": 500,
+     "unit": "mm",
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=5",
+      "retrieved": "2026-12-10",
+      "page": 5,
+      "label": "FD/HD33-XD"
+     }
+    },
+    {
+     "field": "ways",
+     "value": 5,
+     "source": {
+      "url": "https://www.eurotruss.com/wp-content/uploads/2016/07/FDHD33-Fixed-Corners-Eurotruss.pdf#page=5",
+      "retrieved": "2026-12-10",
+      "page": 5,
+      "label": "FD/HD33-XD"
+     }
+    }
+   ],
+   "loadCases": [],
+   "unknown": [
+    "massKg",
+    "jointMomentCapacity",
+    "jointShearCapacity",
+    "jointRotationalStiffness"
+   ],
+   "notes": [
+    "The leaflet lists one code for the FD and HD versions. Confirm which was supplied."
+   ]
+  },
+  {
+   "id": "doughty:T57100",
+   "maker": "Doughty",
+   "family": "Swivel coupler",
+   "kind": "coupler",
+   "sku": "T57100",
+   "name": "Swivel coupler, polished",
+   "couplerKind": "swivel",
+   "facts": [
+    {
+     "field": "tubeMinMm",
+     "value": 48,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=23",
+      "retrieved": "2026-12-10",
+      "page": 23,
+      "label": "T57100",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeMaxMm",
+     "value": 51,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=23",
+      "retrieved": "2026-12-10",
+      "page": 23,
+      "label": "T57100",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeCentresMm",
+     "value": 110,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=23",
+      "retrieved": "2026-12-10",
+      "page": 23,
+      "label": "T57100",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "clampWidthMm",
+     "value": 50,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=23",
+      "retrieved": "2026-12-10",
+      "page": 23,
+      "label": "T57100",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "massKg",
+     "value": 1.33,
+     "unit": "kg",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=23",
+      "retrieved": "2026-12-10",
+      "page": 23,
+      "label": "T57100",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "maxTorqueNm",
+     "value": 30,
+     "unit": "N·m",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=23",
+      "retrieved": "2026-12-10",
+      "page": 23,
+      "label": "T57100",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "loadCases": [
+    {
+     "id": "doughty:T57100:wll",
+     "type": "wll",
+     "liftingKg": 375,
+     "staticKg": 750,
+     "direction": "straight-pull",
+     "basis": "8:1 lifting, 4:1 static",
+     "notes": [
+      "Applies only to a straight pull away from the tube.",
+      "Load along the tube relies on friction and torque and can significantly reduce the rating (manual p.13).",
+      "The data sheet page quotes 750 kg at 5:1; the loading table quotes it at 4:1."
+     ],
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Loading Table",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "unknown": [
+    "alongTubeCapacity",
+    "torsionCapacity",
+    "stiffness"
+   ],
+   "notes": []
+  },
+  {
+   "id": "doughty:T57110",
+   "maker": "Doughty",
+   "family": "Swivel coupler",
+   "kind": "coupler",
+   "sku": "T57110",
+   "name": "Swivel coupler, black",
+   "couplerKind": "swivel",
+   "facts": [
+    {
+     "field": "tubeMinMm",
+     "value": 48,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=23",
+      "retrieved": "2026-12-10",
+      "page": 23,
+      "label": "T57110",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeMaxMm",
+     "value": 51,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=23",
+      "retrieved": "2026-12-10",
+      "page": 23,
+      "label": "T57110",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeCentresMm",
+     "value": 110,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=23",
+      "retrieved": "2026-12-10",
+      "page": 23,
+      "label": "T57110",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "clampWidthMm",
+     "value": 50,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=23",
+      "retrieved": "2026-12-10",
+      "page": 23,
+      "label": "T57110",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "massKg",
+     "value": 1.33,
+     "unit": "kg",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=23",
+      "retrieved": "2026-12-10",
+      "page": 23,
+      "label": "T57110",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "maxTorqueNm",
+     "value": 30,
+     "unit": "N·m",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=23",
+      "retrieved": "2026-12-10",
+      "page": 23,
+      "label": "T57110",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "loadCases": [
+    {
+     "id": "doughty:T57110:wll",
+     "type": "wll",
+     "liftingKg": 375,
+     "staticKg": 750,
+     "direction": "straight-pull",
+     "basis": "8:1 lifting, 4:1 static",
+     "notes": [
+      "Applies only to a straight pull away from the tube.",
+      "Load along the tube relies on friction and torque and can significantly reduce the rating (manual p.13).",
+      "The data sheet page quotes 750 kg at 5:1; the loading table quotes it at 4:1."
+     ],
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Loading Table",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "unknown": [
+    "alongTubeCapacity",
+    "torsionCapacity",
+    "stiffness"
+   ],
+   "notes": []
+  },
+  {
+   "id": "doughty:T57102",
+   "maker": "Doughty",
+   "family": "90° fixed coupler",
+   "kind": "coupler",
+   "sku": "T57102",
+   "name": "90° fixed coupler, polished",
+   "couplerKind": "fixed",
+   "facts": [
+    {
+     "field": "tubeMinMm",
+     "value": 48,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=24",
+      "retrieved": "2026-12-10",
+      "page": 24,
+      "label": "T57102",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeMaxMm",
+     "value": 51,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=24",
+      "retrieved": "2026-12-10",
+      "page": 24,
+      "label": "T57102",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeCentresMm",
+     "value": 110,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=24",
+      "retrieved": "2026-12-10",
+      "page": 24,
+      "label": "T57102",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "clampWidthMm",
+     "value": 50,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=24",
+      "retrieved": "2026-12-10",
+      "page": 24,
+      "label": "T57102",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "massKg",
+     "value": 1.33,
+     "unit": "kg",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=24",
+      "retrieved": "2026-12-10",
+      "page": 24,
+      "label": "T57102",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "maxTorqueNm",
+     "value": 30,
+     "unit": "N·m",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=24",
+      "retrieved": "2026-12-10",
+      "page": 24,
+      "label": "T57102",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "loadCases": [
+    {
+     "id": "doughty:T57102:wll",
+     "type": "wll",
+     "liftingKg": 375,
+     "staticKg": 750,
+     "direction": "straight-pull",
+     "basis": "8:1 lifting, 4:1 static",
+     "notes": [
+      "Applies only to a straight pull away from the tube.",
+      "Load along the tube relies on friction and torque and can significantly reduce the rating (manual p.13).",
+      "The data sheet page quotes 750 kg at 5:1; the loading table quotes it at 4:1."
+     ],
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Loading Table",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "unknown": [
+    "alongTubeCapacity",
+    "torsionCapacity",
+    "stiffness"
+   ],
+   "notes": []
+  },
+  {
+   "id": "doughty:T57112",
+   "maker": "Doughty",
+   "family": "90° fixed coupler",
+   "kind": "coupler",
+   "sku": "T57112",
+   "name": "90° fixed coupler, black",
+   "couplerKind": "fixed",
+   "facts": [
+    {
+     "field": "tubeMinMm",
+     "value": 48,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=24",
+      "retrieved": "2026-12-10",
+      "page": 24,
+      "label": "T57112",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeMaxMm",
+     "value": 51,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=24",
+      "retrieved": "2026-12-10",
+      "page": 24,
+      "label": "T57112",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeCentresMm",
+     "value": 110,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=24",
+      "retrieved": "2026-12-10",
+      "page": 24,
+      "label": "T57112",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "clampWidthMm",
+     "value": 50,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=24",
+      "retrieved": "2026-12-10",
+      "page": 24,
+      "label": "T57112",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "massKg",
+     "value": 1.33,
+     "unit": "kg",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=24",
+      "retrieved": "2026-12-10",
+      "page": 24,
+      "label": "T57112",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "maxTorqueNm",
+     "value": 30,
+     "unit": "N·m",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=24",
+      "retrieved": "2026-12-10",
+      "page": 24,
+      "label": "T57112",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "loadCases": [
+    {
+     "id": "doughty:T57112:wll",
+     "type": "wll",
+     "liftingKg": 375,
+     "staticKg": 750,
+     "direction": "straight-pull",
+     "basis": "8:1 lifting, 4:1 static",
+     "notes": [
+      "Applies only to a straight pull away from the tube.",
+      "Load along the tube relies on friction and torque and can significantly reduce the rating (manual p.13).",
+      "The data sheet page quotes 750 kg at 5:1; the loading table quotes it at 4:1."
+     ],
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Loading Table",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "unknown": [
+    "alongTubeCapacity",
+    "torsionCapacity",
+    "stiffness"
+   ],
+   "notes": []
+  },
+  {
+   "id": "doughty:T57104",
+   "maker": "Doughty",
+   "family": "Parallel coupler",
+   "kind": "coupler",
+   "sku": "T57104",
+   "name": "Parallel coupler, polished",
+   "couplerKind": "parallel",
+   "facts": [
+    {
+     "field": "tubeMinMm",
+     "value": 48,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=25",
+      "retrieved": "2026-12-10",
+      "page": 25,
+      "label": "T57104",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeMaxMm",
+     "value": 51,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=25",
+      "retrieved": "2026-12-10",
+      "page": 25,
+      "label": "T57104",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeCentresMm",
+     "value": 110,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=25",
+      "retrieved": "2026-12-10",
+      "page": 25,
+      "label": "T57104",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "clampWidthMm",
+     "value": 50,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=25",
+      "retrieved": "2026-12-10",
+      "page": 25,
+      "label": "T57104",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "massKg",
+     "value": 1.33,
+     "unit": "kg",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=25",
+      "retrieved": "2026-12-10",
+      "page": 25,
+      "label": "T57104",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "maxTorqueNm",
+     "value": 30,
+     "unit": "N·m",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=25",
+      "retrieved": "2026-12-10",
+      "page": 25,
+      "label": "T57104",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "loadCases": [
+    {
+     "id": "doughty:T57104:wll",
+     "type": "wll",
+     "liftingKg": 375,
+     "staticKg": 750,
+     "direction": "straight-pull",
+     "basis": "8:1 lifting, 4:1 static",
+     "notes": [
+      "Applies only to a straight pull away from the tube.",
+      "Load along the tube relies on friction and torque and can significantly reduce the rating (manual p.13).",
+      "The data sheet page quotes 750 kg at 5:1; the loading table quotes it at 4:1."
+     ],
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Loading Table",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "unknown": [
+    "alongTubeCapacity",
+    "torsionCapacity",
+    "stiffness"
+   ],
+   "notes": []
+  },
+  {
+   "id": "doughty:T57114",
+   "maker": "Doughty",
+   "family": "Parallel coupler",
+   "kind": "coupler",
+   "sku": "T57114",
+   "name": "Parallel coupler, black",
+   "couplerKind": "parallel",
+   "facts": [
+    {
+     "field": "tubeMinMm",
+     "value": 48,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=25",
+      "retrieved": "2026-12-10",
+      "page": 25,
+      "label": "T57114",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeMaxMm",
+     "value": 51,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=25",
+      "retrieved": "2026-12-10",
+      "page": 25,
+      "label": "T57114",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeCentresMm",
+     "value": 110,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=25",
+      "retrieved": "2026-12-10",
+      "page": 25,
+      "label": "T57114",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "clampWidthMm",
+     "value": 50,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=25",
+      "retrieved": "2026-12-10",
+      "page": 25,
+      "label": "T57114",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "massKg",
+     "value": 1.33,
+     "unit": "kg",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=25",
+      "retrieved": "2026-12-10",
+      "page": 25,
+      "label": "T57114",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "maxTorqueNm",
+     "value": 30,
+     "unit": "N·m",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=25",
+      "retrieved": "2026-12-10",
+      "page": 25,
+      "label": "T57114",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "loadCases": [
+    {
+     "id": "doughty:T57114:wll",
+     "type": "wll",
+     "liftingKg": 375,
+     "staticKg": 750,
+     "direction": "straight-pull",
+     "basis": "8:1 lifting, 4:1 static",
+     "notes": [
+      "Applies only to a straight pull away from the tube.",
+      "Load along the tube relies on friction and torque and can significantly reduce the rating (manual p.13).",
+      "The data sheet page quotes 750 kg at 5:1; the loading table quotes it at 4:1."
+     ],
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Loading Table",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "unknown": [
+    "alongTubeCapacity",
+    "torsionCapacity",
+    "stiffness"
+   ],
+   "notes": []
+  },
+  {
+   "id": "doughty:T58030",
+   "maker": "Doughty",
+   "family": "Slimline swivel coupler",
+   "kind": "coupler",
+   "sku": "T58030",
+   "name": "Slimline swivel coupler, polished",
+   "couplerKind": "swivel",
+   "facts": [
+    {
+     "field": "tubeMinMm",
+     "value": 48,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=26",
+      "retrieved": "2026-12-10",
+      "page": 26,
+      "label": "T58030",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeMaxMm",
+     "value": 51,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=26",
+      "retrieved": "2026-12-10",
+      "page": 26,
+      "label": "T58030",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeCentresMm",
+     "value": 110,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=26",
+      "retrieved": "2026-12-10",
+      "page": 26,
+      "label": "T58030",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "clampWidthMm",
+     "value": 30,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=26",
+      "retrieved": "2026-12-10",
+      "page": 26,
+      "label": "T58030",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "massKg",
+     "value": 0.89,
+     "unit": "kg",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=26",
+      "retrieved": "2026-12-10",
+      "page": 26,
+      "label": "T58030",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "maxTorqueNm",
+     "value": 30,
+     "unit": "N·m",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=26",
+      "retrieved": "2026-12-10",
+      "page": 26,
+      "label": "T58030",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "loadCases": [
+    {
+     "id": "doughty:T58030:wll",
+     "type": "wll",
+     "liftingKg": 375,
+     "staticKg": 750,
+     "direction": "straight-pull",
+     "basis": "8:1 lifting, 4:1 static",
+     "notes": [
+      "Applies only to a straight pull away from the tube.",
+      "Load along the tube relies on friction and torque and can significantly reduce the rating (manual p.13).",
+      "The data sheet page quotes 750 kg at 5:1; the loading table quotes it at 4:1."
+     ],
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Loading Table",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "unknown": [
+    "alongTubeCapacity",
+    "torsionCapacity",
+    "stiffness"
+   ],
+   "notes": []
+  },
+  {
+   "id": "doughty:T58031",
+   "maker": "Doughty",
+   "family": "Slimline swivel coupler",
+   "kind": "coupler",
+   "sku": "T58031",
+   "name": "Slimline swivel coupler, black",
+   "couplerKind": "swivel",
+   "facts": [
+    {
+     "field": "tubeMinMm",
+     "value": 48,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=26",
+      "retrieved": "2026-12-10",
+      "page": 26,
+      "label": "T58031",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeMaxMm",
+     "value": 51,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=26",
+      "retrieved": "2026-12-10",
+      "page": 26,
+      "label": "T58031",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeCentresMm",
+     "value": 110,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=26",
+      "retrieved": "2026-12-10",
+      "page": 26,
+      "label": "T58031",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "clampWidthMm",
+     "value": 30,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=26",
+      "retrieved": "2026-12-10",
+      "page": 26,
+      "label": "T58031",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "massKg",
+     "value": 0.89,
+     "unit": "kg",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=26",
+      "retrieved": "2026-12-10",
+      "page": 26,
+      "label": "T58031",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "maxTorqueNm",
+     "value": 30,
+     "unit": "N·m",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=26",
+      "retrieved": "2026-12-10",
+      "page": 26,
+      "label": "T58031",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "loadCases": [
+    {
+     "id": "doughty:T58031:wll",
+     "type": "wll",
+     "liftingKg": 375,
+     "staticKg": 750,
+     "direction": "straight-pull",
+     "basis": "8:1 lifting, 4:1 static",
+     "notes": [
+      "Applies only to a straight pull away from the tube.",
+      "Load along the tube relies on friction and torque and can significantly reduce the rating (manual p.13).",
+      "The data sheet page quotes 750 kg at 5:1; the loading table quotes it at 4:1."
+     ],
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Loading Table",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "unknown": [
+    "alongTubeCapacity",
+    "torsionCapacity",
+    "stiffness"
+   ],
+   "notes": []
+  },
+  {
+   "id": "doughty:IP57100",
+   "maker": "Doughty",
+   "family": "All-weather swivel coupler",
+   "kind": "coupler",
+   "sku": "IP57100",
+   "name": "All-weather swivel coupler, polished",
+   "couplerKind": "swivel",
+   "facts": [
+    {
+     "field": "tubeMinMm",
+     "value": 48,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=27",
+      "retrieved": "2026-12-10",
+      "page": 27,
+      "label": "IP57100",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeMaxMm",
+     "value": 51,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=27",
+      "retrieved": "2026-12-10",
+      "page": 27,
+      "label": "IP57100",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeCentresMm",
+     "value": 110,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=27",
+      "retrieved": "2026-12-10",
+      "page": 27,
+      "label": "IP57100",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "clampWidthMm",
+     "value": 50,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=27",
+      "retrieved": "2026-12-10",
+      "page": 27,
+      "label": "IP57100",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "massKg",
+     "value": 1.33,
+     "unit": "kg",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=27",
+      "retrieved": "2026-12-10",
+      "page": 27,
+      "label": "IP57100",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "maxTorqueNm",
+     "value": 30,
+     "unit": "N·m",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=27",
+      "retrieved": "2026-12-10",
+      "page": 27,
+      "label": "IP57100",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "loadCases": [
+    {
+     "id": "doughty:IP57100:wll",
+     "type": "wll",
+     "liftingKg": 375,
+     "staticKg": 750,
+     "direction": "straight-pull",
+     "basis": "8:1 lifting, 4:1 static",
+     "notes": [
+      "Applies only to a straight pull away from the tube.",
+      "Load along the tube relies on friction and torque and can significantly reduce the rating (manual p.13).",
+      "The data sheet page quotes 750 kg at 5:1; the loading table quotes it at 4:1."
+     ],
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Loading Table",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "unknown": [
+    "alongTubeCapacity",
+    "torsionCapacity",
+    "stiffness"
+   ],
+   "notes": []
+  },
+  {
+   "id": "doughty:IP57110",
+   "maker": "Doughty",
+   "family": "All-weather swivel coupler",
+   "kind": "coupler",
+   "sku": "IP57110",
+   "name": "All-weather swivel coupler, black",
+   "couplerKind": "swivel",
+   "facts": [
+    {
+     "field": "tubeMinMm",
+     "value": 48,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=27",
+      "retrieved": "2026-12-10",
+      "page": 27,
+      "label": "IP57110",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeMaxMm",
+     "value": 51,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=27",
+      "retrieved": "2026-12-10",
+      "page": 27,
+      "label": "IP57110",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "tubeCentresMm",
+     "value": 110,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=27",
+      "retrieved": "2026-12-10",
+      "page": 27,
+      "label": "IP57110",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "clampWidthMm",
+     "value": 50,
+     "unit": "mm",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=27",
+      "retrieved": "2026-12-10",
+      "page": 27,
+      "label": "IP57110",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "massKg",
+     "value": 1.33,
+     "unit": "kg",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=27",
+      "retrieved": "2026-12-10",
+      "page": 27,
+      "label": "IP57110",
+      "revision": "Rev 13"
+     }
+    },
+    {
+     "field": "maxTorqueNm",
+     "value": 30,
+     "unit": "N·m",
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=27",
+      "retrieved": "2026-12-10",
+      "page": 27,
+      "label": "IP57110",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "loadCases": [
+    {
+     "id": "doughty:IP57110:wll",
+     "type": "wll",
+     "liftingKg": 375,
+     "staticKg": 750,
+     "direction": "straight-pull",
+     "basis": "8:1 lifting, 4:1 static",
+     "notes": [
+      "Applies only to a straight pull away from the tube.",
+      "Load along the tube relies on friction and torque and can significantly reduce the rating (manual p.13).",
+      "The data sheet page quotes 750 kg at 5:1; the loading table quotes it at 4:1."
+     ],
+     "source": {
+      "url": "https://doughty-engineering.co.uk/wp-content/uploads/2025/10/Doughty-Swivel-Fixed-Parrallel-Clamps-Manual-Rev13.pdf#page=2",
+      "retrieved": "2026-12-10",
+      "page": 2,
+      "label": "Loading Table",
+      "revision": "Rev 13"
+     }
+    }
+   ],
+   "unknown": [
+    "alongTubeCapacity",
+    "torsionCapacity",
+    "stiffness"
+   ],
+   "notes": []
+  }
+ ]
+}

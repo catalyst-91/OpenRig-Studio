@@ -7,7 +7,7 @@ import { splColor, splGrid } from '../engine/acoustics'
 // SVG drawings in stage coordinates, used both on screen and in the PDF set.
 import type { FixtureObj, Project, SceneObj, SpeakerType, TrussObj } from '../lib/types'
 import { findSpeaker, findTruss } from '../library/builtin'
-import { arrayGeometry, rotZ, trussEnds, type Analysis } from '../engine/analysis'
+import { arrayGeometry, ratingText, rotZ, trussEnds, type Analysis } from '../engine/analysis'
 
 export type PlotKind = 'lighting' | 'rigging' | 'front' | 'side' | 'audio' | 'camera'
 
@@ -299,7 +299,7 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
       const ex = flip ? e1 : e0, rot = flip ? ang + 180 : ang
       const lx = X(ex.x), ly = Y(ex.y)
       const txt = o.kind === 'rigging'
-        ? `${esc(t.name)} · ${tt.model} · ${mmS(t.length)} mm · trim ${mmS(t.pos.z)} mm${r?.beam.ok ? ` · ${Math.round(r.util * 100)}%` : ' · UNSTABLE'}`
+        ? `${esc(t.name)} · ${tt.model} · ${mmS(t.length)} mm · trim ${mmS(t.pos.z)} mm${r?.beam.ok ? ` · ${ratingText(r)}` : ' · UNSTABLE'}`
         : `${esc(t.name)}  +${(t.pos.z).toFixed(2)} m`
       const estW = txt.length * 5.6
       if (o.kind !== 'rigging' && Math.abs(rot) < 30 && lx - estW - 8 > 4) {

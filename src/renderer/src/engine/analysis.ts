@@ -1,5 +1,6 @@
 import { reviewChanges } from './loadPaths'
 import { structuralCoupler, inspectCoupler } from './rigHardwareSelection'
+import { checkChart, type ChartCheck } from './loadChart'
 import { floatingProjectors } from './rigSuggestions'
 import { detectConflicts } from './conflicts'
 import { chordPosition, chordLength, hasRingFrameData, mountStation, ringCentreline, trussChords } from './trussChords'
@@ -138,6 +139,10 @@ export function arrayPickPoints(a: SpeakerArrayObj): Vec3[] {
 }
 
 // ---------- full analysis ----------
+export type RatingBasis = 'project' | 'chart' | 'indicative' | 'none'
+export const BASIS_LABEL: Record<RatingBasis, string> = { project: 'Your rating', chart: 'Manufacturer table', indicative: 'Indicative rating', none: 'No rating' }
+/** Use of a truss as text, never a bare percentage when the strength is unknown or only indicative. */
+export const ratingText = (r: TrussResult) => r.basis === 'none' ? 'Not rated' : `${Math.round(r.util * 100)}%${r.basis === 'indicative' ? ' indicative' : ''}`
 export interface TrussResult {
   id: string
   beam: BeamResult
@@ -145,6 +150,9 @@ export interface TrussResult {
   utilShear: number
   utilDefl: number
   util: number
+  /** where the strength figure comes from; 'none' means util only covers deflection */
+  basis: RatingBasis
+  chart?: ChartCheck
   loads: { id: string; s: number; kg: number; label: string }[]
   supports: { s: number; id: string }[]
   selfKg: number
@@ -197,7 +205,7 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
       if (hasRingFrameData(t) && !t.directMount && !t.ballastFor) ringLoads[t.id] = { loads: [], supports: [] }
       else warnings.push({ id: t.id, level: 'error', text: `${t.name}: curved member load path is excluded until ring-specific strength and stiffness data is entered.` })
     }
-    else if (!t.piece && findTruss(t.typeId).layoutOnly && !(t.structural?.reference.trim() && t.structural.momentKNm > 0 && t.structural.shearKN > 0))
+    else if (!t.piece && (isVertical(t) || t.ballastFor) && findTruss(t.typeId).layoutOnly && !(t.structural?.reference.trim() && t.structural.momentKNm > 0 && t.structural.shearKN > 0))
       warnings.push({ id: t.id, level: 'error', text: `${t.name}: member loads included. Enter the applicable structural ratings and restraint reference before using the result.` })
   }
   const trusses = allTruss.filter((t) => !t.piece && !isVertical(t) && !t.ballastFor) // outriggers lie on the floor // spans analysed as beams; towers & cubes handled below
@@ -542,12 +550,24 @@ export function analyse(p: Project, userSpeakers: SpeakerType[] = [], fixtureTyp
     const uM = allowM > 0 ? beam.maxMomentKNm / allowM : 0
     const uV = allowV > 0 ? beam.maxShearKN / allowV : 0
     const uD = beam.maxDeflection / dLim
-    trussRes[t.id] = { id: t.id, beam, utilMoment: uM, utilShear: uV, utilDefl: uD, util: Math.max(uM, uV, uD), loads: trussLoads[t.id], supports: trussSupports[t.id], selfKg: udl * t.length }
+    trussRes[t.id] = { id: t.id, beam, utilMoment: uM, utilShear: uV, utilDefl: uD, util: Math.max(uM, uV, uD), basis: 'none', loads: trussLoads[t.id], supports: trussSupports[t.id], selfKg: udl * t.length }
+    const result = trussRes[t.id]
+    const complete = !!rated && rated.momentKNm > 0 && rated.shearKN > 0
+    const chart = checkChart(p, { trusses: trussRes }, t)
+    if (chart) result.chart = chart
+    if (complete) result.basis = 'project'
+    else if (chart?.usable) {
+      result.basis = 'chart'
+      result.util = Math.max(chart.util!, uD)
+      if (chart.util! > 1) warnings.push({ id: t.id, level: 'error', text: `${t.name}: ${Math.round(chart.util! * 100)}% of the manufacturer load table.` })
+    } else if (tt.layoutOnly) warnings.push({ id: t.id, level: 'error', text: `${t.name}: member loads included. Enter the applicable structural ratings and restraint reference before using the result.` +
+      (chart ? ' A manufacturer load table is available in the truss settings.' : '') })
+    else result.basis = 'indicative'
     if (!beam.ok) warnings.push({ id: t.id, level: frameSupported.has(t.id) ? 'info' : 'error', text: trussSupports[t.id].length
       ? `${t.name}: ${beam.error}` : frameSupported.has(t.id) ? `${t.name}: see 3D Frame Check for coupler-supported reactions.` : `${t.name}: ${t.directMount ? 'enter two distinct, verified support positions for this direct mount.' : 'no connected motors or supported towers. Add approved supports before loading this span.'}` })
     else if (beam.ok) {
-      if (uM > 1) warnings.push({ id: t.id, level: 'error', text: `${t.name}: bending ${Math.round(uM * 100)}% of allowable.` })
-      if (uV > 1) warnings.push({ id: t.id, level: 'error', text: `${t.name}: shear ${Math.round(uV * 100)}% of allowable.` })
+      if (uM > 1 && result.basis !== 'chart') warnings.push({ id: t.id, level: 'error', text: `${t.name}: bending ${Math.round(uM * 100)}% of allowable.` })
+      if (uV > 1 && result.basis !== 'chart') warnings.push({ id: t.id, level: 'error', text: `${t.name}: shear ${Math.round(uV * 100)}% of allowable.` })
       if (uD > 1) warnings.push({ id: t.id, level: 'warn', text: `${t.name}: deflection ${(beam.maxDeflection * 1000).toFixed(1)} mm exceeds span/${p.settings.deflectionLimit}.` })
       if (beam.reactions.some((r) => r.kg < -0.5))
         warnings.push({ id: t.id, level: 'error', text: `${t.name}: negative reaction at a support. Check uplift resistance and support placement.` })

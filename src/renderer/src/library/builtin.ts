@@ -37,7 +37,7 @@ export const TRUSS_TYPES: TrussType[] = [
     fifthChord: true, depth: .4, chordSpacing: .35, chordD: .05, chordT: .004, braceD: .025, weightPerM: 14.22,
     loadTableUrl: 'https://shop.globaltruss.de/out/media/download/globaltruss/Datasheet_F45_E.pdf' }),
   box('global-f45', 'Global Truss', 'Legacy heavy box (390 mm)', 0.39, 0.34, 0.05, 0.004, 0.02, 9.5, 22, 10),
-  box('eurotruss-fd34', 'Eurotruss', 'FD34 (290 mm box)', 0.29, 0.24, 0.05, 0.002, 0.02, 5.2, 9.0, 6.0),
+  { ...box('eurotruss-fd34', 'Eurotruss', 'FD34 (290 mm box)', 0.29, 0.24, 0.05, 0.002, 0.02, 6, 9.0, 6.0), loadTableUrl: 'https://www.eurotruss.com/wp-content/uploads/2016/04/FD34-Square-Truss-Eurotruss.pdf' },
   box('eurotruss-hd44', 'Eurotruss', 'HD44 (400 mm box)', 0.4, 0.35, 0.05, 0.003, 0.02, 8.8, 20, 9.5),
   box('tomcat-12', 'Tomcat', '12" x 12" Box', 0.305, 0.254, 0.051, 0.0032, 0.019, 5.8, 11, 7),
   box('tomcat-20x20', 'Tomcat', '20.5" x 20.5" Box', 0.52, 0.47, 0.051, 0.0048, 0.025, 13, 40, 15),

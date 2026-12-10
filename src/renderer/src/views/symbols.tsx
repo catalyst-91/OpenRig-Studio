@@ -1,4 +1,5 @@
 import { triangularCornerLines } from '../engine/joints'
+import { stockLengths } from '../library/structuralDb'
 // Hybrid 2D plan symbols drawn over the 3D objects in the Top view.
 import { Line } from '@react-three/drei'
 import type { FixtureObj, FixtureType, SceneObj, TrussObj } from '../lib/types'
@@ -35,7 +36,7 @@ export function TrussSymbol({ o, color }: { o: TrussObj; color: string }) {
       <L pts={zig} color={color} w={0.8} />
       <L pts={[[0, -d / 2, Z], [0, d / 2, Z]]} color={color} w={2} />
       <L pts={[[o.length, -d / 2, Z], [o.length, d / 2, Z]]} color={color} w={2} />
-      {(o.customLength ? [] : jointStations(o.length)).map((s) => <L key={s} pts={[[s, -d / 2 - 0.06, Z], [s, d / 2 + 0.06, Z]]} color="#f4b942" w={2.2} />)}
+      {(o.customLength ? [] : jointStations(o.length, stockLengths(o.typeId))).map((s) => <L key={s} pts={[[s, -d / 2 - 0.06, Z], [s, d / 2 + 0.06, Z]]} color="#f4b942" w={2.2} />)}
     </>
   )
 }

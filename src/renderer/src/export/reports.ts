@@ -5,7 +5,7 @@ import { housePoints, reviewedHousePoint } from '../engine/houseRigging'
 import { SPEAKER_ROLES } from '../lib/types'
 import type { FixtureObj, HoistObj, Project, SpeakerArrayObj, SpeakerType, TitleBlock, TitleField, TrussObj } from '../lib/types'
 import { findHoist, findSpeaker, findTruss } from '../library/builtin'
-import { arrayGeometry, type Analysis } from '../engine/analysis'
+import { arrayGeometry, ratingText, type Analysis } from '../engine/analysis'
 import { planPower } from '../engine/power'
 import { ROOF_ATTACH, TRUSS_ATTACH, motorSpec, rigStack } from '../library/hardware'
 import { steelMakeUp } from '../engine/rigmath'
@@ -86,8 +86,8 @@ export function trussReport(p: Project, a: Analysis) {
     if (!r || !r.beam.ok) return [t.name, tt.model, mm(t.length), mm(t.pos.z), kg(r?.selfKg ?? 0), '—', '—', '—', '—', '—', `<span class="bad">${esc(r?.beam.error ?? 'n/a')}</span>`]
     return [
       t.name, tt.model, mm(t.length), mm(t.pos.z), kg(r.selfKg), kg(r.loads.reduce((s, l) => s + l.kg, 0)),
-      mm(r.beam.maxSpan), mm(r.beam.maxCantilever), `${r.beam.maxMomentKNm.toFixed(2)} / ${tt.allowMoment}`, `${(r.beam.maxDeflection * 1000).toFixed(1)} mm`,
-      `<span class="${cls(r.util)}">${pct(r.util)}</span>`
+      mm(r.beam.maxSpan), mm(r.beam.maxCantilever), `${r.beam.maxMomentKNm.toFixed(2)}${r.basis === 'project' ? ' / ' + t.structural!.momentKNm : r.basis === 'indicative' ? ' / ' + tt.allowMoment : ''}`, `${(r.beam.maxDeflection * 1000).toFixed(1)} mm`,
+      `<span class="${r.basis === 'none' ? 'bad' : cls(r.util)}">${ratingText(r)}</span>`
     ]
   })
   const reactions = ts

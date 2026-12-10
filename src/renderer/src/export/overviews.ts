@@ -1,6 +1,6 @@
 // Hoist overview and load overview reports: one line per motor (where it is, what it holds, its load in
 // the piece check and in the 3D frame, against its rating) and every load on every truss.
-import type { Analysis } from '../engine/analysis'
+import { ratingText, type Analysis } from '../engine/analysis'
 import { solveFrame } from '../engine/frame3d'
 import { findHoist } from '../library/builtin'
 import type { HoistObj, Project, TrussObj } from '../lib/types'
@@ -37,7 +37,7 @@ export function loadOverviewPages(p: Project, a: Analysis) {
   const summary = trusses.map((t) => {
     const r = a.trusses[t.id]
     const loads = r.loads.reduce((s, l) => s + l.kg, 0)
-    return [t.name, t.typeId, t.length.toFixed(2) + ' m', kg(r.selfKg), kg(loads), kg(r.selfKg + loads), String(r.supports.length), `${Math.round(r.util * 100)} %`]
+    return [t.name, t.typeId, t.length.toFixed(2) + ' m', kg(r.selfKg), kg(loads), kg(r.selfKg + loads), String(r.supports.length), ratingText(r)]
   })
   const detail = trusses.flatMap((t) => {
     const r = a.trusses[t.id]

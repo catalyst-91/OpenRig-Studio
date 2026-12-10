@@ -691,3 +691,23 @@ table.keys td:first-child { width: 150px; }
 .spec-lookups a { color: var(--accent); }
 .spec-lookups a:hover { text-decoration: underline; }
 .spec-lookups td .hint { margin-top: 2px; }
+
+/* structural catalogue and 3D frame review */
+.catalogue-split { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 16px; margin: 10px 0; }
+.catalogue-list { max-height: 56vh; overflow: auto; border: 1px solid var(--line-2); }
+.catalogue-list button.li, .section details > button.li { width: 100%; text-align: left; background: none; border-width: 0 0 1px; border-radius: 0; color: inherit; font: inherit; cursor: pointer; }
+.catalogue-list button.li.on { background: #1f3550; }
+.catalogue-list .a, .catalogue-list .b, .section details > button.li .b { display: block; }
+.section details > button.li .b { color: var(--text); font-size: 11.5px; }
+.catalogue-part { max-height: 56vh; overflow: auto; }
+.catalogue-part a, .chart-conditions a, .section .production-table + .hint a { color: var(--accent); }
+.chart-conditions { list-style: none; margin: 6px 0 10px; padding: 0; font-size: 11.5px; line-height: 1.45; }
+.chart-conditions li { display: grid; grid-template-columns: 16px 1fr; margin: 3px 0; }
+.chart-conditions .met > span { color: var(--ok); } .chart-conditions .failed > span { color: var(--bad); } .chart-conditions .confirm > span { color: var(--warn); }
+.frame-verdict { display: grid; gap: 2px; padding: 8px 10px; margin: 0 0 10px; border-left: 3px solid var(--warn); background: rgba(217, 160, 58, .1); font-size: 12px; }
+.frame-verdict.ok { border-color: var(--ok); background: rgba(79, 174, 106, .1); }
+.frame-link { padding: 5px 0; border-bottom: 1px solid #1f242b; }
+.frame-link > div:first-child { display: flex; justify-content: space-between; gap: 8px; }
+.frame-link .hint { margin: 2px 0 4px; }
+@media (max-width: 760px) { .catalogue-split { grid-template-columns: 1fr; } }
+.modal .hint a, .section .hint a, .section p a { color: var(--accent); }

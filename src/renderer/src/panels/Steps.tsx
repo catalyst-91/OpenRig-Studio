@@ -25,7 +25,7 @@ import type { BoxObj, FixtureObj, FixtureType, HoistObj, SceneObj, SetMaterial, 
 import { ROOF_ATTACH, TRUSS_ATTACH, motorSpec, rigStack } from '../library/hardware'
 import { HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES } from '../library/builtin'
 import { mergeGdtfFiles, parseGdtf, type ShareEntry } from '../library/gdtf'
-import { analyse, type Analysis } from '../engine/analysis'
+import { analyse, BASIS_LABEL, type Analysis } from '../engine/analysis'
 import { unhungObjects } from '../engine/hang'
 import { findCouplerCrossings } from '../engine/rigHardwareSelection'
 import { findJoints } from '../engine/joints'
@@ -970,8 +970,8 @@ function StructuralStep({ analysis }: { analysis: Analysis }) {
           const r = analysis.trusses[t.id]
           return (
             <div key={t.id} className="li" onClick={() => select([t.id])}>
-              <div className="t"><div className="a">{t.name}</div>{r?.beam.ok ? <UtilBar u={r.util} /> : <div className="b bad">{r?.beam.error}</div>}</div>
-              {r?.beam.ok && <Util u={r.util} />}
+              <div className="t"><div className="a">{t.name}</div>{r?.beam.ok ? <>{r.basis !== 'none' && <UtilBar u={r.util} />}<div className="b">{BASIS_LABEL[r.basis]}</div></> : <div className="b bad">{r?.beam.error}</div>}</div>
+              {r?.beam.ok && <Util u={r.basis === 'none' ? NaN : r.util} />}
             </div>
           )
         })}

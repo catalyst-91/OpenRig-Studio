@@ -1,5 +1,6 @@
 import type { Project } from '../lib/types'
 import { findTruss } from '../library/builtin'
+import { cataloguePart } from '../library/structuralDb'
 import { ROOF_ATTACH, TRUSS_ATTACH } from '../library/hardware'
 import { snapshotId } from '../library/specRegistry'
 import type { Analysis } from './analysis'
@@ -42,6 +43,7 @@ export interface HardwareRow {
   manualShackle?: string
 }
 
+const partName = (id?: string) => { const part = cataloguePart(id); return part ? part.maker + ' ' + part.sku : '' }
 const round = (value: number) => Math.round(value * 10) / 10
 
 export function hardwareSchedule(project: Project, analysis: Analysis): HardwareRow[] {
@@ -61,7 +63,7 @@ export function hardwareSchedule(project: Project, analysis: Analysis): Hardware
     if (object.kind === 'truss' && object.basePlate) {
       const plate = object.basePlate
       add({ key: object.id + ':baseplate', kind: 'Base plate', location: object.name, description: 'Upright base plate',
-        part: '', reference: '', notes: [plate.width, plate.depth, plate.thickness].map((n) => Math.round(n * 1000)).join(' × ') +
+        part: partName(plate.partId), reference: '', notes: [plate.width, plate.depth, plate.thickness].map((n) => Math.round(n * 1000)).join(' × ') +
           ' mm · ' + round(plate.weightKg) + ' kg' }, [object.typeId, plate])
     }
     if (object.kind === 'box' && object.shape === 'beam-clamp') {
@@ -73,7 +75,7 @@ export function hardwareSchedule(project: Project, analysis: Analysis): Hardware
       const description = object.triCorner ? 'Triangular corner' : 'Corner cube'
       add({ key: object.id + ':corner', kind: 'Corner', location: object.name,
         description: description + ' · ' + type.maker + ' ' + Math.round(type.depth * 1000) + ' mm',
-        part: '', reference: '', notes: object.triCorner ? 'Layout-only geometry · confirm the load path separately.' : 'Confirm the matching truss series and connection.' },
+        part: partName(object.partId), reference: '', notes: object.triCorner ? 'Layout-only geometry · confirm the load path separately.' : 'Confirm the matching truss series and connection.' },
       [object.typeId, object.length, object.triCorner, object.directMount])
     }
     if (object.kind === 'fixture' && (object.clampType || object.trussMount?.fixing === 'clamp' ||

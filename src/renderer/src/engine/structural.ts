@@ -93,7 +93,7 @@ export function solveChains(p: Project, a: Analysis): ChainResult[] {
     const unsupportedPieces = chain.filter((t) => (a.trusses[t.id]?.supports.length ?? 0) < 2)
     if (unsupportedPieces.length && beam.ok) notes.push(`${unsupportedPieces.map((t) => t.name).join(', ')} ${unsupportedPieces.length === 1 ? 'has fewer than two motors of its own' : 'have fewer than two motors each'}. It is only stable because the joints carry moment: check the joint rating for the moment at each joint.`)
     out.push({ ids: chain.map((t) => t.id), name: chain.length > 1 ? `${chain[0].name} – ${chain[chain.length - 1].name}` : chain[0].name, length, beam, share,
-      utilMoment: beam.maxMomentKNm / (tt.allowMoment / p.settings.safetyFactorTruss), notes })
+      utilMoment: tt.allowMoment > 0 ? beam.maxMomentKNm / (tt.allowMoment / p.settings.safetyFactorTruss) : NaN, notes })
   }
   return out
 }

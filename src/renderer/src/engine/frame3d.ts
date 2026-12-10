@@ -14,7 +14,7 @@ import { findHoist, findTruss } from '../library/builtin'
 import { Euler, Vector3 } from 'three'
 import { inspectCoupler, structuralCoupler } from './rigHardwareSelection'
 import { chordLength, ringCentreline, sectionChords } from './trussChords'
-import type { Analysis } from './analysis'
+import type { Analysis, RatingBasis } from './analysis'
 import { isCube, isVertical, trussAxis, trussEnds3 } from './joints'
 
 const g = 9.81
@@ -42,7 +42,12 @@ export interface FrameMember {
   deflectionMm: number
   deflectionLimitMm: number
   notes: string[]
+  basis: RatingBasis
 }
+/** A joint, support or restraint the solution relies on, how it is modelled and what is still missing. */
+export interface FrameLink { id: string; /** key in project.jointReferences */ key?: string; name: string; kind: 'corner' | 'inline' | 'coupler' | 'base' | 'hoist'; model: string; resolved: boolean; need?: string; at?: Vec3 }
+/** Sum of applied load and support reactions in one case, in kg. */
+export interface FrameBalance { caseId: string; appliedKg: Vec3; supportKg: Vec3; residualKg: number; ok: boolean }
 export interface FrameGuy { id: string; upright: string; name: string; byCase: Record<string, number>; worstKg: number; wllKg: number; slack: string[]; anchor: Vec3; anchorKg: number }
 export interface FrameReaction { id: string; name: string; kind: 'hoist' | 'base'; byCase: Record<string, { fz: number; fx: number; fy: number; m?: number }>; capacityKg?: number; worstKg: number; uplift: boolean }
 export interface FrameResult {
@@ -53,6 +58,10 @@ export interface FrameResult {
   reactions: FrameReaction[]
   transfers?: { id: string; name: string; peakKg: number; limitKg: number; byCase: Record<string, number> }[]
   guys: FrameGuy[]
+  links: FrameLink[]
+  balance: FrameBalance[]
+  /** everything that stops the result standing as an approval, members included */
+  unresolved: { id?: string; text: string }[]
   code: 'working' | 'ansi-e121' | 'en13814'
   /** node positions and their G+Q displacement, for the deflected-shape view */
   shape: { members: { id: string; points: { p: Vec3; d: Vec3 }[] }[] }
@@ -598,11 +607,45 @@ function loadCases(p: Project, m: Model) {
   return { cases, vectors }
 }
 
+/** Every connection and restraint in the model, stated explicitly. */
+function frameLinks(p: Project, m: Model): FrameLink[] {
+  const objs = new Map(p.objects.map((o) => [o.id, o])), out: FrameLink[] = []
+  for (const id of new Set(m.elems.filter((e) => e.rigid && !e.transfer).map((e) => e.obj))) {
+    const corner = objs.get(id)
+    if (corner?.kind !== 'truss') continue
+    const r = corner.structural, resolved = !!r?.reference.trim() && r.momentKNm > 0 && r.shearKN > 0
+    out.push({ id, name: corner.name, kind: 'corner', model: 'Rigid joint', resolved, need: resolved ? undefined : 'corner strength and stiffness needed', at: lerp(...trussEnds3(corner), .5) })
+  }
+  // straight pieces butted end to end, or standing on an upright, with no part recorded between them
+  const ends = [...m.memberNodes].flatMap(([id, ids]) => (objs.get(id) as TrussObj).piece ? [] : [ids[0], ids.at(-1)!].map((n) => ({ id, n })))
+  const joined = new Map<string, [string, string, number]>()
+  const join = (a: string, b: string, n: number) => { if (a !== b) joined.set([a, b].sort().join(':'), [a, b, n]) }
+  for (const e of ends) for (const [id, ids] of m.memberNodes) if (ids.includes(e.n)) join(e.id, id, e.n)
+  for (const e of m.elems) if (e.obj === 'link' || e.obj === 'inline')
+    for (const [a, ids] of m.memberNodes) if (ids.includes(e.a)) for (const [b, other] of m.memberNodes) if (other.includes(e.b)) join(a, b, e.a)
+  for (const [key, [a, b, n]] of joined) out.push({ id: a, name: objs.get(a)!.name + ' ↔ ' + objs.get(b)!.name, kind: 'inline', key, model: 'Rigid joint', at: m.nodes[n].p,
+    ...(p.jointReferences?.[key]?.trim() ? { resolved: true } : { resolved: false, need: 'joined directly, no connection part or reference recorded' }) })
+  for (const joint of p.trussCouplers ?? []) if (joint.b) {
+    const check = inspectCoupler(p, joint), rating = structuralCoupler(p, joint)
+    const need = !rating ? 'not in the model: coupler stiffness, limit and reference needed'
+      : check.alongTube.length && !rating.alongTube ? 'load runs along the tube of ' + check.alongTube.join(' and ') + '. The published straight-pull rating does not cover slip' : undefined
+    out.push({ id: joint.id, name: (check.first?.name ?? 'Missing truss') + ' ↔ ' + (check.second?.name ?? 'missing truss'), kind: 'coupler',
+      model: rating ? 'Vertical force only, free to turn' : 'Not connected', resolved: !need, need, at: check.a && { x: check.a.x, y: check.a.y, z: check.a.z } })
+  }
+  for (const [id, n] of m.baseNode) {
+    const plate = (objs.get(id) as TrussObj).basePlate, resolved = !!plate?.reference?.trim() && plate.rotationalKNmRad != null
+    out.push({ id, name: objs.get(id)!.name + ' base', kind: 'base', model: resolved ? plate!.rotationalKNmRad ? 'Held sideways, ' + plate!.rotationalKNmRad + ' kN·m/rad against tipping' : 'Held sideways, free to tip' : 'Assumed held sideways and nearly fixed against tipping',
+      resolved, need: resolved ? undefined : 'base restraint and stiffness reference needed', at: m.nodes[n].p })
+  }
+  for (const [id, n] of m.hoistNode) out.push({ id, name: objs.get(id)!.name, kind: 'hoist', model: (objs.get(id) as HoistObj).suspension === 'ground' ? 'Vertical prop' : 'Hangs vertically, free to swing', resolved: true, at: m.nodes[n].p })
+  return out
+}
+
 export function solveFrame(p: Project, a: Analysis): FrameResult {
   const warnings: FrameResult['warnings'] = []
   const m = buildModel(p, a)
   const code = p.settings.designCode ?? 'working'
-  const empty: FrameResult = { ok: false, cases: [], members: [], reactions: [], guys: [], code, shape: { members: [] }, nodes: m.nodes.length, warnings }
+  const empty: FrameResult = { ok: false, cases: [], members: [], reactions: [], guys: [], links: [], balance: [], unresolved: [], code, shape: { members: [] }, nodes: m.nodes.length, warnings }
   if (!m.elems.some((e) => !e.rigid)) return { ...empty, error: 'No structural truss to analyse yet.' }
   if (!m.springs.length) return { ...empty, error: 'Nothing supports the rig: add motors or uprights that reach the floor.' }
   const { cases, vectors } = loadCases(p, m)
@@ -642,6 +685,13 @@ export function solveFrame(p: Project, a: Analysis): FrameResult {
     }
     if (peak > 1) warnings.push({ id: corner.id, level: 'error', text: corner.name + ': calculated joint bending or shear exceeds the project limit.' })
   }
+  const balance = cases.map(({ id }): FrameBalance => {
+    const sum = [0, 1, 2].map((axis) => vectors[id].reduce((total, load, i) => i % 6 === axis ? total + load : total, 0) / g)
+    const held = [0, 1, 2].map((axis) => [...solved[id].springForce.values()].reduce((total, force) => total + force[axis], 0) / g +
+      m.cables.reduce((total, cable) => total + (solved[id].cableT.get(cable.id) ?? 0) * [cable.dir.x, cable.dir.y, cable.dir.z][axis], 0) / g)
+    const residualKg = Math.hypot(...sum.map((v, i) => v + held[i]))
+    return { caseId: id, appliedKg: { x: sum[0], y: sum[1], z: sum[2] }, supportKg: { x: held[0], y: held[1], z: held[2] }, residualKg, ok: residualKg <= Math.max(1, Math.hypot(...sum) * .015) }
+  })
   const expected = -vectors.GQ.reduce((sum, load, i) => i % 6 === 2 ? sum + load : sum, 0)
   const supported = [...solved.GQ.springForce.values()].reduce((sum, force) => sum + force[2], 0) +
     m.cables.reduce((sum, cable) => sum + (solved.GQ.cableT.get(cable.id) ?? 0) * cable.dir.z, 0)
@@ -685,7 +735,13 @@ export function solveFrame(p: Project, a: Analysis): FrameResult {
         util = Math.max(util, -Ncomp / allowAxial + M / allowM)
       }
       if (!best || (Number.isFinite(util) ? util > best.util : M + V > best.momentKNm * 1000 + best.shearKN * 1000)) best = { id, name: t.name, role: upright ? 'upright' : 'span', util, caseId: c.id, momentKNm: M / 1000, shearKN: V / 1000, axialKN: N / 1000,
-        allowMomentKNm: allowM / (1000 * rf), allowShearKN: allowV / (1000 * rf), allowAxialKN: allowAxial && allowAxial / 1000, deflectionMm: 0, deflectionLimitMm: 0, notes: [] }
+        allowMomentKNm: allowM / (1000 * rf), allowShearKN: allowV / (1000 * rf), allowAxialKN: allowAxial && allowAxial / 1000, deflectionMm: 0, deflectionLimitMm: 0, notes: [], basis: rated && rated.momentKNm > 0 && rated.shearKN > 0 ? 'project' : Number.isFinite(util) ? 'indicative' : 'none' }
+    }
+    const chart = a.trusses[id]?.chart
+    if (best && best.basis !== 'project' && chart?.usable) {
+      const push = Math.max(...solved.GQ.elemForces.filter(({ e }) => e.obj === id).map(({ f }) => Math.abs(f[0])))
+      if (push < 100) Object.assign(best, { basis: 'chart', util: chart.util, caseId: 'GQ', allowAxialKN: undefined })
+      else best.notes.push('carries ' + (push / 1000).toFixed(1) + ' kN along its length, which the load table does not cover')
     }
     // deflection under G+Q: sag of the span relative to the straight line through its ends' supports
     const u = solved.GQ.u
@@ -777,10 +833,19 @@ export function solveFrame(p: Project, a: Analysis): FrameResult {
     for (const note of mb.notes) warnings.push({ id: mb.id, level: 'warn', text: `${mb.name}: ${note}.` })
   }
   const shape = { members: [...m.memberNodes].map(([id, ids]) => ({ id, points: ids.map((n) => ({ p: m.nodes[n].p, d: { x: solved.GQ.u[n * 6], y: solved.GQ.u[n * 6 + 1], z: solved.GQ.u[n * 6 + 2] } })) })) }
-  return { ok: !warnings.some((w) => w.level === 'error'), cases, members: members.sort((x, y) => y.util - x.util), reactions, transfers, guys, code, shape, nodes: m.nodes.length, warnings }
+  const links = frameLinks(p, m)
+  const unresolved: FrameResult['unresolved'] = [
+    ...members.flatMap((mb) => mb.basis === 'none' ? [{ id: mb.id, text: mb.name + ': no strength rating' }] : mb.basis === 'indicative' ? [{ id: mb.id, text: mb.name + ': indicative rating only, not from the manufacturer' }] : []),
+    ...links.flatMap((link) => link.resolved ? [] : [{ id: link.kind === 'coupler' ? p.trussCouplers?.find((c) => c.id === link.id)?.a.trussId : link.id, text: link.name + ': ' + link.need }]),
+    ...balance.flatMap((b) => b.ok ? [] : [{ text: cases.find((c) => c.id === b.caseId)!.name + ': loads and reactions differ by ' + b.residualKg.toFixed(0) + ' kg' }])
+  ]
+  return { links, balance, unresolved, ok: !warnings.some((w) => w.level === 'error'), cases, members: members.sort((x, y) => y.util - x.util), reactions, transfers, guys, code, shape, nodes: m.nodes.length, warnings }
 }
 
-export interface MotorFailure { hoistId: string; name: string; worstHoist?: { name: string; kg: number; capacityKg?: number; over: boolean }; worstMember?: { name: string; util: number }; collapses: boolean }
+/** Working bending limit in kN·m: project data first, then the indicative figure, undefined when there is neither. */
+const momentLimit = (t: TrussObj) => (t.structural?.reference.trim() ? t.structural.momentKNm : findTruss(t.typeId).allowMoment) || undefined
+
+export interface MotorFailure { /** at least one truss has no bending limit to compare with */ unrated?: boolean; hoistId: string; name: string; worstHoist?: { name: string; kg: number; capacityKg?: number; over: boolean }; worstMember?: { name: string; util: number }; collapses: boolean }
 
 /**
  * Take each motor away in turn (a chain or motor failure, or one left slack at trim) and solve again under
@@ -807,20 +872,21 @@ export function motorFailure(p: Project, a: Analysis, limit = 40): MotorFailure[
       const kg = f[2] / g
       if (!worstHoist || kg / (cap ?? 1e9) > worstHoist.kg / (worstHoist.capacityKg ?? 1e9)) worstHoist = { name: o.name, kg: Math.round(kg), capacityKg: cap, over: !!cap && kg > cap }
     }
-    let worstMember: MotorFailure['worstMember']
+    let worstMember: MotorFailure['worstMember'], unrated = false
     for (const [id] of m.memberNodes) {
-      const t = objs.get(id) as TrussObj, sec = trussSection(t.typeId)
+      const t = objs.get(id) as TrussObj, allow = momentLimit(t)
+      if (!allow) { unrated = true; continue }
       let M = 0
       for (const { e, f } of s.elemForces) if (e.obj === id) for (const o of [0, 6]) M = Math.max(M, Math.hypot(f[o + 4], f[o + 5]))
-      const util = M / (sec.tt.allowMoment * 1000)
+      const util = M / (allow * 1000)
       if (!worstMember || util > worstMember.util) worstMember = { name: t.name, util }
     }
-    out.push({ hoistId: hid, name: h.name, worstHoist, worstMember, collapses: false })
+    out.push({ hoistId: hid, name: h.name, worstHoist, worstMember, unrated, collapses: false })
   }
   return out
 }
 
-export interface OutOfLevel { hoistId: string; name: string; baseKg: number; raisedKg: number; worstHoist?: { name: string; kg: number; capacityKg?: number; over: boolean }; worstMember?: { name: string; util: number } }
+export interface OutOfLevel { unrated?: boolean; hoistId: string; name: string; baseKg: number; raisedKg: number; worstHoist?: { name: string; kg: number; capacityKg?: number; over: boolean }; worstMember?: { name: string; util: number } }
 
 /**
  * Hoists never stop exactly level. Take each motor in turn trimmed high by the tolerance (it then picks up
@@ -846,15 +912,16 @@ export function outOfLevel(p: Project, a: Analysis, tolM = p.settings.levelToler
       const kg = f[2] / g
       if (!worstHoist || kg / (cap ?? 1e9) > worstHoist.kg / (worstHoist.capacityKg ?? 1e9)) worstHoist = { name: o.name, kg: Math.round(kg), capacityKg: cap, over: !!cap && kg * (o.dynamicFactor || p.settings.defaultDynamicFactor) > cap }
     }
-    let worstMember: OutOfLevel['worstMember']
+    let worstMember: OutOfLevel['worstMember'], unrated = false
     for (const [id] of m.memberNodes) {
-      const t = objs.get(id) as TrussObj, sec = trussSection(t.typeId)
+      const t = objs.get(id) as TrussObj, allow = momentLimit(t)
+      if (!allow) { unrated = true; continue }
       let M = 0
       for (const { e, f } of s.elemForces) if (e.obj === id) for (const o of [0, 6]) M = Math.max(M, Math.hypot(f[o + 4], f[o + 5]))
-      const util = M / (sec.tt.allowMoment * 1000)
+      const util = M / (allow * 1000)
       if (!worstMember || util > worstMember.util) worstMember = { name: t.name, util }
     }
-    out.push({ hoistId: hid, name: h.name, baseKg: Math.round((base.springForce.get(n)?.[2] ?? 0) / g), raisedKg: Math.round((s.springForce.get(n)?.[2] ?? 0) / g), worstHoist, worstMember })
+    out.push({ hoistId: hid, name: h.name, baseKg: Math.round((base.springForce.get(n)?.[2] ?? 0) / g), raisedKg: Math.round((s.springForce.get(n)?.[2] ?? 0) / g), worstHoist, worstMember, unrated })
   }
   return out
 }
@@ -880,10 +947,11 @@ export function liftSample(p: Project, a: Analysis, offsets: Record<string, numb
     if (!out.worstHoist || util > out.worstHoist.util) out.worstHoist = { id: oid, name: o.name, kg, capacityKg: cap, util }
   }
   for (const [id] of m.memberNodes) {
-    const t = objs.get(id) as TrussObj, sec = trussSection(t.typeId)
+    const t = objs.get(id) as TrussObj, allow = momentLimit(t)
+    if (!allow) continue
     let M = 0
     for (const { e, f } of s.elemForces) if (e.obj === id) for (const o of [0, 6]) M = Math.max(M, Math.hypot(f[o + 4], f[o + 5]))
-    const util = M / (sec.tt.allowMoment * 1000)
+    const util = M / (allow * 1000)
     if (!out.worstMember || util > out.worstMember.util) out.worstMember = { id, name: t.name, util }
   }
   return out

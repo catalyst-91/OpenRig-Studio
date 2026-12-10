@@ -1,11 +1,12 @@
 import { positionCoupler } from '../engine/rigLayout'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { couplerCrossing, couplerModels, inspectCoupler, occupiedCouplerStation, type TrussCoupler } from '../engine/rigHardwareSelection'
+import { couplerCrossing, couplerModel, couplerModels, inspectCoupler, occupiedCouplerStation, type TrussCoupler } from '../engine/rigHardwareSelection'
 import { chordLength, defaultChord, trussChords, type TrussMount } from '../engine/trussChords'
 import { isLocked } from '../engine/classes'
 import { uid, useStore } from '../lib/store'
 import type { TrussObj } from '../lib/types'
+import { partsFor } from '../library/structuralDb'
 import { Field, MM, Modal, Num, Txt } from './ui'
 
 export function CouplerTools({ first, second, attached }: { first: TrussObj; second?: TrussObj; attached: Record<string, string> }) {
@@ -38,13 +39,14 @@ function CouplerForm({ first, second, attached, crossing }: {
   const [a, setA] = useState<TrussMount>(crossing?.a ?? { trussId: first.id, chord: defaultChord(first)?.id ?? '', station: chordLength(first) / 2 })
   const [b, setB] = useState<TrussMount | undefined>(crossing?.b ?? (second && { trussId: second.id, chord: defaultChord(second)?.id ?? '', station: chordLength(second) / 2 }))
   const [space, setSpace] = useState(0)
+  const [partId, setPartId] = useState('')
   const [reference, setReference] = useState('')
   const [message, setMessage] = useState('')
   const runs = project.objects.filter((o): o is TrussObj => o.kind === 'truss' && o.id !== first.id && !!defaultChord(o))
   const target = runs.find((o) => o.id === b?.trussId)
   const joints = (project.trussCouplers ?? []).filter((o) => o.a.trussId === first.id || o.b?.trussId === first.id)
-  const centresMm = space > 0 ? space * 1000 : kind === 'swivel' ? 110 : undefined
-  const draft = { id: '', kind, a, b: kind === 'eye' ? undefined : b, centresMm, reference }
+  const centresMm = space > 0 ? space * 1000 : couplerModel({ kind, partId }).centresMm ?? (kind === 'swivel' ? 110 : undefined)
+  const draft = { id: '', kind, partId: partId || undefined, a, b: kind === 'eye' ? undefined : b, centresMm, reference }
   const check = inspectCoupler(project, draft)
   const valid = !!check.a && (kind === 'eye' || (!!check.b && !!centresMm)) && !isLocked(project, first) && !(target && kind !== 'eye' && isLocked(project, target))
   if (!defaultChord(first) && !joints.length) return null
@@ -71,9 +73,13 @@ function CouplerForm({ first, second, attached, crossing }: {
   return <div className="section">
     <p className="hint">Add each coupler at its own chord and station. Use positions near 0 or the run length to work at opposite ends.</p>
     {crossing && <p className="hint">Stations are suggested from the modelled webbing. Confirm actual brace clearance and tube centres before positioning.</p>}
-    <Field label="Hardware type"><select value={kind} onChange={(e) => setKind(e.target.value as TrussCoupler['kind'])}>
+    <Field label="Hardware type"><select value={kind} onChange={(e) => { setKind(e.target.value as TrussCoupler['kind']); setPartId('') }}>
       {Object.entries(couplerModels).map(([id, model]) => <option key={id} value={id}>{model.name}</option>)}
     </select></Field>
+    {kind !== 'eye' && <Field label="Exact part"><select value={partId} onChange={(e) => setPartId(e.target.value)}><option value="">Not chosen</option>
+      {partsFor('coupler').filter((part) => part.couplerKind === kind).map((part) => <option key={part.id} value={part.id}>{part.maker} {part.sku} · {part.name}</option>)}</select></Field>}
+    {check.model.staticKg && <p className="hint">Published for a straight pull only: {check.model.liftingKg} kg lifting, {check.model.staticKg} kg static.</p>}
+    {!!check.alongTube.length && <p className="warn">Vertical load would run along the tube of {check.alongTube.join(' and ')}. That relies on grip, and no grip rating is published. Ask the manufacturer or an engineer for a limit.</p>}
     <p className="hint"><a href={check.model.source} target="_blank" rel="noreferrer">{check.model.model} reference</a>
       {kind === 'eye' ? ' · verify the complete clamp and eye assembly separately.' : ' · mount between round chords.'}</p>
     <ChordStation t={first} mount={a} setMount={setA} label="First" />
@@ -84,7 +90,7 @@ function CouplerForm({ first, second, attached, crossing }: {
       }}><option value="">Choose truss</option>{runs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
       {target && b && <ChordStation t={target} mount={b} setMount={setB} label="Second" />}
       {kind === 'fixed' && !centresMm && <p className="hint">Enter the tube centre spacing for your fixed coupler to enable fitting.</p>}
-      <Field label="Verified tube centres"><MM value={space || (kind === 'swivel' ? .11 : 0)} onChange={setSpace} /></Field>
+      <Field label="Verified tube centres"><MM value={(centresMm ?? 0) / 1000} onChange={setSpace} /></Field>
       {check.angle != null && <p>Drawing angle {check.angle.toFixed(1)}° · centres {check.distance?.toFixed(1)} mm</p>}
     </>}
     <Field label="Hardware reference"><Txt value={reference} onChange={setReference} placeholder="Part or certificate ID" /></Field>
@@ -113,6 +119,7 @@ function CouplerForm({ first, second, attached, crossing }: {
           </div></Field>
           <Field label="Vertical limit"><Num min={0} unit="kg" value={rating.limitKg} onChange={(limitKg) => setRating({ limitKg })} /></Field>
         </>}
+        {o.b && saved.alongTube.length > 0 && <label className="chk"><input type="checkbox" checked={!!rating.alongTube} onChange={(e) => setRating({ alongTube: e.target.checked })} /> This limit was given for load along the tube of {saved.alongTube.join(' and ')}</label>}
         <button className="btn small" onClick={() => commit((p) => { p.trussCouplers = p.trussCouplers?.filter((c) => c.id !== o.id) })}>Remove</button>
       </details>
     })}

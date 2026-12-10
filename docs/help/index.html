@@ -398,6 +398,24 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
 </ol>
 <p>When you select an unsupported flown item in 3D with no nearby truss, choose <b>Add hoist</b> to place a motor or manual chain block at each pick point. Review the new hoists in <b>Rig Points &amp; Hoists</b> and assign verified roof points.</p>
 <div class="legendbar"><span><i style="background:#4fae6a"></i>Under 60 %</span><span><i style="background:#c9c34a"></i>60–85 %</span><span><i style="background:#e0a030"></i>85–100 %</span><span><i style="background:#d64545"></i>Over the limit</span></div>
+<h3>Where a truss rating comes from</h3>
+<p>Each truss shows the source of its strength figure. A truss with no rating shows no percentage and is grey in the heat map.</p>
+<ul>
+  <li><b>Your rating</b>: moment and shear limits you entered with a reference under <b>Structural data</b>.</li>
+  <li><b>Manufacturer table</b>: the maker's load table, confirmed for this span.</li>
+  <li><b>Indicative rating</b>: a typical figure built into OpenRig. Good for planning, never for approval.</li>
+</ul>
+<h3>Use a manufacturer load table</h3>
+<p>Tables are included for Eurotruss FD32, FD33 and FD34.</p>
+<ol>
+  <li>Select the truss and find <b>Manufacturer load table</b> in the Inspector. It lists what the table needs and what your span meets.</li>
+  <li>For FD32, enter how often the main tube is held sideways. The full values need 1200 mm or less.</li>
+  <li>Enter who confirmed it or the document, then choose <b>Confirm conditions</b>.</li>
+</ol>
+<p>The table covers a level, straight span on two supports with vertical load, inside the published span range. It does not cover uprights, corners, cantilevers, wind or twisting. Move the truss or its supports and you are asked to confirm again.</p>
+<h3>Unresolved items in the 3D frame check</h3>
+<p>The check reads <b>Estimate only</b> until every member, corner, joint, coupler and base has a rating or reference. Tick <b>Mark joints, supports and missing ratings in 3D</b> to see them in the drawing. <b>Load balance</b> compares the applied load with the reactions in every load case.</p>
+<p>A coupler's published rating is for a straight pull away from the tube. Where a truss is clamped to an upright, the load runs along the upright and relies on grip, which the manufacturer does not rate. That coupler stays unresolved until you enter a limit given for load along the tube.</p>
 </section>
 
 <section id="patch">
@@ -556,6 +574,9 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
   </ol>
   <p>A source-backed figure fills a missing value, or replaces an estimate, automatically. Power is taken for the show’s supply voltage, set under <strong>Power</strong>. In order of preference, that is the maximum mains input, then stated consumption, then typical input, then VA, then rated current × voltage. A lamp or LED rating is recorded but never used as mains power, so a MegaPointe plans at 670 W, not its 470 W lamp rating.</p>
   <p>Fixture spec lookups list each product as <strong>Resolved</strong>, <strong>Needs review</strong> or <strong>Unavailable</strong>. A product needs review when figures disagree, when it might be a different variant, or when a figure would change a value already in the show. Choose <strong>Use …</strong> to accept the source-backed figure, or <strong>Keep project values</strong> to pin your own. A pinned value is never changed by a lookup. <strong>Sources</strong> lists every figure seen: value, supply, document, page, published label, retrieval date, and whether it was used. Filled figures are saved in the show, so it reopens the same offline. Undo takes back a fill.</p>
+  <h3>Truss and hardware data</h3>
+  <p>Open <strong>Tools → Show data → Truss and hardware data</strong> to search truss, corners, couplers, clamps, base plates, shackles and staging. Each figure links to its source document and page. Each part lists what the manufacturer does not publish. Choose <strong>Needs review</strong> to see codes listed twice, documents that disagree and ratings that are for reading only. <strong>Compare with another catalogue file</strong> shows what a different revision would change, without importing it.</p>
+  <p>Choose the exact corner, coupler or base plate in the Inspector to put its code on the hardware schedule.</p>
 </section>
 
 <section id="issuing">

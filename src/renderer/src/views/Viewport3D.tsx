@@ -6,6 +6,7 @@ import { DrawRunOverlay } from '../panels/DrawRun'
 import { fixtureEmitters } from '../library/fixtureEmitters'
 import { hydratedFixture, useFixtureEmitterGeometry } from './useFixtureEmitterGeometry'
 import { LoadPathOverlay } from './LoadPathOverlay'
+import { UnresolvedOverlay } from './UnresolvedOverlay'
 import { findCouplerCrossings, inspectCoupler } from '../engine/rigHardwareSelection'
 import { arrangeFixtures, assertMovable, connectedIds, moveRig, rigConnections, rigTransform } from '../engine/rigLayout'
 import { validateDraft } from '../engine/drafting'
@@ -36,7 +37,7 @@ import { sfxSafety } from '../engine/sfxSafety'
 import { checkCells } from '../engine/loadCells'
 import { hoverInfo, powerIndex } from '../engine/hoverInfo'
 import { KineticArrays } from './KineticArrays'
-import { analyse } from '../engine/analysis'
+import { analyse, ratingText } from '../engine/analysis'
 import { useLive } from '../lib/live'
 import { aimHeight, performerAt } from '../engine/tracking'
 import { fov as camFov } from '../engine/cameras'
@@ -1309,8 +1310,8 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
         switch (o.kind) {
           case 'truss': {
             const r = analysis.trusses[o.id]
-            node = !whiteWireframe && heatmap && r ? <HeatTruss o={o} color={utilColor(r.beam.ok ? r.util : 2)} tier={tier} /> : <TrussMesh o={o} selected={sel} tier={tier} />
-            if (heatmap && r) label = r.beam.ok ? `${Math.round(r.util * 100)}%` : 'UNSTABLE'
+            node = !whiteWireframe && heatmap && r ? <HeatTruss o={o} color={r.beam.ok && r.basis === 'none' ? '#8a93a0' : utilColor(r.beam.ok ? r.util : 2)} tier={tier} /> : <TrussMesh o={o} selected={sel} tier={tier} />
+            if (heatmap && r) label = r.beam.ok ? ratingText(r) : 'UNSTABLE'
             break
           }
           case 'hoist': {
@@ -1435,6 +1436,7 @@ function Scene({ analysis, checkMarks, primary = true, view }: { analysis: Analy
         </group>
       })}
       <LoadPathOverlay analysis={analysis} />
+      {primary && <UnresolvedOverlay analysis={analysis} />}
       <Performers />
       <CameraFrustums />
       <SfxZones />

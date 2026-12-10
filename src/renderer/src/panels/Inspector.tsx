@@ -8,6 +8,9 @@ import { originalSpecId } from '../library/specRegistry'
 import { ConnectionReviewQueue, LoadPathReview } from './LoadPathReview'
 import { triangleRoll } from '../engine/trussChords'
 import { CouplerTools } from './CouplerTools'
+import { LoadTableCheck } from './LoadTableCheck'
+import { cataloguePart, partsFor, stockLengths } from '../library/structuralDb'
+import { factValue } from '../engine/structuralCatalogue'
 import { RigLayout } from './RigLayout'
 import { ChordMount } from './ChordMount'
 import { breakdown, breakdownText } from '../engine/trussSections'
@@ -135,16 +138,16 @@ function Single({ o, analysis }: { o: SceneObj; analysis: Analysis }) {
 const kindLabel = (k: SceneObj['kind']) => ({ truss: 'Truss', hoist: 'Hoist / rig point', fixture: 'Fixture', speaker: 'Speaker / array', focus: 'Focus point', box: 'Object' })[k]
 
 /** Parametric truss: the run drawn as stock sections with couplers. */
-function SectionBar({ length, onRound }: { length: number; onRound: (l: number) => void }) {
-  const b = breakdown(length)
+function SectionBar({ length, stock, onRound }: { length: number; stock?: number[]; onRound: (l: number) => void }) {
+  const b = breakdown(length, stock)
   const parts = [...b.sections.map((s) => ({ s, spacer: false })), ...(b.spacer ? [{ s: b.spacer, spacer: true }] : [])]
   const rounded = Math.max(0.25, Math.round(length * 4) / 4)
   return (
     <div className="section-bar-wrap">
-      <div className="section-bar" title={breakdownText(length)}>
+      <div className="section-bar" title={breakdownText(length, stock)}>
         {parts.map((p, i) => <span key={i} className={p.spacer ? 'sp' : ''} style={{ flex: p.s }}>{p.s >= 0.75 ? (p.spacer ? Math.round(p.s * 1000) + ' mm' : p.s + ' m') : ''}</span>)}
       </div>
-      <div className="hint" style={{ margin: '3px 0 0' }}>{breakdownText(length)} · {b.joints} coupler{b.joints === 1 ? '' : 's'}
+      <div className="hint" style={{ margin: '3px 0 0' }}>{breakdownText(length, stock)} · {b.joints} coupler{b.joints === 1 ? '' : 's'}
         {b.spacer > 0 && <button className="btn small ghost" style={{ marginLeft: 6 }} onClick={() => onRound(rounded)}>Round to {rounded} m</button>}
       </div>
     </div>
@@ -155,6 +158,7 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
   const update = useStore((s) => s.updateObj)
   const r = analysis.trusses[o.id]
   const tt = findTruss(o.typeId)
+  const stock = stockLengths(o.typeId)
   const dataSheet = tt.loadTableUrl ?? findTruss(originalSpecId(o.typeId)).loadTableUrl
   const [lengthChoice, setLengthChoice] = useState<number>()
   const nearestStock = Math.max(.25, Math.round((lengthChoice ?? o.length) * 4) / 4)
@@ -202,6 +206,11 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
             value={o.structural?.[key] ?? (key === 'momentKNm' ? tt.allowMoment : key === 'shearKN' ? tt.allowShear : 0)}
             onChange={(value) => update(o.id, { structural: { reference: '', momentKNm: tt.allowMoment, shearKN: tt.allowShear, ...o.structural, [key]: value } })} /></Field>)}
         </details>}
+        {o.piece === 'cube' && partsFor('corner', o.typeId).length > 0 && <>
+          <Field label="Corner part"><select value={o.partId ?? ''} onChange={(e) => update(o.id, { partId: e.target.value || undefined })}>
+            <option value="">Not chosen</option>{partsFor('corner', o.typeId).map((part) => <option key={part.id} value={part.id}>{part.sku} · {part.name}</option>)}</select></Field>
+          {o.partId && <p className="hint">Eurotruss publishes no mass or strength for this corner. Enter both from the supplier.</p>}
+        </>}
         {o.piece === 'cube' && <Field label="Installed corner weight"><Num min={0} unit="kg" value={o.cornerWeightKg ?? cubeKg(o.typeId)}
           onChange={(cornerWeightKg) => update(o.id, { cornerWeightKg })} /></Field>}
         {o.piece === 'ring' ? <>
@@ -227,7 +236,7 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
           setConnectedChoice(undefined)
           const length = Math.max(.25, value)
           if (length === o.length) setLengthChoice(undefined)
-          else if (breakdown(length).sections.length === 1 && !breakdown(length).spacer) chooseLength(length)
+          else if (breakdown(length, stock).sections.length === 1 && !breakdown(length, stock).spacer) chooseLength(length)
           else setLengthChoice(length)
         }} /></Field>
         {connectedChoice && <div className="section">
@@ -242,7 +251,7 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
           <p>Keep the entered length or build the run from standard sections?</p>
           <div className="btns">
             <button className="btn small" onClick={() => chooseLength(lengthChoice, true)}>Keep {mmTxt(lengthChoice)} custom</button>
-            <button className="btn small" onClick={() => chooseLength(nearestStock)}>Join {breakdownText(nearestStock)}</button>
+            <button className="btn small" onClick={() => chooseLength(nearestStock)}>Join {breakdownText(nearestStock, stock)}</button>
             <button className="btn small" onClick={() => setLengthChoice(undefined)}>Cancel</button>
           </div>
           <p className="hint">Joined stock total {mmTxt(nearestStock)}. Confirm availability for this truss model.</p>
@@ -251,14 +260,21 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
           {[1, 2, 2.5, 3, 4, 6, 8, 10, 12].map((l) => <button key={l} className="btn small" onClick={() => chooseLength(l)}>{l} m</button>)}
         </div>
         <Field label="Allowance"><Num value={o.extraKg ?? 0} unit="kg/m" step={0.5} min={0} onChange={(extraKg) => update(o.id, { extraKg })} /></Field>
-        {o.customLength ? <p className="hint">Custom single length · {mmTxt(o.length)}</p> : <SectionBar length={o.length} onRound={chooseLength} />}
+        {o.customLength ? <p className="hint">Custom single length · {mmTxt(o.length)}</p> : <SectionBar length={o.length} stock={stock} onRound={chooseLength} />}
         <div className="kv">
           <span>Self weight</span><span>{(tt.weightPerM * o.length).toFixed(1)} kg</span>
-          {tt.layoutOnly ? <><span>Structural rating</span><span>{o.structural?.reference.trim() && o.structural.momentKNm > 0 && o.structural.shearKN > 0 ? 'Project data' : 'Capacity required'}</span></> : <><span>Allow. moment / shear</span><span>{tt.allowMoment} kNm / {tt.allowShear} kN</span></>}
+          {tt.layoutOnly ? <><span>Structural rating</span><span>{o.structural?.reference.trim() && o.structural.momentKNm > 0 && o.structural.shearKN > 0 ? 'Project data' : r?.basis === 'chart' ? 'Manufacturer table' : 'Capacity required'}</span></> : <><span>{tt.indicative ? 'Indicative moment / shear' : 'Allow. moment / shear'}</span><span>{tt.allowMoment} kNm / {tt.allowShear} kN</span></>}
           {analysis.towers[o.id] && <><span>Load from spans</span><span>{analysis.towers[o.id].loadKg.toFixed(1)} kg</span><span>Total to floor</span><span>{(analysis.towers[o.id].loadKg + analysis.towers[o.id].selfKg).toFixed(1)} kg</span></>}
         </div>
         {isVertical(o) && <div className="section">
           <h5>Base plate</h5>
+          <Field label="Catalogue plate"><select value={o.basePlate?.partId ?? ''} onChange={(e) => {
+            const part = cataloguePart(e.target.value)
+            if (!part) { if (o.basePlate) update(o.id, { basePlate: { ...o.basePlate, partId: undefined } }); return }
+            update(o.id, { basePlate: { thickness: .012, ...o.basePlate, partId: part.id, width: Number(factValue(part, 'plateWidthMm')) / 1000, depth: Number(factValue(part, 'plateDepthMm')) / 1000,
+              weightKg: Number(factValue(part, 'massKg')), reference: undefined, rotationalKNmRad: undefined } })
+          }}><option value="">Not chosen</option>{partsFor('base-plate').filter((part) => ['plateWidthMm', 'plateDepthMm', 'massKg'].every((field) => factValue(part, field))).map((part) => <option key={part.id} value={part.id}>{part.maker} {part.sku}</option>)}</select></Field>
+          {o.basePlate?.partId && <p className="hint">Size and mass are published. Thickness, capacity and stiffness are not, so the base stays unresolved until you enter a reference and a stiffness.</p>}
           {!o.basePlate ? <button className="btn small" onClick={() => update(o.id, {
             basePlate: { width: .8, depth: .8, thickness: .012, weightKg: 0 },
           })}>Add base plate</button> : <>
@@ -269,8 +285,11 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
             </div>
             <Field label="Plate weight"><Num value={o.basePlate.weightKg} min={0} unit="kg" onChange={(value) => update(o.id, { basePlate: { ...o.basePlate!, weightKg: Math.max(0, value) } })} /></Field>
             <Field label="Base restraint reference"><Txt value={o.basePlate.reference ?? ''} onChange={(reference) => update(o.id, { basePlate: { ...o.basePlate!, reference } })} /></Field>
-            <Field label="Rotational stiffness"><Num value={o.basePlate.rotationalKNmRad ?? 50000} min={0} unit="kN·m/rad"
-              onChange={(rotationalKNmRad) => update(o.id, { basePlate: { ...o.basePlate!, rotationalKNmRad } })} /></Field>
+            <Field label="Base restraint"><select value={o.basePlate.rotationalKNmRad === undefined ? '' : o.basePlate.rotationalKNmRad ? 'spring' : 'pin'}
+              onChange={(e) => update(o.id, { basePlate: { ...o.basePlate!, rotationalKNmRad: { '': undefined, pin: 0, spring: 50 }[e.target.value] } })}>
+              <option value="">Not known (assumed nearly fixed)</option><option value="pin">Free to tip</option><option value="spring">Stiffness from a document</option></select></Field>
+            {!!o.basePlate.rotationalKNmRad && <Field label="Rotational stiffness"><Num value={o.basePlate.rotationalKNmRad} min={1} unit="kN·m/rad"
+              onChange={(rotationalKNmRad) => update(o.id, { basePlate: { ...o.basePlate!, rotationalKNmRad } })} /></Field>}
             <button className="btn small" onClick={() => update(o.id, { basePlate: undefined })}>Remove plate</button>
           </>}
         </div>}
@@ -279,14 +298,15 @@ function TrussFields({ o, analysis }: { o: TrussObj; analysis: Analysis }) {
         {!isVertical(o) && <LineLoadsEditor o={o} />}
         </>}
       </div>
+      {r && <LoadTableCheck o={o} analysis={analysis} />}
       {r && (
         <div className="section">
           <h4>Structural</h4>
           {!r.beam.ok ? <p className="bad">{r.beam.error}</p> : (
             <div className="kv">
-              <span>Utilisation</span><span><Util u={r.util} /></span>
-              <span>Bending</span><span>{r.beam.maxMomentKNm.toFixed(2)} kNm <Util u={r.utilMoment} /></span>
-              <span>Shear</span><span>{r.beam.maxShearKN.toFixed(2)} kN <Util u={r.utilShear} /></span>
+              <span>Utilisation</span><span>{r.basis === 'none' ? 'No strength rating' : <Util u={r.util} />}</span>
+              <span>Bending</span><span>{r.beam.maxMomentKNm.toFixed(2)} kNm {r.basis === 'project' || r.basis === 'indicative' ? <Util u={r.utilMoment} /> : null}</span>
+              <span>Shear</span><span>{r.beam.maxShearKN.toFixed(2)} kN {r.basis === 'project' || r.basis === 'indicative' ? <Util u={r.utilShear} /> : null}</span>
               <span>Deflection</span><span>{(r.beam.maxDeflection * 1000).toFixed(1)} mm <Util u={r.utilDefl} /></span>
               <span>Max span</span><span>{mmTxt(r.beam.maxSpan)}</span>
               <span>Max cantilever</span><span>{mmTxt(r.beam.maxCantilever)}</span>

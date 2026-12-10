@@ -144,8 +144,12 @@ export interface BaseObj {
 export interface TrussObj extends BaseObj {
   customLength?: boolean
   structural?: { reference: string; momentKNm: number; shearKN: number; strongEIkNm2?: number; weakEIkNm2?: number }
+  /** the maker's load table, with the conditions someone confirmed for this span */
+  chart?: import('../engine/loadChart').ChartUse
+  /** exact catalogue part for a corner */
+  partId?: string
   cornerWeightKg?: number
-  basePlate?: { width: number; depth: number; thickness: number; weightKg: number; rotationalKNmRad?: number; reference?: string }
+  basePlate?: { width: number; depth: number; thickness: number; weightKg: number; rotationalKNmRad?: number; reference?: string; partId?: string }
   /** Local chord centres at each flange of a layout-only triangular corner. */
   triCorner?: { a: Vec3[]; b: Vec3[] }
   kind: 'truss'
@@ -439,6 +443,8 @@ export interface Project {
   problemSnapshots?: import('../export/problemSnapshots').ProblemSnapshot[]
   connectionReviews?: Record<string, import('../engine/loadPaths').ConnectionReview>
   riggingHardware?: import('../engine/hardwareSchedule').HardwareSchedule
+  /** connection references for pieces joined directly, by sorted 'id:id' */
+  jointReferences?: Record<string, string>
   trussCouplers?: import('../engine/rigHardwareSelection').TrussCoupler[]
   layoutLinks?: import('../engine/linkedLayout').LayoutLink[]
   specHistory?: import('../engine/specReview').SpecDecision[]

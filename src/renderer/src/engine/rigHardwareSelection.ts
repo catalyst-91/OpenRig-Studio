@@ -1,6 +1,8 @@
 import { trussEnds3 } from './joints'
 import { Euler, MathUtils, Vector3 } from 'three'
 import { findTruss } from '../library/builtin'
+import { cataloguePart, publishedWll } from '../library/structuralDb'
+import { factValue } from './structuralCatalogue'
 import type { Project, TrussObj } from '../lib/types'
 import { chordLength, trussChords, type TrussMount } from './trussChords'
 
@@ -17,7 +19,18 @@ export interface TrussCoupler {
   b?: TrussMount
   centresMm?: number
   reference?: string
-  verticalTransfer?: { stiffnessKNm: number; limitKg: number; reference: string; tubeMinMm?: number; tubeMaxMm?: number }
+  /** exact catalogue SKU */
+  partId?: string
+  verticalTransfer?: { /** the limit was given for load running along a tube (slip), which a straight-pull rating is not */ alongTube?: boolean; stiffnessKNm: number; limitKg: number; reference: string; tubeMinMm?: number; tubeMaxMm?: number }
+}
+
+/** The chosen SKU when it suits this coupler type, else the reference model. */
+export function couplerModel(connection: Pick<TrussCoupler, 'kind' | 'partId'>): { name: string; tube: readonly number[]; source: string; model: string; centresMm?: number; staticKg?: number; liftingKg?: number } {
+  const base = couplerModels[connection.kind], part = cataloguePart(connection.partId)
+  if (!part || part.couplerKind !== connection.kind) return base
+  const wll = publishedWll(part)
+  return { name: part.name, tube: [Number(factValue(part, 'tubeMinMm') ?? base.tube[0]), Number(factValue(part, 'tubeMaxMm') ?? base.tube[1])],
+    source: wll?.source.url ?? base.source, model: part.maker + ' ' + part.sku, centresMm: Number(factValue(part, 'tubeCentresMm')) || undefined, staticKg: wll?.staticKg, liftingKg: wll?.liftingKg }
 }
 
 function chordFrame(t: TrussObj, mount: TrussMount) {
@@ -35,7 +48,7 @@ function chordFrame(t: TrussObj, mount: TrussMount) {
 }
 
 export function inspectCoupler(project: Project, connection: TrussCoupler) {
-  const model = couplerModels[connection.kind]
+  const model = couplerModel(connection)
   const truss = (id?: string) => project.objects.find((o): o is TrussObj => o.kind === 'truss' && o.id === id)
   const first = truss(connection.a.trussId), second = truss(connection.b?.trussId)
   const a = first && chordFrame(first, connection.a), b = second && connection.b && chordFrame(second, connection.b)
@@ -56,7 +69,10 @@ export function inspectCoupler(project: Project, connection: TrussCoupler) {
       Math.abs(delta.dot(a.tangent)) > .003 || Math.abs(delta.dot(b.tangent)) > .003)
       issues.push('The picked stations do not match the planned centre spacing and transverse alignment.')
   }
-  return { model, first, second, a: a?.centre, b: b?.centre, u: a?.tangent, v: b?.tangent, angle, distance, issues }
+  // vertical load runs along any clamped tube that is not close to level
+  const alongTube = [a && first, b && second].filter((t, i) => !!t && Math.abs((i ? b : a)!.tangent.z) > .2).map((t) => (t as TrussObj).name)
+  if (data && model.staticKg && data.limitKg > model.staticKg) issues.push('The entered limit is above the published ' + model.staticKg + ' kg for ' + model.model + '.')
+  return { model, alongTube, first, second, a: a?.centre, b: b?.centre, u: a?.tangent, v: b?.tangent, angle, distance, issues }
 }
 
 export function structuralCoupler(project: Project, connection: TrussCoupler) {

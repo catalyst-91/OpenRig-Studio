@@ -1,6 +1,6 @@
 // Printable engineer's summary: motor and truss figures, continuous runs, bridles and every assumption.
 import { useMemo, useState } from 'react'
-import { analyse } from '../engine/analysis'
+import { analyse, BASIS_LABEL } from '../engine/analysis'
 import { motorFailure, solveFrame } from '../engine/frame3d'
 import { assumptions, bridleChecks, solveChains } from '../engine/structural'
 import { escField, fieldPdf, table } from '../export/fieldReports'
@@ -24,7 +24,7 @@ export function EngineerSummary() {
   })
   const trussRows = project.objects.filter((o) => o.kind === 'truss' && a.trusses[o.id]).map((t) => {
     const r = a.trusses[t.id]
-    return [t.name, t.kind === 'truss' ? t.length.toFixed(2) + ' m' : '', r.supports.length, kg(r.selfKg + r.loads.reduce((s, l) => s + l.kg, 0)), pct(r.utilMoment), pct(r.utilShear), pct(r.utilDefl), r.beam.ok ? (r.beam.maxDeflection * 1000).toFixed(1) + ' mm' : r.beam.error ?? 'not solved']
+    return [t.name, t.kind === 'truss' ? t.length.toFixed(2) + ' m' : '', r.supports.length, kg(r.selfKg + r.loads.reduce((s, l) => s + l.kg, 0)), BASIS_LABEL[r.basis], r.basis === 'chart' ? pct(r.chart!.util!) + ' of table' : r.basis === 'none' ? '—' : pct(r.utilMoment), r.basis === 'project' || r.basis === 'indicative' ? pct(r.utilShear) : '—', pct(r.utilDefl), r.beam.ok ? (r.beam.maxDeflection * 1000).toFixed(1) + ' mm' : r.beam.error ?? 'not solved']
   })
   const chainRows = chains.flatMap((c) => c.share.map((s) => [c.name, s.name, (s.s).toFixed(2) + ' m', s.simpleKg > 0 ? kg(s.simpleKg) : 'piece unstable', kg(s.continuousKg), s.simpleKg > 0 ? (s.continuousKg >= s.simpleKg ? '+' : '') + Math.round((s.continuousKg / s.simpleKg - 1) * 100) + '%' : '—']))
   const bridleRows = bridles.map((b) => [b.name, kg(b.loadKg), b.included.toFixed(0) + '°', b.legs.map((l) => l.angleFromVertical.toFixed(0) + '°').join(' / '), b.legs.map((l) => kg(l.tensionKg)).join(' / '), b.legs.map((l) => kg(l.horizontalKg)).join(' / '), b.issues.map((i) => i.text).join('; ') || 'OK'])
@@ -37,7 +37,11 @@ export function EngineerSummary() {
       const fails = frame.error ? [] : motorFailure(project, a)
       const framePages = frame.error ? [] : [
         { title: "Engineer's summary · 3D frame", body: '<p>Straight members, uprights and modelled joints solved together. Load cases: ' + escField(frame.cases.map((c) => c.name).join(', ')) + '.</p>' +
-          table(['Member', 'Role', 'Use', 'Worst case', 'Moment kNm', 'Shear kN', 'Axial kN', 'Axial allow kN', 'Sag / sway mm'], frame.members.map((m) => [m.name, m.role, pct(m.util), frame.cases.find((c) => c.id === m.caseId)?.name ?? '', m.momentKNm.toFixed(2) + ' / ' + m.allowMomentKNm, m.shearKN.toFixed(2) + ' / ' + m.allowShearKN, m.axialKN.toFixed(1), m.allowAxialKN ? m.allowAxialKN.toFixed(0) : '—', m.deflectionMm.toFixed(1) + ' (' + m.deflectionLimitMm.toFixed(0) + ')'])) +
+          '<h2>' + (frame.unresolved.length ? 'Estimate only: ' + frame.unresolved.length + ' unresolved' : frame.ok ? 'Within the entered limits' : 'Over a limit or incomplete') + '</h2>' +
+          (frame.unresolved.length ? '<ul>' + frame.unresolved.map((u) => '<li>' + escField(u.text) + '</li>').join('') + '</ul>' : '') +
+          '<h2>Load balance</h2>' + table(['Case', 'Applied down', 'Supported', 'Difference'], frame.balance.map((b) => [frame.cases.find((c) => c.id === b.caseId)?.name ?? '', kg(-b.appliedKg.z), kg(b.supportKg.z), b.residualKg.toFixed(1) + ' kg'])) +
+          '<h2>Joints and supports</h2>' + table(['Connection', 'Modelled as', 'Still needed'], frame.links.map((l) => [escField(l.name), escField(l.model), escField(l.need ?? '—')])) +
+          '<h2>Members</h2>' + table(['Member', 'Role', 'Rating from', 'Use', 'Worst case', 'Moment kNm', 'Shear kN', 'Axial kN', 'Axial allow kN', 'Sag / sway mm'], frame.members.map((m) => [m.name, m.role, BASIS_LABEL[m.basis], pct(m.util), frame.cases.find((c) => c.id === m.caseId)?.name ?? '', m.momentKNm.toFixed(2) + (m.basis === 'project' || m.basis === 'indicative' ? ' / ' + m.allowMomentKNm : ''), m.shearKN.toFixed(2) + (m.basis === 'project' || m.basis === 'indicative' ? ' / ' + m.allowShearKN : ''), m.axialKN.toFixed(1), m.allowAxialKN ? m.allowAxialKN.toFixed(0) : '—', m.deflectionMm.toFixed(1) + ' (' + m.deflectionLimitMm.toFixed(0) + ')'])) +
           (frame.warnings.length ? '<h2>Frame findings</h2><ul>' + frame.warnings.map((item) => '<li>' + escField(item.text) + '</li>').join('') + '</ul>' : '') +
           (frame.transfers?.length ? '<h2>Coupler vertical reactions</h2>' + table(['Connection', 'Peak service load', 'Limit'], frame.transfers.map((link) => [escField(link.name), kg(link.peakKg), kg(link.limitKg)])) : '') +
           '<h2>Reactions</h2>' + table(['Point', 'Kind', ...frame.cases.map((c) => c.name), 'Rating'], frame.reactions.map((r) => [r.name, r.kind === 'base' ? 'upright base' : 'motor', ...frame.cases.map((c) => r.byCase[c.id] ? kg(r.byCase[c.id].fz) + (r.byCase[c.id].fx || r.byCase[c.id].fy ? ' / ' + kg(Math.hypot(r.byCase[c.id].fx, r.byCase[c.id].fy)) + ' side' : '') : '—'), r.capacityKg ? kg(r.capacityKg) : '—'])) },
@@ -49,7 +53,7 @@ export function EngineerSummary() {
           (issues.length ? '<h2>Items to resolve</h2><ul>' + issues.map((x) => '<li>' + escField(x) + '</li>').join('') + '</ul>' : '<p>No errors or warnings.</p>') },
         { title: "Engineer's summary · rigging plan", body: plan },
         { title: "Engineer's summary · motors", body: table(['Motor', 'Type', 'Hook load (pieces)', 'Worst case incl. continuous', 'Design load', 'Capacity', 'Use', 'Load to structure'], hoistRows) },
-        { title: "Engineer's summary · truss", body: table(['Truss', 'Length', 'Supports', 'Total load', 'Bending', 'Shear', 'Deflection use', 'Max deflection'], trussRows) },
+        { title: "Engineer's summary · truss", body: table(['Truss', 'Length', 'Supports', 'Total load', 'Rating from', 'Bending', 'Shear', 'Deflection use', 'Max deflection'], trussRows) },
         ...(chainRows.length ? [{ title: "Engineer's summary · continuous runs", body: '<p>Each run is solved as one beam with rigid joints, compared with each piece simply supported on its own motors.</p>' + table(['Run', 'Motor', 'Position', 'Piece by piece', 'Continuous', 'Change'], chainRows) }] : []),
         ...(bridleRows.length ? [{ title: "Engineer's summary · bridles", body: table(['Bridle', 'Load', 'Included angle', 'Legs from vertical', 'Leg tension', 'Sideways pull', 'Checks'], bridleRows) }] : []),
         ...framePages
@@ -82,7 +86,7 @@ export function EngineerSummary() {
     <h4>Motors</h4>
     <Table head={['Motor', 'Type', 'Hook load', 'Worst case', 'Design', 'Capacity', 'Use', 'To structure']} rows={hoistRows} />
     <h4>Truss</h4>
-    <Table head={['Truss', 'Length', 'Supports', 'Load', 'Bending', 'Shear', 'Deflection', 'Max deflection']} rows={trussRows} />
+    <Table head={['Truss', 'Length', 'Supports', 'Load', 'Rating from', 'Bending', 'Shear', 'Deflection', 'Max deflection']} rows={trussRows} />
     <h4>Assumptions</h4>
     <ol className="hint" style={{ paddingLeft: 18 }}>{list.map((x) => <li key={x}>{x}</li>)}</ol>
     <div className="btns"><button className="btn small" onClick={() => set({ showTools: 'preflight' })}>Open preflight</button></div>

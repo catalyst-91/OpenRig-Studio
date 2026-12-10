@@ -91,13 +91,14 @@ export function hoverInfo(p: Project, a: Analysis, pw: Record<string, PowerAt>, 
       const unis = [...new Set(fx.map((x) => (x.kind === 'fixture' ? x.universe : 0)))].sort((m, n) => m - n)
       const loadKg = r ? r.loads.reduce((s, l) => s + l.kg, 0) : 0
       const util = r?.util ?? 0
+      const rated = !!r && r.basis !== 'none'
       const more = util > 0.02 && util < 1 ? loadKg * (1 / util - 1) : 0
       const motors = r ? r.supports.map((s) => p.objects.find((x) => x.id === s.id)?.name).filter(Boolean) : []
       const watts = hung.reduce((s, x) => s + (objectWatts(p, x) ?? 0), 0)
       return { title: o.name, sub: `${tt.maker} ${tt.model} · ${o.length.toFixed(2)} m`, rows: [
         ['Load', r ? `${kg(loadKg)} + ${kg(r.selfKg)} self` : `self ${kg(tt.weightPerM * o.length)}`],
-        ['Use', r ? `${pct(util)} (moment ${pct(r.utilMoment)}, shear ${pct(r.utilShear)}, sag ${pct(r.utilDefl)})` : 'not analysed as a span', r ? lvl(util) : 'dim'],
-        ['Left', r ? (util >= 1 ? 'none: over the table' : util > 0.02 ? `≈ ${kg(more)} more, spread like the current load` : 'nearly all of the table') : '—', r ? lvl(util) : undefined],
+        ['Use', r ? !rated ? `no strength rating (sag ${pct(r.utilDefl)})` : r.basis === 'chart' ? `${pct(util)} (manufacturer table, sag ${pct(r.utilDefl)})` : `${pct(util)} ${r.basis === 'indicative' ? 'indicative ' : ''}(moment ${pct(r.utilMoment)}, shear ${pct(r.utilShear)}, sag ${pct(r.utilDefl)})` : 'not analysed as a span', rated ? lvl(util) : 'dim'],
+        ['Left', rated ? (util >= 1 ? 'none: over the table' : util > 0.02 ? `≈ ${kg(more)} more, spread like the current load` : 'nearly all of the table') : '—', rated ? lvl(util) : undefined],
         ['Trim', `${o.pos.z.toFixed(2)} m`],
         ['On it', `${fx.length} fixture${fx.length === 1 ? '' : 's'}${hung.length > fx.length ? `, ${hung.length - fx.length} other` : ''}${watts ? ` · ${(watts / 1000).toFixed(1)} kW` : ''}`],
         ['Universes', unis.length ? unis.join(', ') : '—'],
