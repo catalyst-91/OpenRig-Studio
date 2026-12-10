@@ -1,4 +1,5 @@
 // Sheet viewports: what part of the model a view shows, at what printed scale, and the marks tied to objects in it.
+import { worksheetProblem } from './worksheets'
 import { Euler, Vector3 } from 'three'
 import type { Project, SceneObj, SpeakerType, Vec3 } from '../lib/types'
 import { bounds, referenceBounds, type PlotKind } from '../export/plot'
@@ -204,7 +205,9 @@ export function sheetProblems(p: Project, speakers: SpeakerType[] = []): SheetPr
     const add = (text: string) => ({ sheetId: sheet.id, itemId: item.id, text: sheet.name + ' · ' + (item.title || item.kind) + ': ' + text })
     const out: SheetProblem[] = []
     if (item.kind === 'dimension' && (item.from || item.to) && [item.from, item.to].some((id) => !p.objects.some((o) => o.id === id))) out.push(add('a dimension has lost its object.'))
+    if (item.kind === 'worksheet') { const text = worksheetProblem(p, item, speakers); if (text) out.push(add(text)) }
     if (item.kind !== 'view') return out
+    if (item.legendIds?.some((id) => !p.drafting?.legends?.some((l) => l.id === id))) out.push(add('a label legend was removed, so standard labels are shown.'))
     if (item.sectionId && !p.drafting?.sections?.some((s) => s.id === item.sectionId)) out.push(add('its section cut was removed.'))
     const frame = viewFrame(p, item, speakers)
     if (item.areaId && !frame.area) out.push(add('its named area was removed or belongs to another view direction.'))

@@ -135,8 +135,8 @@ export function buildPdfHtml(project: Project, analysis: Analysis, pages: PageId
     if (id === 'custom-drawings') return (p.drafting?.sheets ?? []).map((sheet) => ({
       title: sheet.name, heading: escape(sheet.name), isTable: false, scale: sheetScaleText(p, sheet),
       // on its own paper size a sheet prints at a fixed size, so its scales hold
-      contents: paper === sheetPaper(p) ? '<div class="sheet-exact" style="width:' + (sheetUnitMm(p) * SHEET_SIZE.w).toFixed(2) + 'mm">' + drawingSheetSvg(p, a, sheet, user) + '</div>'
-        : '<div class="drawing">' + drawingSheetSvg(p, a, sheet, user) + '</div>'
+      contents: paper === sheetPaper(p) ? '<div class="sheet-exact" style="width:' + (sheetUnitMm(p) * SHEET_SIZE.w).toFixed(2) + 'mm">' + drawingSheetSvg(p, a, sheet, user, project) + '</div>'
+        : '<div class="drawing">' + drawingSheetSvg(p, a, sheet, user, project) + '</div>'
     }))
     if (id === 'connection-details') return connectionDetailPages(p, a).map((page) => ({
       title: page.title, heading: escape(page.title), contents: page.body, isTable: true

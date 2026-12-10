@@ -27,6 +27,8 @@ export interface PlotOpts {
   dark?: boolean
   /** sheet viewport: model point at the middle, px per metre, and mirrored for a view from the other side */
   view?: { cx: number; cy: number; scale: number; flip?: boolean }
+  /** labels from a legend; undefined keeps the standard ones */
+  objectLabels?: (o: SceneObj) => import('../engine/worksheets').PlacedLabel[] | undefined
   scaleDenominator?: number // for PDF (1:N at 96dpi) – undefined = fit
 }
 
@@ -257,6 +259,19 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
   }
   // trusses (their labels are drawn last, over speakers and set pieces)
   const trussLabels: string[] = []
+  const own = (obj: SceneObj) => o.labels ? o.objectLabels?.(obj) : undefined
+  /** legend labels stacked outwards from a symbol of the given half size */
+  const placeLabels = (x: number, y: number, hw: number, hh: number, labels: import('../engine/worksheets').PlacedLabel[]) => {
+    const rows = { above: 0, below: 0, left: 0, right: 0 }, side = (place: string) => labels.filter((l) => l.place === place).length
+    for (const l of labels) {
+      const i = rows[l.place]++, across = l.place === 'left' || l.place === 'right'
+      const w = l.text.length * 4.6 + 7, step = 14
+      const cy = across ? y + (i - (side(l.place) - 1) / 2) * 10 : l.place === 'above' ? y - hh - 8 - i * step : y + hh + 8 + i * step
+      const cx = l.place === 'left' ? x - hw - 3 - w / 2 : l.place === 'right' ? x + hw + 3 + w / 2 : x
+      if (l.shape !== 'none') trussLabels.push(`<rect x="${cx - Math.max(w, 13) / 2}" y="${cy - 6.5}" width="${Math.max(w, 13)}" height="13" rx="${l.shape === 'circle' ? 6.5 : 0}" fill="${paper}" stroke="${ink}" stroke-width="0.8"/>`)
+      trussLabels.push(`<text x="${cx}" y="${cy + 3}" font-size="8" text-anchor="middle" fill="${ink}" stroke="${paper}" stroke-width="${l.shape === 'none' ? 2.5 : 0}" paint-order="stroke"${l.shape === 'none' ? '' : ' font-weight="600"'}>${esc(l.text)}</text>`)
+    }
+  }
   for (const t of p.objects) {
     if (t.kind !== 'truss' || !vis(t)) continue
     const tt = findTruss(t.typeId)
@@ -277,10 +292,14 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
       else for (const r of [radius - depth / 2, radius + depth / 2]) {
         out.push(`<circle cx="${x}" cy="${y}" r="${Math.max(0, r)}" fill="none" stroke="${ink}"/>`)
       }
-      if (o.labels) trussLabels.push(`<text x="${x}" y="${y - depth / 2 - 5}" text-anchor="middle" font-size="10" fill="${ink}">${esc(t.name)} · Ø ${mmS(t.ringDiameter ?? 4)} mm</text>`)
+      const custom = own(t)
+      if (custom) placeLabels(x, y, radius, depth / 2, custom)
+      else if (o.labels) trussLabels.push(`<text x="${x}" y="${y - depth / 2 - 5}" text-anchor="middle" font-size="10" fill="${ink}">${esc(t.name)} · Ø ${mmS(t.ringDiameter ?? 4)} mm</text>`)
       continue
     }
     const [e0, e1] = trussEnds(t)
+    const custom = own(t)
+    if (custom) { const [x0, y0] = elevPt(e0), [x1, y1] = elevPt(e1); placeLabels((x0 + x1) / 2, (y0 + y1) / 2, Math.max(Math.abs(x1 - x0), px(tt.depth)) / 2, Math.max(Math.abs(y1 - y0), px(tt.depth)) / 2, custom) }
     const r = a.trusses[t.id]
     const col = o.kind === 'rigging' && r ? (r.beam.ok ? (r.util > 1 ? '#c62828' : r.util > 0.85 ? '#d48a00' : ink) : '#c62828') : ink
     if (o.kind === 'front' || o.kind === 'side') {
@@ -315,7 +334,7 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
       ticks.push(`<line x1="${xa}" y1="${i % 2 ? -d / 2 : d / 2}" x2="${xb}" y2="${i % 2 ? d / 2 : -d / 2}" stroke="${col}" stroke-width="0.5"/>`)
     }
     out.push(`<g transform="translate(${x0} ${y0}) rotate(${-ang})"><rect x="0" y="${-d / 2}" width="${Lp}" height="${d}" fill="none" stroke="${col}" stroke-width="${o.kind === 'rigging' ? 1.6 : 1}"/>${ticks.join('')}</g>`)
-    if (o.labels) {
+    if (o.labels && !custom) {
       // label at the truss's left-hand end, clear of the hoists and fixture numbers along its middle
       const flip = Math.abs(ang) > 90
       const ex = flip ? e1 : e0, rot = flip ? ang + 180 : ang
@@ -366,7 +385,9 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
       const size = Math.max(12, Math.min(26, px(Math.max(ft?.dims.w ?? 0.35, 0.3))))
       const sym = fixtureSymbol(ft?.cls ?? 'other', size, o.kind === 'rigging' ? (o.dark ? '#2a2e34' : '#f4f4f4') : f.beamColor === '#ffffff' ? paper : f.beamColor, ink)
       out.push(`<g transform="translate(${x} ${y})">${sym}</g>`)
-      if (o.labels && (o.kind === 'lighting' || o.kind === 'front')) {
+      const custom = own(f)
+      if (custom) placeLabels(x, y, size * .55, size * .55, custom)
+      else if (o.labels && (o.kind === 'lighting' || o.kind === 'front')) {
         // number bubble above the symbol; if another bubble is already there, step it out sideways/upwards with a leader
         const by0 = y - size * 0.75 - 7
         const tries: [number, number][] = [[0, 0], [0, -15], [-15, -6], [15, -6], [-15, -20], [15, -20], [0, -30], [-28, -12], [28, -12]]
@@ -386,6 +407,8 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
     const [x, y] = elevPt(h.pos)
     const r = a.hoists[h.id]
     const over = r && r.util > 1
+    const custom = own(h)
+    if (custom) placeLabels(x, y, 7, 7, custom)
     const col = over ? '#c62828' : ink
     if (o.kind === 'front' || o.kind === 'side') {
       const [, yt] = elevPt({ ...h.pos, z: h.hookHeight ?? h.pos.z + 1 })
@@ -397,7 +420,7 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
     if (h.suspension === 'bridle2') {
       for (const l of h.legs) out.push(`<line x1="${x}" y1="${y}" x2="${X(l.anchor.x)}" y2="${Y(l.anchor.y)}" stroke="#b07a10" stroke-width="0.9" stroke-dasharray="5 3"/><circle cx="${X(l.anchor.x)}" cy="${Y(l.anchor.y)}" r="3" fill="#b07a10"/>`)
     }
-    if (o.labels && (o.kind === 'rigging' || o.kind === 'lighting' || o.kind === 'audio')) {
+    if (o.labels && !custom && (o.kind === 'rigging' || o.kind === 'lighting' || o.kind === 'audio')) {
       out.push(`<text x="${x + 10}" y="${y - 6}" font-size="9" font-weight="600" fill="${col}">${esc(h.name)}</text>`)
       if (o.kind === 'rigging') {
         out.push(`<text x="${x + 10}" y="${y + 4}" font-size="8" fill="${col}">${r ? `${r.loadKg.toFixed(0)} kg / ${r.capacityKg} kg` : ''}</text>`)

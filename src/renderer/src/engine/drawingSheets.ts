@@ -3,7 +3,7 @@ import type { PageId } from '../export/pdf'
 import type { Project } from '../lib/types'
 
 export interface SheetItem {
-  id: string; kind: 'view' | 'note' | 'dimension' | 'callout'; x: number; y: number; w: number; h: number
+  id: string; kind: 'view' | 'note' | 'dimension' | 'callout' | 'worksheet'; x: number; y: number; w: number; h: number
   plot?: PlotKind; legend?: boolean; labels?: boolean; title?: string; text?: string; from?: string; to?: string
   detail?: string[]
   /** printed scale 1:N; without one the view is fitted to its frame */
@@ -21,6 +21,11 @@ export interface SheetItem {
   referenceIds?: string[]
   sectionMarks?: boolean
   marks?: import('./viewports').ViewMark[]
+  /** label legends that replace the standard labels in this view */
+  legendIds?: string[]
+  worksheetId?: string
+  /** the table this one carries on from */
+  continues?: string
 }
 export interface DrawingSheet { id: string; name: string; items: SheetItem[] }
 export interface DraftingData {
@@ -29,6 +34,8 @@ export interface DraftingData {
   paper?: import('./viewports').Paper
   areas?: import('./viewports').DrawingArea[]
   sections?: import('./viewports').SectionCut[]
+  worksheets?: import('./worksheets').Worksheet[]
+  legends?: import('./worksheets').LabelLegend[]
   seating?: import('./drafting').SeatingLayout[]
   defaultPages?: PageId[]
   preferredTypes?: string[]

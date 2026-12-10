@@ -3,12 +3,13 @@ import { analyse } from '../engine/analysis'
 import { CLASSES } from '../engine/classes'
 import { SHEET_SIZE, sheetPresets, type DraftingData, type DrawingSheet, type SheetItem } from '../engine/drawingSheets'
 import { ANCHOR_LABELS, anchorsOf, nearestAnchor, planeOf, SCALES, sheetPaper, sheetProblems, splitSheets, viewFrame, type Anchor, type Axis, type DrawingArea, type Paper, type SectionCut, type ViewMark } from '../engine/viewports'
+import { buildWorksheet, continuationSheets, fieldLabel, fieldsFor, sheetContext, sourceOf, tableSlice, worksheetLines, type FieldId } from '../engine/worksheets'
 import { drawingSheetSvg } from '../export/drawingSheet'
 import { bounds } from '../export/plot'
 import { uid, useStore } from '../lib/store'
 import { Field, MM, Num, Txt } from './ui'
 
-const kinds = ['view', 'note', 'dimension', 'callout'] as const
+const kinds = ['view', 'note'] as const
 const PLOTS = { lighting: 'Lighting plan', rigging: 'Rigging plan', audio: 'Audio plan', camera: 'Camera plan', front: 'Front elevation', rear: 'Rear elevation', side: 'Elevation from stage left', 'side-flip': 'Elevation from stage right' } as const
 const AXES: Record<Axis, string> = { z: 'Plan, looking down', y: 'Across the stage', x: 'Along the stage' }
 const fit = (item: SheetItem): SheetItem => {
@@ -17,7 +18,7 @@ const fit = (item: SheetItem): SheetItem => {
   return { ...item, w, h, x: Math.round(Math.max(0, Math.min(SHEET_SIZE.w - w, item.x))), y: Math.round(Math.max(0, Math.min(SHEET_SIZE.h - h, item.y))) }
 }
 const nextLetter = (sections: SectionCut[]) => 'ABCDEFGHJKLMNPQRSTUVWXYZ'.split('').find((c) => !sections.some((s) => s.name === c)) ?? 'S' + (sections.length + 1)
-type Tool = { kind: 'dimension'; axis: NonNullable<ViewMark['axis']>; from?: Anchor } | { kind: 'callout' } | { kind: 'area'; start?: [number, number] }
+type Tool = { kind: 'dimension'; axis: NonNullable<ViewMark['axis']>; from?: Anchor } | { kind: 'callout' } | { kind: 'tag' } | { kind: 'area'; start?: [number, number] }
 
 function AnchorField({ label, value, onChange }: { label: string; value?: Anchor; onChange: (a: Anchor) => void }) {
   const objects = useStore((s) => s.project.objects)
@@ -31,11 +32,37 @@ function AnchorField({ label, value, onChange }: { label: string; value?: Anchor
   </div></Field>
 }
 
+function TagFields({ mark, set }: { mark: ViewMark; set: (fields: string[]) => void }) {
+  const object = useStore((s) => s.project.objects.find((o) => o.id === mark.from.objectId))
+  if (!object) return null
+  const chosen = mark.fields ?? []
+  return <div className="sheet-vis">{fieldsFor(sourceOf(object)).map((id) => <label key={id} className="chk"><input type="checkbox" checked={chosen.includes(id)} onChange={(e) => set(e.target.checked ? [...chosen, id] : chosen.filter((x) => x !== id))} />{fieldLabel(id)}</label>)}</div>
+}
+
+/** Settings for a table placed on a sheet */
+function TableItem({ item, sheet, updateItem, write, onStatus }: { item: SheetItem; sheet: DrawingSheet; updateItem: (id: string, v: Partial<SheetItem>) => void; write: (fn: (d: DraftingData) => void) => void; onStatus: (s: string) => void }) {
+  const p = useStore((s) => s.project), speakers = useStore((s) => s.library.userSpeakers)
+  const worksheets = p.drafting?.worksheets ?? [], w = worksheets.find((x) => x.id === item.worksheetId)
+  const slice = useMemo(() => w && tableSlice(p.drafting?.sheets ?? [], item, worksheetLines(buildWorksheet(sheetContext(p, analyse(p, speakers), speakers), w), w).length), [p, item, w, speakers])
+  return <>
+    <Field label="Worksheet"><select value={w?.id ?? ''} onChange={(e) => updateItem(item.id, { worksheetId: e.target.value, title: worksheets.find((x) => x.id === e.target.value)?.name, continues: undefined })}>{!w && <option value="">Choose a worksheet</option>}{worksheets.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
+    <Field label="Table title"><Txt value={item.title ?? ''} onChange={(title) => updateItem(item.id, { title })} /></Field>
+    <div className="btns">
+      {!!slice?.left && !slice.next && <button className="btn small primary" onClick={() => {
+        const made = continuationSheets(item, slice.left, item.title || w!.name, uid)
+        write((d) => { const all = d.sheets ?? [], at = all.findIndex((s) => s.id === sheet.id); d.sheets = [...all.slice(0, at + 1), ...made, ...all.slice(at + 1)] })
+        onStatus('Added ' + made.length + (made.length === 1 ? ' sheet' : ' sheets') + ' for the remaining ' + slice.left + ' rows.')
+      }}>Continue {slice.left} rows on new sheets</button>}
+      <button className="btn small" onClick={() => useStore.getState().set({ showTools: 'worksheets' })}>Edit worksheets</button>
+    </div>
+  </>
+}
+
 function MarkList({ item, update }: { item: SheetItem; update: (marks: ViewMark[]) => void }) {
   const marks = item.marks ?? [], objects = useStore((s) => s.project.objects)
   const set = (id: string, patch: Partial<ViewMark>) => update(marks.map((m) => m.id === id ? { ...m, ...patch } : m))
   const name = (a?: Anchor) => a?.objectId ? objects.find((o) => o.id === a.objectId)?.name ?? 'Object removed' : 'Stage datum'
-  return <>{marks.map((m) => <details key={m.id} className="section"><summary>{m.kind === 'dimension' ? name(m.from) + ' to ' + name(m.to) : 'Label · ' + name(m.from)}</summary>
+  return <>{marks.map((m) => <details key={m.id} className="section"><summary>{m.kind === 'dimension' ? name(m.from) + ' to ' + name(m.to) : (m.kind === 'tag' ? 'Data tag · ' : 'Label · ') + name(m.from)}</summary>
     <AnchorField label="From" value={m.from} onChange={(from) => set(m.id, { from })} />
     {m.kind === 'dimension' ? <>
       <AnchorField label="To" value={m.to} onChange={(to) => set(m.id, { to })} />
@@ -43,7 +70,7 @@ function MarkList({ item, update }: { item: SheetItem; update: (marks: ViewMark[
       <Field label="Line distance"><Num value={m.offset} onChange={(offset) => set(m.id, { offset })} /></Field>
       <Field label="Suffix"><Txt value={m.text ?? ''} onChange={(text) => set(m.id, { text })} /></Field>
     </> : <>
-      <Field label="Text" wide><textarea key={m.id + m.text} defaultValue={m.text} placeholder="Uses the object name" maxLength={200} onBlur={(e) => set(m.id, { text: e.target.value })} /></Field>
+      {m.kind === 'tag' ? <TagFields mark={m} set={(fields) => set(m.id, { fields })} /> : <Field label="Text" wide><textarea key={m.id + m.text} defaultValue={m.text} placeholder="Uses the object name" maxLength={200} onBlur={(e) => set(m.id, { text: e.target.value })} /></Field>}
       <div className="row"><Field label="Right"><Num value={m.dx ?? 24} onChange={(dx) => set(m.id, { dx })} /></Field><Field label="Down"><Num value={m.dy ?? -24} onChange={(dy) => set(m.id, { dy })} /></Field></div>
     </>}
     <button className="btn small" onClick={() => update(marks.filter((x) => x.id !== m.id))}>Remove</button>
@@ -103,10 +130,17 @@ export function DrawingSheets() {
   const write = (fn: (d: DraftingData) => void) => useStore.getState().commit((p) => { fn(p.drafting ??= {}) })
   const save = (next: DrawingSheet[]) => write((d) => { d.sheets = next })
   const update = (next: DrawingSheet) => save(sheets.map((item) => item.id === next.id ? next : item))
-  const add = (template?: Omit<DrawingSheet, 'id'>, reusable = false) => {
+  type Layout = Omit<DrawingSheet, 'id'> & Pick<DraftingData, 'worksheets' | 'legends'>
+  const add = (template?: Layout, reusable = false) => {
     const next = { id: uid(), name: template?.name ?? 'Drawing ' + (sheets.length + 1),
-      items: template?.items.map((item) => ({ ...item, id: uid(), ...(reusable ? { detail: undefined, from: undefined, to: undefined, marks: undefined, areaId: undefined, sectionId: undefined, referenceIds: undefined } : {}) })) ?? [] }
-    save([...sheets, next]); setSheet(next.id); setItem('')
+      items: template?.items.map((item) => ({ ...item, id: uid(), ...(reusable ? { detail: undefined, from: undefined, to: undefined, marks: undefined, areaId: undefined, sectionId: undefined, referenceIds: undefined, continues: undefined } : {}) })) ?? [] }
+    write((d) => {
+      d.sheets = [...sheets, next]
+      // a saved layout brings the worksheets and legends it uses; ones already in this show are kept
+      for (const w of template?.worksheets ?? []) if (!d.worksheets?.some((x) => x.id === w.id)) (d.worksheets ??= []).push(w)
+      for (const l of template?.legends ?? []) if (!d.legends?.some((x) => x.id === l.id)) (d.legends ??= []).push(l)
+    })
+    setSheet(next.id); setItem('')
   }
   const updateItem = (id: string, values: Partial<SheetItem>) => {
     if (sheet) update({ ...sheet, items: sheet.items.map((item) => item.id === id ? fit({ ...item, ...values }) : item) })
@@ -138,6 +172,12 @@ export function DrawingSheets() {
     if (tool.kind === 'callout') {
       updateItem(item.id, { marks: [...item.marks ?? [], { id: uid(), kind: 'callout', from: anchor, offset: 0, dx: 24, dy: -24 }] })
       setTool(undefined); setStatus('Label added. Edit its text below.')
+    } else if (tool.kind === 'tag') {
+      const object = p.objects.find((o) => o.id === anchor.objectId)
+      if (!object) { setStatus('Click an object to tag it.'); return true }
+      const fields: FieldId[] = object.kind === 'fixture' ? ['name', 'patchRange', 'watts'] : object.kind === 'hoist' ? ['name', 'load', 'roofLoad'] : object.kind === 'truss' ? ['name', 'length', 'z'] : ['name', 'z']
+      updateItem(item.id, { marks: [...item.marks ?? [], { id: uid(), kind: 'tag', from: anchor, offset: 0, dx: 24, dy: -34, fields }] })
+      setTool(undefined); setStatus('Data tag added. Choose its fields below.')
     } else if (!tool.from || active?.id !== item.id) { setTool({ ...tool, from: anchor }); setStatus('Click the second point.') }
     else if (tool.from.objectId === anchor.objectId && tool.from.at === anchor.at) setStatus('Choose a different second point.')
     else {
@@ -146,7 +186,7 @@ export function DrawingSheets() {
     }
     return true
   }
-  const start = (next: Tool) => { setTool(next); setStatus(next.kind === 'area' ? 'Click one corner of the area.' : next.kind === 'callout' ? 'Click the object to label.' : 'Click the first point.') }
+  const start = (next: Tool) => { setTool(next); setStatus(next.kind === 'area' ? 'Click one corner of the area.' : next.kind === 'callout' || next.kind === 'tag' ? 'Click the object to label.' : 'Click the first point.') }
 
   return <section className="section"><h4>Drawing sheets</h4>
     <div className="btns">
@@ -165,11 +205,15 @@ export function DrawingSheets() {
     {sheet && <>
       <div className="row"><Field label="Sheet"><select value={sheet.id} onChange={(e) => { setSheet(e.target.value); setItem(''); setTool(undefined) }}>{sheets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
         <Field label="Sheet name"><input type="text" key={sheet.id} defaultValue={sheet.name} onBlur={(e) => { if (e.target.value.trim() && e.target.value.trim() !== sheet.name) update({ ...sheet, name: e.target.value.trim() }) }} /></Field></div>
-      <div className="btns">{kinds.filter((k) => k !== 'dimension' && k !== 'callout').map((kind) => <button key={kind} className="btn small" onClick={() => {
+      <div className="btns">{kinds.map((kind) => <button key={kind} className="btn small" onClick={() => {
         const item: SheetItem = { id: uid(), kind, plot: 'rigging', x: 20, y: 20, w: kind === 'view' ? 440 : 240, h: kind === 'view' ? 260 : 60, title: kind === 'view' ? 'Rigging plan' : 'Note' }
         update({ ...sheet, items: [...sheet.items, item] }); setItem(item.id)
       }}>Add {kind}</button>)}
-        <span className="sheet-tools">{([['Dimension', { kind: 'dimension', axis: 'aligned' }], ['Horizontal', { kind: 'dimension', axis: 'horizontal' }], ['Vertical', { kind: 'dimension', axis: 'vertical' }], ['Label', { kind: 'callout' }], ['Draw area', { kind: 'area' }]] as [string, Tool][]).map(([label, next]) =>
+        <button className="btn small" disabled={!p.drafting?.worksheets?.length} title={p.drafting?.worksheets?.length ? undefined : 'Make a worksheet first, under Worksheets & labels'} onClick={() => {
+          const w = p.drafting!.worksheets![0], item: SheetItem = { id: uid(), kind: 'worksheet', worksheetId: w.id, title: w.name, x: 20, y: 20, w: 620, h: 240 }
+          update({ ...sheet, items: [...sheet.items, item] }); setItem(item.id)
+        }}>Add table</button>
+        <span className="sheet-tools">{([['Dimension', { kind: 'dimension', axis: 'aligned' }], ['Horizontal', { kind: 'dimension', axis: 'horizontal' }], ['Vertical', { kind: 'dimension', axis: 'vertical' }], ['Label', { kind: 'callout' }], ['Data tag', { kind: 'tag' }], ['Draw area', { kind: 'area' }]] as [string, Tool][]).map(([label, next]) =>
           <button key={label} className={'btn small' + (tool && tool.kind === next.kind && (tool.kind !== 'dimension' || next.kind !== 'dimension' || tool.axis === next.axis) ? ' primary' : '')} disabled={!sheet.items.some((i) => i.kind === 'view')} onClick={() => start(next)}>{label}</button>)}
           {tool && <button className="btn small" onClick={() => { setTool(undefined); setStatus('') }}>Done</button>}</span>
       </div>
@@ -222,6 +266,10 @@ export function DrawingSheets() {
             <label className="chk"><input type="checkbox" checked={active.sectionMarks !== false} onChange={(e) => updateItem(active.id, { sectionMarks: e.target.checked })} />Section lines</label>
             <label className="chk"><input type="checkbox" disabled={frame.plane !== 'plan'} checked={!!active.references} onChange={(e) => updateItem(active.id, { references: e.target.checked })} />Venue drawing</label>
           </div>
+          {(active.labels ?? true) && !!p.drafting?.legends?.length && <div className="btns"><span>Label legends</span>{p.drafting.legends.map((l) => <label key={l.id} className="chk"><input type="checkbox" checked={!!active.legendIds?.includes(l.id)} onChange={(e) => {
+            const others = (active.legendIds ?? []).filter((id) => id !== l.id && p.drafting?.legends?.find((x) => x.id === id)?.target !== l.target)
+            updateItem(active.id, { legendIds: e.target.checked ? [...others, l.id] : active.legendIds?.filter((id) => id !== l.id) })
+          }} />{l.name}</label>)}</div>}
           <div className="btns">
             <button className="btn small" disabled={!selection.length} onClick={() => updateItem(active.id, { detail: [...selection] })}>Show only the selection</button>
             {active.detail?.length ? <button className="btn small" onClick={() => updateItem(active.id, { detail: undefined })}>Show everything</button> : null}
@@ -248,14 +296,15 @@ export function DrawingSheets() {
                 } catch (e) { setStatus((e as Error).message) }
               }}>Make sheets</button></div>
           </details>
-        </div></div> : active.kind === 'dimension' ? (['from', 'to'] as const).map((key) => <Field key={key} label={key === 'from' ? 'From object' : 'To object'}><select value={active[key] ?? ''} onChange={(e) => updateItem(active.id, { [key]: e.target.value })}><option value="">Choose object</option>{p.objects.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>)
+        </div></div> : active.kind === 'worksheet' ? <TableItem item={active} sheet={sheet} updateItem={updateItem} write={write} onStatus={setStatus} /> : active.kind === 'dimension' ? (['from', 'to'] as const).map((key) => <Field key={key} label={key === 'from' ? 'From object' : 'To object'}><select value={active[key] ?? ''} onChange={(e) => updateItem(active.id, { [key]: e.target.value })}><option value="">Choose object</option>{p.objects.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>)
           : <Field label="Annotation"><textarea key={active.id} defaultValue={active.text} maxLength={350} onBlur={(e) => updateItem(active.id, { text: e.target.value })} /></Field>}
         <button className="btn small" onClick={() => update({ ...sheet, items: sheet.items.filter((item) => item.id !== active.id) })}>Remove element</button>
       </>}
       <AreasAndSections write={write} />
       <div className="btns">
         <button className="btn" onClick={async () => {
-          try { await window.api.libSave('drawing-layout', { name: sheet.name, items: sheet.items.map(({ from, to, detail, marks, areaId, sectionId, referenceIds, centre, ...item }) => item) }); setStatus('Reusable layout saved.') }
+          try { await window.api.libSave('drawing-layout', { name: sheet.name, items: sheet.items.map(({ from, to, detail, marks, areaId, sectionId, referenceIds, centre, continues, ...item }) => item),
+            worksheets: p.drafting?.worksheets?.filter((w) => sheet.items.some((i) => i.worksheetId === w.id)), legends: p.drafting?.legends?.filter((l) => sheet.items.some((i) => i.legendIds?.includes(l.id))) }); setStatus('Reusable layout saved.') }
           catch (e) { setStatus((e as Error).message) }
         }}>Save as reusable layout</button>
         <button className="btn" onClick={() => { save(sheets.filter((item) => item.id !== sheet.id)); setSheet(''); setItem('') }}>Remove sheet</button>

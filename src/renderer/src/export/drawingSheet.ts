@@ -1,6 +1,7 @@
 import type { Analysis } from '../engine/analysis'
 import { drawingDimension, SHEET_SIZE, type DrawingSheet, type SheetItem } from '../engine/drawingSheets'
 import { anchorPosition, cutOutlines, dimensionValue, scaleText, sectionRange, viewFrame, type ViewFrame, type ViewMark } from '../engine/viewports'
+import { buildWorksheet, fieldLabel, labelsFor, LINE, sheetContext, tableSlice, tagLines, worksheetLines, type SheetContext } from '../engine/worksheets'
 import type { Project, SpeakerType } from '../lib/types'
 import { escField as e } from './fieldReports'
 import { plotSvg } from './plot'
@@ -32,13 +33,15 @@ function dimensionSvg(p: Project, frame: ViewFrame, mark: ViewMark) {
     <text x="${n(mx)}" y="${n(my - 3)}" transform="rotate(${n(angle)} ${n(mx)} ${n(my)})" text-anchor="middle" font-size="9" fill="${MARK}" ${halo}>${value!.toLocaleString('en-GB')}${mark.text ? ' ' + e(mark.text) : ''}</text></g>`
 }
 
-function markSvg(p: Project, frame: ViewFrame, mark: ViewMark, missing: number) {
+function markSvg(c: SheetContext, frame: ViewFrame, mark: ViewMark, missing: number) {
+  const p = c.project
   const from = anchorPosition(p, mark.from), ok = from && (mark.kind !== 'dimension' || anchorPosition(p, mark.to))
   if (!ok) return `<text data-mark="${e(mark.id)}" x="6" y="${frame.top + 12 + missing * 11}" font-size="9" fill="${BAD}" ${halo}>${mark.kind === 'dimension' ? 'Dimension' : 'Label'} has lost its object</text>`
   if (mark.kind === 'dimension') return `<g data-mark="${e(mark.id)}">${dimensionSvg(p, frame, mark)}</g>`
   const [x, y] = frame.toSheet(from), tx = x + (mark.dx ?? 24), ty = y + (mark.dy ?? -24), right = tx >= x
-  const name = p.objects.find((o) => o.id === mark.from.objectId)?.name ?? 'Stage datum'
-  const lines = (mark.text?.trim() || name).split('\n').slice(0, 6)
+  const object = p.objects.find((o) => o.id === mark.from.objectId), name = object?.name ?? 'Stage datum'
+  const tag = mark.kind === 'tag' && object ? tagLines(c, object, mark.fields ?? []) : []
+  const lines = tag.length ? tag : (mark.text?.trim() || name).split('\n').slice(0, 6)
   return `<g data-mark="${e(mark.id)}"><path d="M${n(x)} ${n(y)}L${n(tx)} ${n(ty)}h${right ? 8 : -8}" stroke="${MARK}" stroke-width=".8" fill="none"/><circle cx="${n(x)}" cy="${n(y)}" r="1.8" fill="${MARK}"/>
     ${lines.map((line, i) => `<text x="${n(tx + (right ? 11 : -11))}" y="${n(ty + 3 + i * 11)}" text-anchor="${right ? 'start' : 'end'}" font-size="9" fill="${MARK}" ${halo}>${e(line)}</text>`).join('')}</g>`
 }
@@ -61,23 +64,58 @@ function sectionLines(p: Project, frame: ViewFrame, own?: string) {
   }).join('')
 }
 
-function viewSvg(p: Project, analysis: Analysis, item: SheetItem, speakers: SpeakerType[]) {
+/** Column widths: what the text needs, taking space from the widest columns first when there is not enough. */
+export function columnWidths(need: number[], room: number) {
+  if (need.reduce((a, b) => a + b, 0) <= room) { const spare = (room - need.reduce((a, b) => a + b, 0)) / need.length; return need.map((w) => w + spare) }
+  let cap = room, left = room, open = [...need].sort((a, b) => a - b)
+  while (open.length) { cap = left / open.length; if (open[0] > cap) break; left -= open.shift()! }
+  return need.map((w) => Math.min(w, cap))
+}
+const CHAR = 4.9
+function worksheetSvg(c: SheetContext, item: SheetItem) {
+  const p = c.project, w = p.drafting?.worksheets?.find((x) => x.id === item.worksheetId)
+  if (!w) return `<text x="9" y="32" font-size="10" fill="${BAD}">This worksheet was removed.</text>`
+  const built = buildWorksheet(c, w), lines = worksheetLines(built, w), slice = tableSlice(p.drafting?.sheets ?? [], item, lines.length)
+  const heads = built.columns.map(fieldLabel)
+  const widths = columnWidths(heads.map((h, i) => Math.max(h.length, ...lines.map((l) => l.kind === 'group' ? 0 : l.cells[i].length)) * CHAR + 10), item.w - 16)
+  const xs = widths.map((_, i) => 8 + widths.slice(0, i).reduce((a, b) => a + b, 0))
+  const cut = (s: string, i: number) => { const max = Math.max(1, Math.floor((widths[i] - 6) / CHAR)); return s.length > max ? s.slice(0, Math.max(1, max - 1)) + '…' : s }
+  const row = (cells: string[], y: number, bold = false) => cells.map((s, i) => s && `<text x="${n(xs[i] + 3)}" y="${y + 9.5}" font-size="9" fill="${INK}"${bold ? ' font-weight="600"' : ''}>${e(cut(s, i))}</text>`).join('')
+  const top = 18, body = lines.slice(slice.start, slice.end).map((l, i) => {
+    const y = top + LINE * (i + 1)
+    return (l.kind === 'group' ? `<rect x="8" y="${y}" width="${item.w - 16}" height="${LINE}" fill="#e8eef3"/><text x="11" y="${y + 9.5}" font-size="9" font-weight="600" fill="${INK}">${e(l.text)}</text>` : row(l.cells, y, l.kind === 'total')) +
+      `<path d="M8 ${y + LINE}H${item.w - 8}" stroke="#d5dee5" stroke-width=".5"/>`
+  }).join('')
+  const foot = slice.next ? 'Continues in the next table' : slice.left ? slice.left + (slice.left === 1 ? ' row is' : ' rows are') + ' not shown. Make the table taller or add continuation sheets.' : lines.length ? '' : 'No records match this worksheet.'
+  return `${row(heads, top, true)}<path d="M8 ${top + LINE}H${item.w - 8}" stroke="${INK}" stroke-width=".9"/>${body}${foot ? `<text x="${item.w - 8}" y="${item.h - 4}" text-anchor="end" font-size="8.5" fill="${slice.left && !slice.next ? BAD : INK}">${foot}</text>` : ''}`
+}
+/** "Motor schedule, part 2" when a table runs over several frames */
+function tableTitle(p: Project, item: SheetItem) {
+  const name = item.title || p.drafting?.worksheets?.find((x) => x.id === item.worksheetId)?.name || 'Table'
+  const part = tableSlice(p.drafting?.sheets ?? [], item, Infinity).part
+  return name + (part > 1 ? ', part ' + part : '')
+}
+
+function viewSvg(c: SheetContext, item: SheetItem) {
+  const { project: p, analysis, speakers } = c, legends = (p.drafting?.legends ?? []).filter((l) => item.legendIds?.includes(l.id))
   const frame = viewFrame(p, item, speakers), { section, left, top, plotW, plotH, legend } = frame
   const plot = plotSvg(frame.project, analysis, { kind: frame.kind, width: plotW + legend, height: plotH, labels: item.labels ?? true, legend: !!legend, spl: false,
-    underlays: item.references, view: { cx: frame.cx, cy: frame.cy, scale: frame.scale, flip: frame.flip } }, speakers)
+    objectLabels: legends.length ? (o) => labelsFor(c, legends, o) : undefined, underlays: item.references, view: { cx: frame.cx, cy: frame.cy, scale: frame.scale, flip: frame.flip } }, speakers)
   const cuts = section ? frame.project.objects.flatMap((o) => cutOutlines(o, section, speakers)).map((outline) =>
     `<polygon points="${outline.map((q) => frame.viewToSheet(q).map(n).join(',')).join(' ')}" fill="${INK}" fill-opacity=".14" stroke="${INK}" stroke-width="1.8"/>`).join('') : ''
   let missing = 0
-  const marks = (item.marks ?? []).map((mark) => markSvg(p, frame, mark, anchorPosition(p, mark.from) && (mark.kind !== 'dimension' || anchorPosition(p, mark.to)) ? 0 : missing++)).join('')
+  const marks = (item.marks ?? []).map((mark) => markSvg(c, frame, mark, anchorPosition(p, mark.from) && (mark.kind !== 'dimension' || anchorPosition(p, mark.to)) ? 0 : missing++)).join('')
   return `<g transform="translate(${n(left)} ${n(top)})">${plot}</g>${frame.area ? `<rect x="${n(left)}" y="${n(top)}" width="${n(plotW)}" height="${n(plotH)}" fill="none" stroke="#8fa3b5" stroke-width=".8"/>` : ''}${cuts}${item.sectionMarks === false ? '' : sectionLines(p, frame, item.sectionId)}${marks}
   ${frame.clipped ? `<text x="${item.w - 8}" y="${item.h - 6}" text-anchor="end" font-size="9" fill="${BAD}" ${halo}>Drawing continues outside this frame</text>` : ''}`
 }
 
-export function drawingSheetSvg(project: Project, analysis: Analysis, sheet: DrawingSheet, speakers: SpeakerType[]) {
+export function drawingSheetSvg(project: Project, analysis: Analysis, sheet: DrawingSheet, speakers: SpeakerType[], full = project) {
+  const context = sheetContext(project, analysis, speakers, full)
   const render = (item: SheetItem) => {
     const w = Math.max(30, item.w), h = Math.max(24, item.h)
     let contents = ''
-    if (item.kind === 'view') contents = viewSvg(project, analysis, item, speakers)
+    if (item.kind === 'view') contents = viewSvg(context, item)
+    else if (item.kind === 'worksheet') contents = worksheetSvg(context, item)
     else {
       const text = (item.kind === 'dimension' ? drawingDimension(project, item) : item.text || item.title || '').slice(0, 350)
       const step = Math.max(10, Math.floor((w - 14) / 6.4))
@@ -89,7 +127,7 @@ export function drawingSheetSvg(project: Project, analysis: Analysis, sheet: Dra
     }
     return `<svg data-sheet-item="${e(item.id)}" x="${item.x}" y="${item.y}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="cursor:move;overflow:hidden">
     <rect width="${w}" height="${h}" fill="white" stroke="#cad6df"/>
-    ${contents}${item.kind === 'view' ? `<rect width="${w}" height="17.5" fill="white"/><text x="9" y="13" fill="${INK}" font-weight="600">${e(item.title ?? '')}</text><text x="${w - 8}" y="13" text-anchor="end" font-size="10" fill="${INK}">${e(scaleText(project, item))}</text>` : ''}</svg>`
+    ${contents}${item.kind === 'worksheet' ? `<text x="9" y="13" fill="${INK}" font-weight="600">${e(tableTitle(project, item))}</text>` : ''}${item.kind === 'view' ? `<rect width="${w}" height="17.5" fill="white"/><text x="9" y="13" fill="${INK}" font-weight="600">${e(item.title ?? '')}</text><text x="${w - 8}" y="13" text-anchor="end" font-size="10" fill="${INK}">${e(scaleText(project, item))}</text>` : ''}</svg>`
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SHEET_SIZE.w} ${SHEET_SIZE.h}" style="display:block;width:100%;background:white;touch-action:none" role="img" aria-label="${e(sheet.name)}" font-family="system-ui,sans-serif" font-size="11">
   <rect class="sheet-bg" width="100%" height="100%" fill="#edf2f6"/>${sheet.items.map(render).join('')}</svg>`
