@@ -1,5 +1,7 @@
 // Sheet viewports: what part of the model a view shows, at what printed scale, and the marks tied to objects in it.
-import { worksheetProblem } from './worksheets'
+import { positionHeight } from '../export/positionSheet'
+import { analyse } from './analysis'
+import { sheetContext, worksheetProblem } from './worksheets'
 import { Euler, Vector3 } from 'three'
 import type { Project, SceneObj, SpeakerType, Vec3 } from '../lib/types'
 import { bounds, referenceBounds, type PlotKind } from '../export/plot'
@@ -195,7 +197,7 @@ export function dimensionValue(p: Project, mark: ViewMark, plane: Plane) {
 
 export const scaleText = (p: Project, item: SheetItem) => item.scale ? '1:' + item.scale + ' @ ' + sheetPaper(p) : 'Not to scale'
 export function sheetScaleText(p: Project, sheet: DrawingSheet) {
-  const scales = [...new Set(sheet.items.filter((i) => i.kind === 'view').map((i) => i.scale ?? 0))]
+  const scales = [...new Set(sheet.items.filter((i) => i.kind === 'view' || i.kind === 'position').map((i) => i.scale ?? 0))]
   return !scales.length ? undefined : scales.length > 1 ? 'As shown @ ' + sheetPaper(p) : scales[0] ? '1:' + scales[0] + ' @ ' + sheetPaper(p) : 'Not to scale'
 }
 
@@ -206,6 +208,11 @@ export function sheetProblems(p: Project, speakers: SpeakerType[] = []): SheetPr
     const out: SheetProblem[] = []
     if (item.kind === 'dimension' && (item.from || item.to) && [item.from, item.to].some((id) => !p.objects.some((o) => o.id === id))) out.push(add('a dimension has lost its object.'))
     if (item.kind === 'worksheet') { const text = worksheetProblem(p, item, speakers); if (text) out.push(add(text)) }
+    if (item.kind === 'position' && !p.objects.some((o) => o.kind === 'truss' && o.id === item.trussId)) out.push(add('its truss was removed.'))
+    else if (item.kind === 'position') {
+      const need = positionHeight(sheetContext(p, analyse(p, speakers), speakers), item)
+      if (need && need.full > item.h) out.push(add(need.drawing > item.h ? 'the drawing is taller than its frame.' : 'the station list does not fit its frame.'))
+    }
     if (item.kind !== 'view') return out
     if (item.legendIds?.some((id) => !p.drafting?.legends?.some((l) => l.id === id))) out.push(add('a label legend was removed, so standard labels are shown.'))
     if (item.sectionId && !p.drafting?.sections?.some((s) => s.id === item.sectionId)) out.push(add('its section cut was removed.'))

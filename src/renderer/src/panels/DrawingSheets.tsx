@@ -7,6 +7,7 @@ import { buildWorksheet, continuationSheets, fieldLabel, fieldsFor, sheetContext
 import { drawingSheetSvg } from '../export/drawingSheet'
 import { bounds } from '../export/plot'
 import { uid, useStore } from '../lib/store'
+import { PositionItem } from './PositionItem'
 import { Field, MM, Num, Txt } from './ui'
 
 const kinds = ['view', 'note'] as const
@@ -133,7 +134,7 @@ export function DrawingSheets() {
   type Layout = Omit<DrawingSheet, 'id'> & Pick<DraftingData, 'worksheets' | 'legends'>
   const add = (template?: Layout, reusable = false) => {
     const next = { id: uid(), name: template?.name ?? 'Drawing ' + (sheets.length + 1),
-      items: template?.items.map((item) => ({ ...item, id: uid(), ...(reusable ? { detail: undefined, from: undefined, to: undefined, marks: undefined, areaId: undefined, sectionId: undefined, referenceIds: undefined, continues: undefined } : {}) })) ?? [] }
+      items: template?.items.map((item) => ({ ...item, id: uid(), ...(reusable ? { detail: undefined, from: undefined, to: undefined, marks: undefined, areaId: undefined, sectionId: undefined, referenceIds: undefined, continues: undefined, trussId: undefined } : {}) })) ?? [] }
     write((d) => {
       d.sheets = [...sheets, next]
       // a saved layout brings the worksheets and legends it uses; ones already in this show are kept
@@ -213,6 +214,11 @@ export function DrawingSheets() {
           const w = p.drafting!.worksheets![0], item: SheetItem = { id: uid(), kind: 'worksheet', worksheetId: w.id, title: w.name, x: 20, y: 20, w: 620, h: 240 }
           update({ ...sheet, items: [...sheet.items, item] }); setItem(item.id)
         }}>Add table</button>
+        <button className="btn small" disabled={!p.objects.some((o) => o.kind === 'truss' && o.piece !== 'cube')} onClick={() => {
+          const trusses = p.objects.filter((o) => o.kind === 'truss' && o.piece !== 'cube'), t = trusses.find((o) => selection.includes(o.id)) ?? trusses[0]
+          const item: SheetItem = { id: uid(), kind: 'position', trussId: t.id, title: t.name, x: 10, y: 10, w: SHEET_SIZE.w - 20, h: SHEET_SIZE.h - 20 }
+          update({ ...sheet, items: [...sheet.items, item] }); setItem(item.id)
+        }}>Add truss drawing</button>
         <span className="sheet-tools">{([['Dimension', { kind: 'dimension', axis: 'aligned' }], ['Horizontal', { kind: 'dimension', axis: 'horizontal' }], ['Vertical', { kind: 'dimension', axis: 'vertical' }], ['Label', { kind: 'callout' }], ['Data tag', { kind: 'tag' }], ['Draw area', { kind: 'area' }]] as [string, Tool][]).map(([label, next]) =>
           <button key={label} className={'btn small' + (tool && tool.kind === next.kind && (tool.kind !== 'dimension' || next.kind !== 'dimension' || tool.axis === next.axis) ? ' primary' : '')} disabled={!sheet.items.some((i) => i.kind === 'view')} onClick={() => start(next)}>{label}</button>)}
           {tool && <button className="btn small" onClick={() => { setTool(undefined); setStatus('') }}>Done</button>}</span>
@@ -296,14 +302,14 @@ export function DrawingSheets() {
                 } catch (e) { setStatus((e as Error).message) }
               }}>Make sheets</button></div>
           </details>
-        </div></div> : active.kind === 'worksheet' ? <TableItem item={active} sheet={sheet} updateItem={updateItem} write={write} onStatus={setStatus} /> : active.kind === 'dimension' ? (['from', 'to'] as const).map((key) => <Field key={key} label={key === 'from' ? 'From object' : 'To object'}><select value={active[key] ?? ''} onChange={(e) => updateItem(active.id, { [key]: e.target.value })}><option value="">Choose object</option>{p.objects.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>)
+        </div></div> : active.kind === 'position' ? <PositionItem key={active.id} item={active} updateItem={updateItem} onStatus={setStatus} /> : active.kind === 'worksheet' ? <TableItem item={active} sheet={sheet} updateItem={updateItem} write={write} onStatus={setStatus} /> : active.kind === 'dimension' ? (['from', 'to'] as const).map((key) => <Field key={key} label={key === 'from' ? 'From object' : 'To object'}><select value={active[key] ?? ''} onChange={(e) => updateItem(active.id, { [key]: e.target.value })}><option value="">Choose object</option>{p.objects.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>)
           : <Field label="Annotation"><textarea key={active.id} defaultValue={active.text} maxLength={350} onBlur={(e) => updateItem(active.id, { text: e.target.value })} /></Field>}
         <button className="btn small" onClick={() => update({ ...sheet, items: sheet.items.filter((item) => item.id !== active.id) })}>Remove element</button>
       </>}
       <AreasAndSections write={write} />
       <div className="btns">
         <button className="btn" onClick={async () => {
-          try { await window.api.libSave('drawing-layout', { name: sheet.name, items: sheet.items.map(({ from, to, detail, marks, areaId, sectionId, referenceIds, centre, continues, ...item }) => item),
+          try { await window.api.libSave('drawing-layout', { name: sheet.name, items: sheet.items.map(({ from, to, detail, marks, areaId, sectionId, referenceIds, centre, continues, trussId, ...item }) => item),
             worksheets: p.drafting?.worksheets?.filter((w) => sheet.items.some((i) => i.worksheetId === w.id)), legends: p.drafting?.legends?.filter((l) => sheet.items.some((i) => i.legendIds?.includes(l.id))) }); setStatus('Reusable layout saved.') }
           catch (e) { setStatus((e as Error).message) }
         }}>Save as reusable layout</button>

@@ -1,10 +1,11 @@
 import type { Analysis } from '../engine/analysis'
 import { drawingDimension, SHEET_SIZE, type DrawingSheet, type SheetItem } from '../engine/drawingSheets'
 import { anchorPosition, cutOutlines, dimensionValue, scaleText, sectionRange, viewFrame, type ViewFrame, type ViewMark } from '../engine/viewports'
-import { buildWorksheet, fieldLabel, labelsFor, LINE, sheetContext, tableSlice, tagLines, worksheetLines, type SheetContext } from '../engine/worksheets'
+import { buildWorksheet, fieldLabel, labelsFor, LINE, sheetContext, tableSlice, tagLines, worksheetLines, type SheetContext, type SheetLine } from '../engine/worksheets'
 import type { Project, SpeakerType } from '../lib/types'
 import { escField as e } from './fieldReports'
 import { plotSvg } from './plot'
+import { positionSvg } from './positionSheet'
 
 const INK = '#162637', MARK = '#1d4f7a', BAD = '#b32138'
 const n = (v: number) => v.toFixed(2)
@@ -72,22 +73,24 @@ export function columnWidths(need: number[], room: number) {
   return need.map((w) => Math.min(w, cap))
 }
 const CHAR = 4.9
+export function tableSvg(heads: string[], lines: SheetLine[], shown: SheetLine[], w: number, top: number) {
+  const widths = columnWidths(heads.map((h, i) => Math.max(h.length, ...lines.map((l) => l.kind === 'group' ? 0 : l.cells[i].length)) * CHAR + 10), w - 16)
+  const xs = widths.map((_, i) => 8 + widths.slice(0, i).reduce((a, b) => a + b, 0))
+  const cut = (s: string, i: number) => { const max = Math.max(1, Math.floor((widths[i] - 6) / CHAR)); return s.length > max ? s.slice(0, Math.max(1, max - 1)) + '…' : s }
+  const row = (cells: string[], y: number, bold = false) => cells.map((s, i) => s && `<text x="${n(xs[i] + 3)}" y="${n(y + 9.5)}" font-size="9" fill="${INK}"${bold ? ' font-weight="600"' : ''}>${e(cut(s, i))}</text>`).join('')
+  return `${row(heads, top, true)}<path d="M8 ${n(top + LINE)}H${w - 8}" stroke="${INK}" stroke-width=".9"/>` + shown.map((l, i) => {
+    const y = top + LINE * (i + 1)
+    return (l.kind === 'group' ? `<rect x="8" y="${n(y)}" width="${w - 16}" height="${LINE}" fill="#e8eef3"/><text x="11" y="${n(y + 9.5)}" font-size="9" font-weight="600" fill="${INK}">${e(l.text)}</text>` : row(l.cells, y, l.kind === 'total')) +
+      `<path d="M8 ${n(y + LINE)}H${w - 8}" stroke="#d5dee5" stroke-width=".5"/>`
+  }).join('')
+}
 function worksheetSvg(c: SheetContext, item: SheetItem) {
   const p = c.project, w = p.drafting?.worksheets?.find((x) => x.id === item.worksheetId)
   if (!w) return `<text x="9" y="32" font-size="10" fill="${BAD}">This worksheet was removed.</text>`
   const built = buildWorksheet(c, w), lines = worksheetLines(built, w), slice = tableSlice(p.drafting?.sheets ?? [], item, lines.length)
-  const heads = built.columns.map(fieldLabel)
-  const widths = columnWidths(heads.map((h, i) => Math.max(h.length, ...lines.map((l) => l.kind === 'group' ? 0 : l.cells[i].length)) * CHAR + 10), item.w - 16)
-  const xs = widths.map((_, i) => 8 + widths.slice(0, i).reduce((a, b) => a + b, 0))
-  const cut = (s: string, i: number) => { const max = Math.max(1, Math.floor((widths[i] - 6) / CHAR)); return s.length > max ? s.slice(0, Math.max(1, max - 1)) + '…' : s }
-  const row = (cells: string[], y: number, bold = false) => cells.map((s, i) => s && `<text x="${n(xs[i] + 3)}" y="${y + 9.5}" font-size="9" fill="${INK}"${bold ? ' font-weight="600"' : ''}>${e(cut(s, i))}</text>`).join('')
-  const top = 18, body = lines.slice(slice.start, slice.end).map((l, i) => {
-    const y = top + LINE * (i + 1)
-    return (l.kind === 'group' ? `<rect x="8" y="${y}" width="${item.w - 16}" height="${LINE}" fill="#e8eef3"/><text x="11" y="${y + 9.5}" font-size="9" font-weight="600" fill="${INK}">${e(l.text)}</text>` : row(l.cells, y, l.kind === 'total')) +
-      `<path d="M8 ${y + LINE}H${item.w - 8}" stroke="#d5dee5" stroke-width=".5"/>`
-  }).join('')
   const foot = slice.next ? 'Continues in the next table' : slice.left ? slice.left + (slice.left === 1 ? ' row is' : ' rows are') + ' not shown. Make the table taller or add continuation sheets.' : lines.length ? '' : 'No records match this worksheet.'
-  return `${row(heads, top, true)}<path d="M8 ${top + LINE}H${item.w - 8}" stroke="${INK}" stroke-width=".9"/>${body}${foot ? `<text x="${item.w - 8}" y="${item.h - 4}" text-anchor="end" font-size="8.5" fill="${slice.left && !slice.next ? BAD : INK}">${foot}</text>` : ''}`
+  return tableSvg(built.columns.map(fieldLabel), lines, lines.slice(slice.start, slice.end), item.w, 18) +
+    (foot ? `<text x="${item.w - 8}" y="${item.h - 4}" text-anchor="end" font-size="8.5" fill="${slice.left && !slice.next ? BAD : INK}">${foot}</text>` : '')
 }
 /** "Motor schedule, part 2" when a table runs over several frames */
 function tableTitle(p: Project, item: SheetItem) {
@@ -116,6 +119,7 @@ export function drawingSheetSvg(project: Project, analysis: Analysis, sheet: Dra
     let contents = ''
     if (item.kind === 'view') contents = viewSvg(context, item)
     else if (item.kind === 'worksheet') contents = worksheetSvg(context, item)
+    else if (item.kind === 'position') contents = positionSvg(context, item)
     else {
       const text = (item.kind === 'dimension' ? drawingDimension(project, item) : item.text || item.title || '').slice(0, 350)
       const step = Math.max(10, Math.floor((w - 14) / 6.4))
@@ -127,7 +131,7 @@ export function drawingSheetSvg(project: Project, analysis: Analysis, sheet: Dra
     }
     return `<svg data-sheet-item="${e(item.id)}" x="${item.x}" y="${item.y}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="cursor:move;overflow:hidden">
     <rect width="${w}" height="${h}" fill="white" stroke="#cad6df"/>
-    ${contents}${item.kind === 'worksheet' ? `<text x="9" y="13" fill="${INK}" font-weight="600">${e(tableTitle(project, item))}</text>` : ''}${item.kind === 'view' ? `<rect width="${w}" height="17.5" fill="white"/><text x="9" y="13" fill="${INK}" font-weight="600">${e(item.title ?? '')}</text><text x="${w - 8}" y="13" text-anchor="end" font-size="10" fill="${INK}">${e(scaleText(project, item))}</text>` : ''}</svg>`
+    ${contents}${item.kind === 'worksheet' ? `<text x="9" y="13" fill="${INK}" font-weight="600">${e(tableTitle(project, item))}</text>` : ''}${item.kind === 'view' || item.kind === 'position' ? `<rect width="${w}" height="17.5" fill="white"/><text x="9" y="13" fill="${INK}" font-weight="600">${e(item.title ?? '')}</text><text x="${w - 8}" y="13" text-anchor="end" font-size="10" fill="${INK}">${e(scaleText(project, item))}</text>` : ''}</svg>`
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SHEET_SIZE.w} ${SHEET_SIZE.h}" style="display:block;width:100%;background:white;touch-action:none" role="img" aria-label="${e(sheet.name)}" font-family="system-ui,sans-serif" font-size="11">
   <rect class="sheet-bg" width="100%" height="100%" fill="#edf2f6"/>${sheet.items.map(render).join('')}</svg>`

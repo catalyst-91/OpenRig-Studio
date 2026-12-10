@@ -77,7 +77,7 @@ export function bounds(p: Project, kind: PlotKind) {
   return { minX: minX - pad, maxX: maxX + pad, minY: minY - pad, maxY: maxY + pad }
 }
 
-function fixtureSymbol(cls: string, size: number, fill: string, stroke: string) {
+export function fixtureSymbol(cls: string, size: number, fill: string, stroke: string) {
   const s = size
   switch (cls) {
     case 'moving':

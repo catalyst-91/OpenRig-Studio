@@ -3,7 +3,7 @@ import type { PageId } from '../export/pdf'
 import type { Project } from '../lib/types'
 
 export interface SheetItem {
-  id: string; kind: 'view' | 'note' | 'dimension' | 'callout' | 'worksheet'; x: number; y: number; w: number; h: number
+  id: string; kind: 'view' | 'note' | 'dimension' | 'callout' | 'worksheet' | 'position'; x: number; y: number; w: number; h: number
   plot?: PlotKind; legend?: boolean; labels?: boolean; title?: string; text?: string; from?: string; to?: string
   detail?: string[]
   /** printed scale 1:N; without one the view is fitted to its frame */
@@ -24,6 +24,10 @@ export interface SheetItem {
   /** label legends that replace the standard labels in this view */
   legendIds?: string[]
   worksheetId?: string
+  /** shop drawing: the truss it flattens, only that truss, and its station list */
+  trussId?: string
+  single?: boolean
+  schedule?: boolean
   /** the table this one carries on from */
   continues?: string
 }
