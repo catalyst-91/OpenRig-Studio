@@ -1,3 +1,4 @@
+import { dxfLink, fingerprint } from '../engine/references'
 import { ShackleCalc } from './ShackleCalc'
 import type { Analysis } from '../engine/analysis'
 import { shareSheetScale, siblingSheets } from '../engine/venueDrawing'
@@ -605,8 +606,9 @@ export function UnderlayImportModal() {
   const [nativeNotice, setNativeNotice] = useState('')
   const [file, setFile] = useState<{ name: string; kind: 'pdf' | 'dxf' | 'image' } | null>(null)
   const [sheetImage, setSheetImage] = useState('')
-  const [pdfs, setPdfs] = useState<{ name: string; data: PdfInfo }[]>([])
+  const [pdfs, setPdfs] = useState<{ name: string; data: PdfInfo; path?: string; hash?: string }[]>([])
   const [dxf, setDxf] = useState<DxfInfo | null>(null)
+  const [source, setSource] = useState<{ path: string; name: string; hash: string; rodeo?: boolean; elevation: boolean }>()
   const [pages, setPages] = useState<Set<string>>(new Set())
   const [layers, setLayers] = useState<Set<string>>(new Set())
   const [scale, setScale] = useState(100)
@@ -618,6 +620,7 @@ export function UnderlayImportModal() {
   const [err, setErr] = useState('')
   const loadDrawing = async (input: { name: string; path: string; data: Uint8Array }, fromNative?: NativeDrawingKind) => {
     const ext = input.name.split('.').at(-1)?.toLowerCase()
+    setSource({ path: input.path, name: input.name, hash: await fingerprint(input.data), rodeo: /\.vwx$/i.test(input.path) || undefined, elevation: vivien === true || fromNative === 'vvn' })
     if (ext === 'vwx' || ext === 'vvn') {
       const kind = identifyNativeDrawing(input.name, input.data)
       if (!kind) throw new Error('This file does not match the known ' + ext.toUpperCase() + ' drawing header.')
@@ -627,7 +630,7 @@ export function UnderlayImportModal() {
       return
     }
     if (ext === 'pdf') {
-      setPdfs([{ name: input.name, data: await openPdf(input.data, { firstThumbnailOnly: evidenceKind(input.name) === 'load-report' }) }])
+      setPdfs([{ name: input.name, path: input.path, hash: await fingerprint(input.data), data: await openPdf(input.data, { firstThumbnailOnly: evidenceKind(input.name) === 'load-report' }) }])
       setPages(new Set(['0:1']))
       setFile({ name: input.name, kind: 'pdf' })
       return
@@ -689,7 +692,7 @@ export function UnderlayImportModal() {
       if (!files.length) return
       setFile(null)
       const setData = []
-      for (const input of files) setData.push({ name: input.name, data: await openPdf(input.data, { firstThumbnailOnly: evidenceKind(input.name) === 'load-report' }) })
+      for (const input of files) setData.push({ name: input.name, path: input.path, hash: await fingerprint(input.data), data: await openPdf(input.data, { firstThumbnailOnly: evidenceKind(input.name) === 'load-report' }) })
       setPdfs(setData)
       setPages(new Set(setData.flatMap((entry, i) => evidenceKind(entry.name) === 'load-report' ? [i + ':1'] : entry.data.pages.map((page) => i + ':' + page.index))))
       setFile({ name: files.length === 1 ? files[0].name : files.length + ' PDF drawings', kind: 'pdf' })
@@ -704,7 +707,9 @@ export function UnderlayImportModal() {
       if (file?.kind === 'pdf') for (const [i, document] of pdfs.entries()) {
         for (const page of document.data.pages) if (pages.has(i + ':' + page.index)) {
           setProgress('Reading sheet ' + (out.length + 1) + ' of ' + pages.size + ' · ' + document.name)
-          out.push(await pdfPageUnderlay(document.data, page.index, scale, document.name))
+          const sheet = await pdfPageUnderlay(document.data, page.index, scale, document.name)
+          if (document.path && document.hash) sheet.link = { path: document.path, name: document.name, hash: document.hash, readAt: new Date().toISOString(), page: page.index }
+          out.push(sheet)
         }
       }
       if (file?.kind === 'image' && sheetImage) {
@@ -715,7 +720,14 @@ export function UnderlayImportModal() {
         const u = dxfUnderlay(dxf, file.name, [...layers], unitScale, centreDxf)
         const centre = centreDxf ? { x: (dxf.bounds.minX + dxf.bounds.maxX) / 2, y: dxf.bounds.minY } : { x: 0, y: 0 }
         if (venueDxf) setProgress('Reading walls, doors, seats, legend and notes…')
-        out.push(venueDxf ? dxfVenueDrawing(u, dxf, [...layers], unitScale, centre) : u)
+        const drawing = venueDxf ? dxfVenueDrawing(u, dxf, [...layers], unitScale, centre) : u
+        if (source) {
+          // a venue plan is centred again on its picked layers
+          const origin = { x: centre.x + drawing.offset.x / unitScale, y: centre.y + drawing.offset.y / unitScale }, ids = new Set(u.rigPoints?.map((q) => q.id))
+          drawing.link = { path: source.path, name: source.name, hash: source.hash, readAt: new Date().toISOString(), rodeo: source.rodeo,
+            dxf: dxfLink(dxf, drawing.rigPoints?.filter((q) => ids.has(q.id)) ?? [], [...layers], origin, unitScale, source.elevation) }
+        }
+        out.push(drawing)
       }
       const count = out.reduce((sum, u) => sum + (u.rigPoints?.length ?? 0), 0)
       if (!out.length) return

@@ -44,6 +44,7 @@ export function applyVenue(project: Project, template: VenueTemplate, id: () => 
   const points = new Map(venue.underlays.flatMap((u) => u.rigPoints?.map((p) => [p.id, id()] as const) ?? []))
   project.underlays.push(...venue.underlays.map((u) => ({
     ...u, id: sheets.get(u.id)!,
+    link: u.link?.dxf ? { ...u.link, dxf: { ...u.link.dxf, points: u.link.dxf.points.flatMap((q) => points.has(q.id) ? [{ ...q, id: points.get(q.id)! }] : []) } } : u.link,
     venueDrawing: u.venueDrawing && { ...u.venueDrawing, marks: u.venueDrawing.marks.map((mark) => ({ ...mark,
       imported: mark.imported && (mark.kind === 'rig-point' || venue.stage.some((o) => o.venueMarker?.underlayId === u.id && o.venueMarker.markId === mark.id)) })) },
     rigPoints: u.rigPoints?.map((point) => ({ ...point, id: points.get(point.id)!,

@@ -136,11 +136,19 @@ void main() {
 // ---------- underlays ----------
 export function UnderlayMesh({ u, onMeasure }: { u: Underlay; onMeasure?: (point: Vec3) => void }) {
   const tex = useMemo(() => {
-    if (!u.image) return null
-    const t = new THREE.TextureLoader().load(u.image)
+    const picture = u.revision?.show && u.revision.image ? u.revision.image : u.image
+    if (!picture) return null
+    const t = new THREE.TextureLoader().load(picture)
     t.colorSpace = THREE.SRGBColorSpace
     return t
-  }, [u.image])
+  }, [u.image, u.revision])
+  const changes = useMemo(() => u.revision?.show ? ([['#e0564e', u.revision.removed], ['#37b36c', u.revision.added]] as const).filter(([, s]) => s.length).map(([color, s]) => {
+    const g = new THREE.BufferGeometry(), pts: number[] = []
+    for (let i = 0; i < s.length; i += 2) pts.push(s[i], s[i + 1], .004)
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
+    return { color, g }
+  }) : [], [u.revision])
+  useEffect(() => () => changes.forEach((c) => c.g.dispose()), [changes])
   const lines = useMemo(() => {
     if (u.kind !== 'dxf' || !u.segments) return null
     const pts: number[] = []
@@ -195,6 +203,7 @@ export function UnderlayMesh({ u, onMeasure }: { u: Underlay; onMeasure?: (point
       } : undefined}>
         <pointsMaterial color={u.color} size={2} sizeAttenuation={false} transparent opacity={u.opacity} depthWrite={false} />
       </points>}
+      {changes.map((c) => <lineSegments key={c.color} geometry={c.g}><lineBasicMaterial color={c.color} depthTest={false} /></lineSegments>)}
       {lines && (
         <lineSegments geometry={lines}>
           <lineBasicMaterial color={u.color} transparent opacity={u.opacity} />

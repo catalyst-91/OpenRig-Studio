@@ -50,6 +50,8 @@ export function alignedUnderlay(u: Underlay, alignment: ReturnType<typeof fitAli
   return { ...u, rotation, offset, widthM: u.widthM && u.widthM * scale, heightM: u.heightM && u.heightM * scale,
     scanPoints: scale === 1 ? u.scanPoints : u.scanPoints?.map((n) => n * scale),
     segments: scaleLayers(u.segments), segments3D: scaleLayers(u.segments3D),
+    link: u.link?.dxf ? { ...u.link, dxf: { ...u.link.dxf, scale: u.link.dxf.scale * scale } } : u.link,
+    revision: u.revision && { ...u.revision, added: u.revision.added.map((n) => n * scale), removed: u.revision.removed.map((n) => n * scale) },
     venueDrawing: u.venueDrawing && { ...u.venueDrawing,
       marks: u.venueDrawing.marks.map((mark) => ({ ...mark, x: mark.x * scale, y: mark.y * scale,
         width: mark.width == null ? undefined : mark.width * scale, height: mark.height == null ? undefined : mark.height * scale })),

@@ -723,10 +723,9 @@ export function parseDxf(text: string, keepElevation = false): DxfInfo {
   }
 }
 
-export function dxfUnderlay(info: DxfInfo, name: string, layers: string[], unitScale: number, centre: boolean): Underlay {
+export function dxfUnderlay(info: DxfInfo, name: string, layers: string[], unitScale: number, centre: boolean | { x: number; y: number }): Underlay {
   const segs: Record<string, number[]> = {}
-  const cx = centre ? (info.bounds.minX + info.bounds.maxX) / 2 : 0
-  const cy = centre ? info.bounds.minY : 0
+  const { x: cx, y: cy } = typeof centre === 'object' ? centre : centre ? { x: (info.bounds.minX + info.bounds.maxX) / 2, y: info.bounds.minY } : { x: 0, y: 0 }
   for (const l of layers) segs[l] = (info.segments[l] ?? []).map((v, i) => (v - (i % 2 === 0 ? cx : cy)) * unitScale)
   const picked = info.rigPoints.filter((point) => layers.includes(point.layer ?? '0')).map((point) => ({
     ...point, x: (point.x - cx) * unitScale, y: (point.y - cy) * unitScale

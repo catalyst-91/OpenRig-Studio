@@ -158,13 +158,20 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
   if (!o.transparent) out.push(`<rect width="${o.width}" height="${o.height}" fill="${paper}"/>`)
   for (const u of references) {
     out.push(`<g transform="translate(${X(u.offset.x)} ${Y(u.offset.y)}) rotate(${-u.rotation}) scale(${scale})" opacity="${Math.max(0, Math.min(.65, u.opacity))}">`)
-    if (u.widthM && u.heightM && /^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(u.image ?? ''))
-      out.push(`<image href="${u.image}" x="${-u.widthM / 2}" y="${-u.heightM / 2}" width="${u.widthM}" height="${u.heightM}" />`)
+    // a linked DXF shows its live lines; its sheet picture is only for review
+    const picture = u.revision?.show && u.revision.image ? u.revision.image : u.link?.dxf ? undefined : u.image
+    if (u.widthM && u.heightM && /^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(picture ?? ''))
+      out.push(`<image href="${picture}" x="${-u.widthM / 2}" y="${-u.heightM / 2}" width="${u.widthM}" height="${u.heightM}" />`)
     for (const layer of u.layersOn ?? Object.keys(u.segments ?? {})) {
       const values = u.segments?.[layer] ?? []
       const path: string[] = []
       for (let i = 0; i + 3 < values.length; i += 4) path.push(`M${values[i]} ${-values[i + 1]}L${values[i + 2]} ${-values[i + 3]}`)
       out.push(`<path d="${path.join('')}" fill="none" stroke="#667988" vector-effect="non-scaling-stroke" stroke-width=".85"/>`)
+    }
+    if (u.revision?.show) for (const [name, values, style] of [['removed', u.revision.removed, 'stroke="#c8322b" stroke-dasharray="5 3"'], ['added', u.revision.added, 'stroke="#12813f"']] as const) {
+      let path = ''
+      for (let i = 0; i + 3 < values.length; i += 4) path += `M${values[i]} ${-values[i + 1]}L${values[i + 2]} ${-values[i + 3]}`
+      if (path) out.push(`<path data-revision="${name}" d="${path}" fill="none" ${style} vector-effect="non-scaling-stroke" stroke-width="2"/>`)
     }
     out.push('</g>')
   }

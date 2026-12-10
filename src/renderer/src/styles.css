@@ -742,3 +742,10 @@ table.keys td:first-child { width: 150px; }
 .symbol-origin { stroke: #d07a00; stroke-width: 2; fill: none; pointer-events: none; }
 .symbol-vec { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .symbol-vec .field { grid-template-columns: 1fr; }
 .symbol-record { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; margin: 4px 0; }
+
+/* linked drawings */
+.ref-row { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.ref-row .hint { display: block; margin: 2px 0 4px; overflow-wrap: anywhere; }
+.ref-added { color: #4cc07e; } .ref-removed { color: #ef7068; }
+.ref-clash { display: block; width: 100%; padding: 5px 8px; text-align: left; background: none; color: inherit; border: 0; border-left: 3px solid #d9962f; margin: 2px 0; cursor: pointer; font: inherit; }
+.ref-clash.bad { border-left-color: #e0564e; } .ref-clash:hover { background: rgba(127, 150, 175, .14); }

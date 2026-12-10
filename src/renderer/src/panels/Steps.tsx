@@ -365,6 +365,7 @@ function UnderlayList() {
           <div className="row" style={{ marginBottom: 4 }}>
             <label className="chk" style={{ flex: 3 }}><input type="checkbox" checked={x.visible} onChange={(e) => commit((p) => { p.underlays[i].visible = e.target.checked })} /> {x.name}</label>
             {x.kind === 'pdf' && <button className="btn small" onClick={() => set({ showTools: 'venue-drawing', venueDrawingId: x.id })}>Review symbols…</button>}
+            {(x.kind === 'dxf' || x.link) && <button className="btn small" style={{ flex: 'none' }} onClick={() => set({ showTools: 'references' })}>Link & update…</button>}
             <button className="btn small" style={{ flex: 'none' }} onClick={() => set({ showTools: 'align', alignUnderlayId: x.id })}>Align…</button>
             <button className="btn small danger" style={{ flex: 'none' }} onClick={() => commit((p) => { p.underlays.splice(i, 1) })}>Remove</button>
           </div>

@@ -414,6 +414,9 @@ export interface Underlay {
   segments?: Record<string, number[]> // dxf: per layer, flat [x1,y1,x2,y2,...] metres
   segments3D?: Record<string, number[]> // layer XYZ line pairs in metres
   layersOn?: string[]
+  link?: import('../engine/references').ReferenceLink
+  revision?: import('../engine/references').ReferenceRevision
+  clash?: import('../engine/references').ReferenceClash
   rigPoints?: HouseRigPoint[]
   offset: { x: number; y: number }
   rotation: number // deg
