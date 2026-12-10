@@ -298,6 +298,7 @@ body { margin: 0; font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans
 .page.side { flex-direction: row; }
 .page-body { flex: 1; overflow: hidden; padding: 4mm; display: flex; flex-direction: column; min-height: 0; }
 .page-body h1 { font-size: 13pt; margin: 0 0 3mm; letter-spacing: 0.02em; }
+.sheet-bg { fill: #fff; } .page-body .sheet-exact { flex: none; margin: auto; } .page-body .sheet-exact svg { max-width: none; max-height: none; }
 .page-body .drawing { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
 .page-body .drawing svg, .page-body .drawing img { max-width: 100%; max-height: 100%; }
 table.rep { border-collapse: collapse; width: 100%; font-size: 8pt; }

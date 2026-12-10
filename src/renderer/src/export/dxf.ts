@@ -5,6 +5,7 @@ import { findSpeaker, findTruss } from '../library/builtin'
 import { arrayGeometry, rotZ, trussEnds } from '../engine/analysis'
 import { aimPoints, autoSplay, delayFor, defaultAudio } from '../engine/acoustics'
 import { rad } from '../engine/rigmath'
+import { anchorPosition, dimensionValue, viewFrame } from '../engine/viewports'
 
 type P3 = [number, number, number]
 
@@ -123,6 +124,17 @@ export function exportDXF(p: Project, user: SpeakerType[], opts: { audience: boo
         d.text('FOCUS', [pos[0] + 100, pos[1] + 100, pos[2]], 100, o.name)
         break
     }
+  }
+  // dimensions from the drawing sheets, at their true model points
+  const seen = new Set<string>()
+  for (const sheet of p.drafting?.sheets ?? []) for (const item of sheet.items) for (const mark of item.marks ?? []) {
+    if (mark.kind !== 'dimension') continue
+    const a = anchorPosition(p, mark.from), b = anchorPosition(p, mark.to), value = dimensionValue(p, mark, viewFrame(p, item, user).plane)
+    const key = JSON.stringify([mark.from, mark.to, value])
+    if (!a || !b || value == null || seen.has(key)) continue
+    seen.add(key)
+    d.line('DIMENSIONS', [M(a.x), M(a.y), M(a.z)], [M(b.x), M(b.y), M(b.z)])
+    d.text('DIMENSIONS', [M((a.x + b.x) / 2), M((a.y + b.y) / 2), M((a.z + b.z) / 2)], 100, value + (mark.axis === 'horizontal' || mark.axis === 'vertical' ? ' ' + mark.axis : ''))
   }
   if (opts.audience) {
     const au = p.settings.audio ?? defaultAudio()

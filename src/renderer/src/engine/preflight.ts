@@ -1,3 +1,4 @@
+import { sheetProblems } from './viewports'
 import { zoneIntersections } from './fieldWork'
 import { waitingFor } from './loadIn'
 import type { Project, SpeakerType } from '../lib/types'
@@ -18,6 +19,7 @@ export interface Finding {
   reviewHouse?: boolean
   reviewVenue?: boolean
   reviewLoadIn?: boolean
+  reviewSheets?: boolean
   routeId?: string
   patchView?: 'power' | 'dmx'
 }
@@ -38,6 +40,7 @@ export function preflight(p: Project, user: SpeakerType[], missing: ReadonlySet<
       text: load.name + ': ' + load.amps.toFixed(1) + ' A is unassigned in the power plan.' })),
     ...power.unknown.map((load): Finding => ({ level: 'warn', step: 'patch', patchView: 'power', id: load.id, text: load.name + ': mains draw is unknown.' }))
   ]
+  for (const problem of sheetProblems(p, user)) findings.push({ level: 'warn', step: 'plot', text: problem.text, reviewSheets: true })
   for (const issue of p.showDay?.issues ?? []) {
     if (issue.status === 'resolved') continue
     findings.push({ level: issue.severity === 'blocker' ? 'error' : 'warn', id: issue.objectId, step: 'plot',

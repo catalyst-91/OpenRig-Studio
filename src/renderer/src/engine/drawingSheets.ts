@@ -6,10 +6,29 @@ export interface SheetItem {
   id: string; kind: 'view' | 'note' | 'dimension' | 'callout'; x: number; y: number; w: number; h: number
   plot?: PlotKind; legend?: boolean; labels?: boolean; title?: string; text?: string; from?: string; to?: string
   detail?: string[]
+  /** printed scale 1:N; without one the view is fitted to its frame */
+  scale?: number
+  areaId?: string
+  sectionId?: string
+  /** elevations seen from the other side */
+  flip?: boolean
+  centre?: { x: number; y: number }
+  /** the view keeps its own layers and classes instead of following the 3D view */
+  ownVisibility?: boolean
+  hideLayers?: string[]
+  hideClasses?: import('./classes').ClassId[]
+  references?: boolean
+  referenceIds?: string[]
+  sectionMarks?: boolean
+  marks?: import('./viewports').ViewMark[]
 }
 export interface DrawingSheet { id: string; name: string; items: SheetItem[] }
 export interface DraftingData {
   sheets?: DrawingSheet[]
+  /** paper the printed scales are for */
+  paper?: import('./viewports').Paper
+  areas?: import('./viewports').DrawingArea[]
+  sections?: import('./viewports').SectionCut[]
   seating?: import('./drafting').SeatingLayout[]
   defaultPages?: PageId[]
   preferredTypes?: string[]

@@ -16,6 +16,7 @@ import { TITLE_FIELDS, titleBlockHtml, instrumentSchedule, hoistReport, trussRep
 import { PAGES, buildPdfHtml, type PageId } from '../export/pdf'
 import { projectionScreens } from '../export/projectionReport'
 import { hasLedData } from '../export/ledReports'
+import { sheetPaper } from '../engine/viewports'
 import { captureViewport } from '../views/Viewport3D'
 import { Field, Modal, Num, Txt } from './ui'
 
@@ -210,7 +211,7 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
   const [chosenAttachments, setChosenAttachments] = useState(() => new Set(attached.map((item) => item.id)))
   const included = attached.filter((item) => chosenAttachments.has(item.id))
   const [busy, setBusy] = useState(false)
-  const [size, setSize] = useState<'A3' | 'A4'>('A3')
+  const [size, setSize] = useState<'A3' | 'A4'>(p.drafting?.sheets?.length ? sheetPaper(p) : 'A3')
   const toggle = (id: PageId) => setPages((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const groups = ['Drawings', '3D views', 'Paperwork'] as const
   const exclusions = useMemo(() => hiddenPaperworkObjects(p), [p])
@@ -244,7 +245,7 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
         }
         st.set({ camView: prevView })
       }
-      const html = buildPdfHtml(p, analysis, order, images, user, included).replace('size: A3 landscape', `size: ${size} landscape`).replace('height: 277mm', size === 'A4' ? 'height: 190mm' : 'height: 277mm')
+      const html = buildPdfHtml(p, analysis, order, images, user, included, size)
       const out = await window.api.savePdf(`${p.name || 'Show'} – drawings.pdf`, html, true, size)
       if (out) st.set({ showExport: false, status: `Saved PDF: ${out}` })
     } catch (cause) {
@@ -270,6 +271,7 @@ export function PdfExportModal({ analysis }: { analysis: Analysis }) {
       }
     >
       {error && <p className="bad" role="alert">{error}</p>}
+      {pages.has('custom-drawings') && !!p.drafting?.sheets?.length && size !== sheetPaper(p) && <p className="warn">Your drawing sheets are scaled for {sheetPaper(p)}. On {size} they print at a different size and cannot be measured with a scale rule.</p>}
       <div className="cols3">
         <PreflightSummary compact />
         {groups.map((g) => (

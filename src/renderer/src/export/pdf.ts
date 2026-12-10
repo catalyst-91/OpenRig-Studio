@@ -4,6 +4,8 @@ import { hardwareScheduleSheets } from './hardwareSchedule'
 import { connectionDetailPages } from './connectionDetails'
 import { stageBoxPages } from './stageBoxPatch'
 import { drawingSheetSvg } from './drawingSheet'
+import { SHEET_SIZE } from '../engine/drawingSheets'
+import { sheetPaper, sheetScaleText, sheetUnitMm, type Paper } from '../engine/viewports'
 import { editedSchematicReport } from './schematicPage'
 import { signalReport } from './signalReport'
 import { powerLinePage, table } from './fieldReports'
@@ -59,7 +61,7 @@ export const PAGES: { id: PageId; title: string; group: 'Drawings' | '3D views' 
 ]
 
 /** images: dataURLs for 3D pages, captured by the caller. */
-export function buildPdfHtml(project: Project, analysis: Analysis, pages: PageId[], images: Partial<Record<PageId, string>>, user: SpeakerType[], attachments: PaperworkPage[] = []) {
+export function buildPdfHtml(project: Project, analysis: Analysis, pages: PageId[], images: Partial<Record<PageId, string>>, user: SpeakerType[], attachments: PaperworkPage[] = [], paper: Paper = 'A3') {
   const hidden = hiddenPaperworkObjects(project)
   const p = paperworkProject(project, hidden)
   const a = hidden.size ? { ...analysis, warnings: analysis.warnings.filter((warning) => !warning.id || !hidden.has(warning.id)) } : analysis
@@ -128,10 +130,13 @@ export function buildPdfHtml(project: Project, analysis: Analysis, pages: PageId
     }
   }
   const escape = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-  const sheets = pages.flatMap((id) => {
+  const sheets = pages.flatMap((id): { title: string; heading: string; contents: string; isTable: boolean; scale?: string }[] => {
     const meta = PAGES.find((x) => x.id === id)!
     if (id === 'custom-drawings') return (p.drafting?.sheets ?? []).map((sheet) => ({
-      title: sheet.name, heading: escape(sheet.name), contents: '<div class="drawing">' + drawingSheetSvg(p, a, sheet, user) + '</div>', isTable: false
+      title: sheet.name, heading: escape(sheet.name), isTable: false, scale: sheetScaleText(p, sheet),
+      // on its own paper size a sheet prints at a fixed size, so its scales hold
+      contents: paper === sheetPaper(p) ? '<div class="sheet-exact" style="width:' + (sheetUnitMm(p) * SHEET_SIZE.w).toFixed(2) + 'mm">' + drawingSheetSvg(p, a, sheet, user) + '</div>'
+        : '<div class="drawing">' + drawingSheetSvg(p, a, sheet, user) + '</div>'
     }))
     if (id === 'connection-details') return connectionDetailPages(p, a).map((page) => ({
       title: page.title, heading: escape(page.title), contents: page.body, isTable: true
@@ -148,8 +153,8 @@ export function buildPdfHtml(project: Project, analysis: Analysis, pages: PageId
     return [{ title, heading: meta.title, contents: body(id), isTable: meta.group === 'Paperwork' }]
   })
   const total = sheets.length + attachments.length
-  const html = sheets.map(({ title, heading, contents, isTable }, i) => {
-    const tb = titleBlockHtml(p.titleBlock, title, `${i + 1} of ${total}`)
+  const html = sheets.map(({ title, heading, contents, isTable, scale }, i) => {
+    const tb = titleBlockHtml(scale ? { ...p.titleBlock, values: { ...p.titleBlock.values, scale } } : p.titleBlock, title, `${i + 1} of ${total}`)
     return `<section class="page${side ? ' side' : ''}"><div class="page-body">${isTable ? '<h1>' + heading + '</h1>' : ''}${contents}${hidden.size && isTable ? '<p class="note">Some objects are omitted from this PDF. Structural and electrical totals include their loads.</p>' : ''}</div>${tb}</section>`
   }).join('')
   const imported = attachments.map((item, index) => {
@@ -159,5 +164,5 @@ export function buildPdfHtml(project: Project, analysis: Analysis, pages: PageId
       (item.total > 1 ? ' · source page ' + item.page + ' of ' + item.total : '') + '</div>'
     return `<section class="page${side ? ' side' : ''}"><div class="page-body">${caption}<div class="drawing"><img src="${image}" alt="Imported drawing"/></div></div>${block}</section>`
   }).join('')
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${escape(p.name)}</title><style>${PRINT_CSS}</style></head><body>${html}${imported}</body></html>`
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${escape(p.name)}</title><style>${paper === 'A4' ? PRINT_CSS.replace('size: A3 landscape', 'size: A4 landscape').replace('height: 277mm', 'height: 190mm') : PRINT_CSS}</style></head><body>${html}${imported}</body></html>`
 }

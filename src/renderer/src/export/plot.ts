@@ -3,6 +3,7 @@ import { triangularCornerLines } from '../engine/joints'
 import { inspectCoupler } from '../engine/rigHardwareSelection'
 import { ledArcPoint, ledBend, ledGrid } from '../engine/led'
 import { classVisible } from '../engine/classes'
+import { previewSolid } from '../engine/showPreview'
 import { splColor, splGrid } from '../engine/acoustics'
 // SVG drawings in stage coordinates, used both on screen and in the PDF set.
 import type { FixtureObj, Project, SceneObj, SpeakerType, TrussObj } from '../lib/types'
@@ -24,6 +25,8 @@ export interface PlotOpts {
   transparent?: boolean
   spl?: boolean
   dark?: boolean
+  /** sheet viewport: model point at the middle, px per metre, and mirrored for a view from the other side */
+  view?: { cx: number; cy: number; scale: number; flip?: boolean }
   scaleDenominator?: number // for PDF (1:N at 96dpi) – undefined = fit
 }
 
@@ -94,15 +97,8 @@ function fixtureSymbol(cls: string, size: number, fill: string, stroke: string) 
   }
 }
 
-export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: SpeakerType[] = []): string {
-  const b = bounds(p, o.kind)
-  for (const pos of [...(o.route ?? []), ...(o.marks ?? []).flatMap((mark) => mark.from ? [mark.pos, mark.from] : [mark.pos])]) {
-    const x = o.kind === 'side' ? pos.y : pos.x
-    const y = o.kind === 'front' || o.kind === 'side' ? pos.z : pos.y
-    b.minX = Math.min(b.minX, x - 1.5); b.maxX = Math.max(b.maxX, x + 1.5)
-    b.minY = Math.min(b.minY, y - 1.5); b.maxY = Math.max(b.maxY, y + 1.5)
-  }
-  const references = o.underlays && o.kind !== 'front' && o.kind !== 'side' ? p.underlays.filter((u) => u.visible) : []
+/** Grow a plan's bounds to take in its reference drawings. */
+export function referenceBounds(b: ReturnType<typeof bounds>, references: Project['underlays']) {
   for (const u of references) {
     const angle = u.rotation * Math.PI / 180
     const cos = Math.cos(angle), sin = Math.sin(angle)
@@ -117,6 +113,18 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
       for (let i = 0; i < values.length; i += 2) include(values[i], values[i + 1])
     }
   }
+}
+
+export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: SpeakerType[] = []): string {
+  const b = bounds(p, o.kind)
+  for (const pos of [...(o.route ?? []), ...(o.marks ?? []).flatMap((mark) => mark.from ? [mark.pos, mark.from] : [mark.pos])]) {
+    const x = o.kind === 'side' ? pos.y : pos.x
+    const y = o.kind === 'front' || o.kind === 'side' ? pos.z : pos.y
+    b.minX = Math.min(b.minX, x - 1.5); b.maxX = Math.max(b.maxX, x + 1.5)
+    b.minY = Math.min(b.minY, y - 1.5); b.maxY = Math.max(b.maxY, y + 1.5)
+  }
+  const references = o.underlays && o.kind !== 'front' && o.kind !== 'side' ? p.underlays.filter((u) => u.visible) : []
+  referenceBounds(b, references)
   const heat = o.kind === 'audio' && (o.spl ?? p.settings.audio?.showSpl) ? splGrid(p, userSpeakers, 1) : undefined
   if (heat) {
     b.minX = Math.min(b.minX, heat.x0 - 1.5)
@@ -132,9 +140,14 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
   const W = o.width - legendW, H = o.height
   let scale = Math.min(W / (b.maxX - b.minX), H / (b.maxY - b.minY))
   if (o.scaleDenominator) scale = (96 / 0.0254) / o.scaleDenominator
+  if (o.view) {
+    scale = o.view.scale
+    Object.assign(b, { minX: o.view.cx - W / 2 / scale, maxX: o.view.cx + W / 2 / scale, minY: o.view.cy - H / 2 / scale, maxY: o.view.cy + H / 2 / scale })
+  }
+  const dir = o.view?.flip ? -1 : 1
   const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2
   if (o.registration) scale = o.registration.scale
-  const X = (x: number) => (o.registration?.x0 ?? W / 2 - cx * scale) + x * scale
+  const X = (x: number) => (o.registration?.x0 ?? W / 2 - dir * cx * scale) + dir * x * scale
   const Y = (y: number) => (o.registration?.y0 ?? H / 2 + cy * scale) - y * scale // stage +Y (upstage) / +Z up is drawn up the page
   const px = (m: number) => m * scale
   const out: string[] = []
@@ -199,7 +212,10 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
   // boxes (stage, set)
   for (const s of p.objects) {
     if (s.kind !== 'box' || !vis(s)) continue
-    const [w, h] = o.kind === 'front' ? [s.size.x, s.size.z] : o.kind === 'side' ? [s.size.y, s.size.z] : [s.size.x, s.size.y]
+    // elevations show a turned box at the width it presents to the viewer
+    const turned = (o.kind === 'front' || o.kind === 'side') && (s.rot.x || s.rot.y || s.rot.z) ? previewSolid({ ...s, furnitureParts: undefined })[0] : undefined
+    const span = (k: 'x' | 'y' | 'z') => { const v = turned!.map((q) => q[k]); return Math.max(...v) - Math.min(...v) }
+    const [w, h] = turned ? [span(o.kind === 'front' ? 'x' : 'y'), span('z')] : o.kind === 'front' ? [s.size.x, s.size.z] : o.kind === 'side' ? [s.size.y, s.size.z] : [s.size.x, s.size.y]
     const [x, y] = elevPt(s.pos)
     const rect = (rx: number, ry: number, rw: number, rh: number, transform = '') =>
       `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${o.dark ? '#262a30' : '#f2f2f2'}" stroke="${ink}" stroke-width="0.8" transform="${transform}"/>`
@@ -272,6 +288,12 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
       const d = px(tt.depth)
       let [ax, bx, ay, by] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)]
       const thinX = bx - ax < 1, thinY = by - ay < 1
+      if (!thinX && !thinY) {
+        // a raked truss: its own depth along its own slope
+        const angle = Math.atan2(y1 - y0, x1 - x0)
+        out.push(`<rect y="${-d / 2}" width="${Math.hypot(x1 - x0, y1 - y0)}" height="${d}" fill="none" stroke="${col}" transform="translate(${x0} ${y0}) rotate(${angle * 180 / Math.PI})"/>`)
+        continue
+      }
       if (thinX) [ax, bx] = [ax - d / 2, bx + d / 2]
       if (thinY) [ay, by] = [ay - d / 2, by + d / 2]
       out.push(`<rect x="${ax}" y="${ay}" width="${bx - ax}" height="${by - ay}" fill="none" stroke="${col}"/>`)
@@ -400,8 +422,8 @@ export function plotSvg(p: Project, a: Analysis, o: PlotOpts, userSpeakers: Spea
   }
   out.push(...trussLabels)
   // scale bar
-  const sb = 5
-  if (!o.transparent) out.push(`<g transform="translate(14 ${H - 16})"><rect width="${px(sb)}" height="4" fill="${ink}"/><rect x="${px(1)}" width="${px(1)}" height="4" fill="${paper}"/><rect x="${px(3)}" width="${px(1)}" height="4" fill="${paper}"/><text y="-3" font-size="8" fill="${ink}">0</text><text x="${px(sb)}" y="-3" font-size="8" text-anchor="end" fill="${ink}">${sb} m</text></g>`)
+  const sb = [5, 2, 1, .5].find((m) => px(m) < W * .6) ?? .2
+  if (!o.transparent) out.push(`<g transform="translate(14 ${H - 16})"><rect width="${px(sb)}" height="4" fill="${ink}"/><rect x="${px(sb / 5)}" width="${px(sb / 5)}" height="4" fill="${paper}"/><rect x="${px(sb * .6)}" width="${px(sb / 5)}" height="4" fill="${paper}"/><text y="-3" font-size="8" fill="${ink}">0</text><text x="${px(sb)}" y="-3" font-size="8" text-anchor="end" fill="${ink}">${sb} m</text></g>`)
   // legend
   if (o.legend) {
     const lx = W + 10

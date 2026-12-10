@@ -14,6 +14,13 @@ export function paperworkProject(project: Project, hidden = hiddenPaperworkObjec
     ...project,
     objects: project.objects.filter((o) => !hidden.has(o.id)),
     trussCouplers: project.trussCouplers?.filter((joint) => !hidden.has(joint.a.trussId) && !hidden.has(joint.b?.trussId ?? '')),
+    // labels and dimensions on an omitted object leave with it
+    drafting: project.drafting && {
+      ...project.drafting,
+      sheets: project.drafting.sheets?.map((sheet) => ({ ...sheet, items: sheet.items
+        .filter((item) => item.kind !== 'dimension' || (!hidden.has(item.from ?? '') && !hidden.has(item.to ?? '')))
+        .map((item) => item.marks ? { ...item, marks: item.marks.filter((m) => !hidden.has(m.from.objectId ?? '') && !hidden.has(m.to?.objectId ?? '')) } : item) }))
+    },
     layoutLinks: project.layoutLinks?.filter((link) => !hidden.has(link.anchor) && !hidden.has(link.target)),
     preview: project.preview && {
       ...project.preview,

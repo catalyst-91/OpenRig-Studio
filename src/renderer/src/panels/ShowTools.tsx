@@ -74,7 +74,7 @@ export function usePreflight() {
 
 function openFinding(finding: Finding) {
   const store = useStore.getState()
-  store.set({ showTools: finding.reviewShowDay ? 'show-day' : finding.routeId ? 'cables' : finding.reviewLoadIn ? 'loadin' : null, showExport: false, step: finding.step, placing: undefined,
+  store.set({ showTools: finding.reviewShowDay ? 'show-day' : finding.routeId ? 'cables' : finding.reviewLoadIn ? 'loadin' : finding.reviewSheets ? 'drawings' : null, showExport: false, step: finding.step, placing: undefined,
     ...(finding.reviewShowDay ? { showDayTab: 'issues' } : {}),
     ...(finding.step === 'patch' ? { patchView: finding.patchView ?? 'dmx' } : {}),
     ...(finding.routeId ? { cableRoute: finding.routeId } : {}),

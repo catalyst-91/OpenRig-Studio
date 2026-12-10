@@ -711,3 +711,13 @@ table.keys td:first-child { width: 150px; }
 .frame-link .hint { margin: 2px 0 4px; }
 @media (max-width: 760px) { .catalogue-split { grid-template-columns: 1fr; } }
 .modal .hint a, .section .hint a, .section p a { color: var(--accent); }
+
+/* drawing sheets */
+.sheet-paper { display: inline-flex; align-items: center; gap: 6px; } .sheet-paper select { width: auto; }
+.sheet-preview.picking, .sheet-preview.picking * { cursor: crosshair !important; }
+.sheet-tools { display: inline-flex; gap: 6px; flex-wrap: wrap; padding-left: 10px; border-left: 1px solid var(--line); }
+.sheet-status { min-height: 18px; margin: 2px 0; }
+.sheet-size { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 10px; }
+.sheet-size .field { grid-template-columns: 56px 1fr; }
+.sheet-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 18px; align-items: start; }
+.sheet-vis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
