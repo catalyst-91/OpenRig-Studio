@@ -70,7 +70,7 @@ describe('3D frame solver', () => {
     expect(f.members).toHaveLength(1)
     expect(f.reactions).toHaveLength(4)
     expect(f.reactions.reduce((sum, support) => sum + support.byCase.GQ.fz, 0))
-      .toBeCloseTo(7 * 4 * Math.PI + a.ringLoads![ring.id].loads[0].kg, 0)
+      .toBeCloseTo(8 * 4 * Math.PI + a.ringLoads![ring.id].loads[0].kg, 0)
   })
 
   it('matches the continuous-beam solution for a straight run', () => {

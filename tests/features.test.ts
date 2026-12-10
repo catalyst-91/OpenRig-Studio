@@ -28,7 +28,7 @@ describe('truss joints', () => {
     const r = p.objects.find((o) => o.id === run.id) as TrussObj
     expect(r.length).toBe(8)
     // run's start now butts the cube face: cube centre at tower top + d/2, run end at centre + d/2 along X
-    const d = 0.29
+    const d = 0.287
     const top = trussEnds3(up)[1]
     expect(r.pos.z).toBeCloseTo(top.z + d / 2, 3)
     expect(r.pos.x).toBeCloseTo(top.x + d / 2, 3)

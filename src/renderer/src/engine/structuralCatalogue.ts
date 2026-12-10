@@ -18,16 +18,21 @@ interface CaseBase { id: string; basis?: string; notes?: string[]; /** why this 
 export interface SimpleSpanCase extends CaseBase {
   type: 'simple-span'
   rows: SpanRow[]
-  conditions: { maxUnrestrainedM?: number; ansiFactor?: number; selfWeight?: 'excluded' }
+  conditions: { maxUnrestrainedM?: number; ansiFactor?: number; selfWeight?: 'excluded'; /** published conditions the drawing cannot show, each confirmed by a person */ confirm?: string[] }
 }
-export interface CantileverCase extends CaseBase { type: 'cantilever'; rows: { lengthM: number; pointKg: number; udlKgM: number }[] }
-export interface WllCase extends CaseBase { type: 'wll'; liftingKg?: number; staticKg?: number; direction: 'straight-pull' | 'in-line' }
+export interface CantileverCase extends CaseBase { type: 'cantilever'; label?: string; rows: { lengthM: number; pointKg: number; udlKgM?: number }[] }
+/** Factors on a sling's straight rating, by the angle between its legs. */
+export interface SlingModes { choke: number; basket: number; included60: number; included90: number; included120: number; source: CatalogueSource }
+export interface WllCase extends CaseBase { type: 'wll'; liftingKg?: number; staticKg?: number; direction: 'straight-pull' | 'in-line'; modes?: SlingModes }
 export interface ArealCase extends CaseBase { type: 'areal'; kgPerM2: number; requiredLegs?: number }
-export type LoadCase = SimpleSpanCase | CantileverCase | WllCase | ArealCase
+/** A maker's headline tower maximum. It depends on the whole structure, so it is always for reading only. */
+export interface TowerCase extends CaseBase { type: 'tower'; maxKg: number; reviewOnly: string }
+export type LoadCase = SimpleSpanCase | CantileverCase | WllCase | ArealCase | TowerCase
 
 export const PART_KINDS = {
   straight: 'Straight truss', corner: 'Corner', coupler: 'Coupler', clamp: 'Clamp', 'base-plate': 'Base plate', hinge: 'Hinge',
-  pin: 'Pin or spigot', shackle: 'Shackle', 'truss-part': 'Truss part', rigging: 'Rigging', staging: 'Staging'
+  pin: 'Pin or spigot', shackle: 'Shackle', 'truss-part': 'Truss part', rigging: 'Rigging', staging: 'Staging',
+  sling: 'Sling', hoist: 'Chain hoist', tower: 'Ground support tower'
 } as const
 export type PartKind = keyof typeof PART_KINDS
 
@@ -42,7 +47,7 @@ export interface CatalogueItem {
   /** OpenRig truss profiles this belongs with */
   fits?: string[]
   couplerKind?: 'fixed' | 'swivel' | 'parallel'
-  pieces?: { sku: string; lengthM: number; source: CatalogueSource }[]
+  pieces?: { sku: string; lengthM: number; massKg?: number; source: CatalogueSource }[]
   facts: CatalogueFact[]
   loadCases: LoadCase[]
   /** engineering data the sources do not give */
@@ -59,11 +64,14 @@ export const FIELD_LABELS: Record<string, string> = {
   uprightCapacity: 'upright capacity', weakAxisCapacity: 'sideways bending capacity', torsionCapacity: 'twisting capacity', lateralLoadCapacity: 'sideways load capacity',
   pieceMass: 'mass of each stock length', jointMomentCapacity: 'joint bending capacity', jointShearCapacity: 'joint shear capacity', jointRotationalStiffness: 'joint stiffness',
   alongTubeCapacity: 'capacity along the tube', stiffness: 'stiffness', installedCapacity: 'installed capacity', rotationalStiffness: 'rotational stiffness', plateThickness: 'plate thickness',
-  loadRating: 'load rating', sideLoadRating: 'side-load rating'
+  loadRating: 'load rating', sideLoadRating: 'side-load rating', centresMm: 'Main tube centres', centresHeightMm: 'Main tube centres, height', chainKgPerM: 'Chain weight per metre', chainSize: 'Chain', falls: 'Chain falls',
+  liftSpeedMpm: 'Lifting speed', dutyClass: 'Duty class', headroomMm: 'Closed height', thicknessMm: 'Thickness under load', edgeRadiusMm: 'Smallest edge radius', colour: 'Colour', stretch: 'stretch under load',
+  slingModes: 'choke and basket factors', maxHeightM: 'Maximum height', liftHeightM: 'Lifting height', mast: 'Mast', ballastKg: 'Ballast', windAreaFrontM2: 'Wind area, front', windAreaSideM2: 'Wind area, side', maxWindMs: 'Maximum wind speed',
+  towerCombinedLoads: 'capacity by height, wind and load position'
 }
 export const fieldLabel = (field: string) => FIELD_LABELS[field] ?? field
 
-const NUMERIC_MAX: Record<string, number> = { mm: 20000, 'kg/m': 200, kg: 5000, m: 30, 'N·m': 2000, '°': 180 }
+const NUMERIC_MAX: Record<string, number> = { mm: 20000, 'kg/m': 200, kg: 5000, m: 30, 'N·m': 2000, '°': 180, 'm/min': 100, 'm/s': 60, 'm²': 100 }
 const SPAN_KEYS = ['udlKgM', 'centreKg', 'thirdKg', 'quarterKg', 'fifthKg'] as const
 const positive = (v: unknown, max = Infinity): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= max
 const text = (v: unknown): v is string => typeof v === 'string' && !!v.trim()
@@ -96,7 +104,7 @@ export function validateCatalogue(data: unknown): string[] {
       if (typeof fact.value === 'number' ? !positive(fact.value, NUMERIC_MAX[String(fact.unit)] ?? 1e6) : !text(fact.value)) fail(fact.field + ' out of range')
     }
     for (const piece of list(raw.pieces)) {
-      if (!object(piece) || !text(piece.sku) || !positive(piece.lengthM, 12)) fail('stock length without a SKU or length')
+      if (!object(piece) || !text(piece.sku) || !positive(piece.lengthM, 12) || piece.massKg !== undefined && !positive(piece.massKg, 1000)) fail('stock length without a SKU or length, or with an impossible mass')
       else source(piece.source, piece.sku)
     }
     for (const c of list(raw.loadCases)) {
@@ -105,6 +113,7 @@ export function validateCatalogue(data: unknown): string[] {
       const rows = list(c.rows)
       if (c.type === 'simple-span') {
         if (!object(c.conditions)) fail('span chart without conditions')
+        else if (c.conditions.confirm !== undefined && (!Array.isArray(c.conditions.confirm) || !c.conditions.confirm.every(text))) fail('span chart with an unreadable condition')
         if (!rows.length) fail('span chart without rows')
         let last = 0
         const before: Record<string, number> = {}
@@ -122,11 +131,19 @@ export function validateCatalogue(data: unknown): string[] {
           }
         }
       } else if (c.type === 'cantilever') {
-        if (!rows.length || rows.some((row) => !object(row) || !positive(row.lengthM, 20) || !positive(row.pointKg, 50000) || !positive(row.udlKgM, 50000))) fail('cantilever row out of range')
+        if (!rows.length || rows.some((row) => !object(row) || !positive(row.lengthM, 20) || !positive(row.pointKg, 50000) || row.udlKgM !== undefined && !positive(row.udlKgM, 50000))) fail('cantilever row out of range')
       } else if (c.type === 'wll') {
         if (!positive(c.liftingKg, 200000) && !positive(c.staticKg, 200000)) fail('working load limit missing')
         if (positive(c.liftingKg) && positive(c.staticKg) && c.liftingKg > c.staticKg) fail('lifting limit above the static limit')
         if (c.direction !== 'straight-pull' && c.direction !== 'in-line') fail('working load limit without a direction')
+        if (c.modes !== undefined) {
+          const m = c.modes
+          if (!object(m) || !['choke', 'basket', 'included60', 'included90', 'included120'].every((key) => positive(m[key], 2))) fail('sling factor out of range')
+          else source(m.source, 'sling factors')
+        }
+      } else if (c.type === 'tower') {
+        if (!positive(c.maxKg, 50000)) fail('tower maximum out of range')
+        if (!text(c.reviewOnly)) fail('a tower maximum must be for reading only')
       } else if (c.type === 'areal') { if (!positive(c.kgPerM2, 5000)) fail('area load out of range') }
       else fail('unknown load case type')
     }

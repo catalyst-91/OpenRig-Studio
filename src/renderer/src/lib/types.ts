@@ -108,6 +108,8 @@ export interface HoistType {
   bodyKg: number
   chainKgPerM: number
   standard: 'D8' | 'D8+' | 'C1' | 'BGV-C1'
+  /** structural catalogue record the figures come from; without one they are typical values */
+  partId?: string
   manual?: boolean // hand-operated chain block
   /** fixed lifting speed, m/min (4 if not given) */
   speedMpm?: number
@@ -174,6 +176,8 @@ export interface Leg {
   anchorName?: string
   material: SlingMaterial
   wllKg: number
+  /** catalogue sling the rating came from */
+  partId?: string
 }
 
 export interface HoistObj extends BaseObj {

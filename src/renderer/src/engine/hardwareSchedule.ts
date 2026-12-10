@@ -89,6 +89,11 @@ export function hardwareSchedule(project: Project, analysis: Analysis): Hardware
         part: '', reference: '', notes: [mounting === '—' ? '' : mounting, round(object.clampKg) + ' kg allowance'].filter(Boolean).join(' · ') },
       [object.clampType, object.trussMount, object.typeId, object.clampKg, analysis.attached[object.id]])
     }
+    if (object.kind === 'hoist' && object.suspension === 'bridle2') object.legs.forEach((leg, i) => {
+      const kg = analysis.hoists[object.id]?.bridle?.legs[i]?.tensionKg
+      add({ key: object.id + ':leg' + i, kind: 'Bridle leg', location: object.name + ' · ' + (leg.anchorName?.trim() || 'leg ' + (i + 1)), description: 'Bridle leg', part: partName(leg.partId), reference: '',
+        notes: round(leg.wllKg) + ' kg WLL' + (kg != null ? ' · ' + round(kg) + ' kg modelled tension' : '') }, [leg, kg == null ? null : round(kg)], kg != null && kg > leg.wllKg ? 'Above the leg rating' : '')
+    })
     if (object.kind === 'hoist' && object.rig && object.suspension !== 'ground') {
       const rig = object.rig
       const load = analysis.hoists[object.id]

@@ -22,17 +22,18 @@ const layoutTruss = (t: Omit<TrussType, 'allowMoment' | 'allowShear' | 'layoutOn
 export const TRUSS_TYPES: TrussType[] = [
   // Prolyte X-H30 user manual, part 2 (July 2023). Average self-weight per metre.
   layoutTruss({ id: 'prolyte-x30l', maker: 'Prolyte', model: 'X30L ladder', shape: 'ladder', depth: 0.29, chordSpacing: 0.239, chordD: 0.051, chordT: 0.002, braceD: 0.016, weightPerM: 2.5 }),
-  layoutTruss({ id: 'prolyte-x30d', maker: 'Prolyte', model: 'X30D triangle', shape: 'tri', depth: 0.29, chordSpacing: 0.239, chordD: 0.051, chordT: 0.002, braceD: 0.016, weightPerM: 3.8 }),
+  layoutTruss({ id: 'prolyte-x30d', maker: 'Prolyte', model: 'X30D triangle', shape: 'tri', depth: 0.258, width: 0.29, chordSpacing: 0.239, chordD: 0.051, chordT: 0.002, braceD: 0.016, weightPerM: 3.8 }),
   layoutTruss({ id: 'prolyte-x30v', maker: 'Prolyte', model: 'X30V box', shape: 'box', depth: 0.29, chordSpacing: 0.239, chordD: 0.051, chordT: 0.002, braceD: 0.016, weightPerM: 5.1 }),
   // Eurotruss FD32/FD33 specifications and Global Truss F32100 product data.
   layoutTruss({ id: 'eurotruss-fd32', maker: 'Eurotruss', model: 'FD32 ladder', shape: 'ladder', depth: 0.29, chordSpacing: 0.24, chordD: 0.05, chordT: 0.002, braceD: 0.02, weightPerM: 3, loadTableUrl: 'https://www.eurotruss.com/wp-content/uploads/2016/04/FD32-Ladder-Truss-Eurotruss-1.pdf' }),
   layoutTruss({ id: 'eurotruss-fd33', maker: 'Eurotruss', model: 'FD33 triangle', shape: 'tri', depth: 0.258, width: 0.29, chordSpacing: 0.24, chordD: 0.05, chordT: 0.002, braceD: 0.02, weightPerM: 4.5, loadTableUrl: 'https://www.eurotruss.com/wp-content/uploads/2016/04/FD33-Triangle-Truss-Eurotruss.pdf' }),
   layoutTruss({ id: 'global-f32', maker: 'Global Truss', model: 'F32 ladder', shape: 'ladder', depth: 0.29, chordSpacing: 0.24, chordD: 0.05, chordT: 0.002, braceD: 0.02, weightPerM: 2.5 }),
-  box('prolyte-h30v', 'Prolyte', 'H30V (290 mm box)', 0.29, 0.239, 0.051, 0.002, 0.016, 5.4, 9.5, 6.5),
-  box('prolyte-h40v', 'Prolyte', 'H40V (389 mm box)', 0.389, 0.339, 0.051, 0.002, 0.016, 6.9, 15.5, 7.5),
-  box('prolyte-s52v', 'Prolyte', 'S52V (520 mm box)', 0.52, 0.47, 0.051, 0.003, 0.025, 11.5, 36, 14),
-  box('global-f34', 'Global Truss', 'F34 (290 mm box)', 0.29, 0.24, 0.05, 0.002, 0.02, 5.0, 8.7, 6.0),
-  box('global-f44', 'Global Truss', 'F44 (390 mm box)', 0.39, 0.34, 0.05, 0.002, 0.02, 6.6, 14, 7.0),
+  // Prolyte and Global Truss sizes and weights follow the sourced catalogue records. Their moment and shear limits stay indicative.
+  box('prolyte-h30v', 'Prolyte', 'H30V (287 mm box)', 0.287, 0.239, 0.048, 0.003, 0.016, 6.3, 9.5, 6.5),
+  box('prolyte-h40v', 'Prolyte', 'H40V (387 mm box)', 0.387, 0.339, 0.048, 0.003, 0.02, 6.9, 15.5, 7.5),
+  box('prolyte-s52v', 'Prolyte', 'S52V (530 mm box)', 0.53, 0.47, 0.05, 0.004, 0.03, 15, 36, 14),
+  box('global-f34', 'Global Truss', 'F34 (290 mm box)', 0.29, 0.24, 0.05, 0.002, 0.02, 6.0, 8.7, 6.0),
+  box('global-f44', 'Global Truss', 'F44 (400 mm box)', 0.4, 0.35, 0.05, 0.002, 0.025, 6.7, 14, 7.0),
   layoutTruss({ id: 'global-f45-five', maker: 'Global Truss', model: 'F45 five-chord (400 mm)', shape: 'box',
     fifthChord: true, depth: .4, chordSpacing: .35, chordD: .05, chordT: .004, braceD: .025, weightPerM: 14.22,
     loadTableUrl: 'https://shop.globaltruss.de/out/media/download/globaltruss/Datasheet_F45_E.pdf' }),
@@ -42,9 +43,9 @@ export const TRUSS_TYPES: TrussType[] = [
   box('tomcat-12', 'Tomcat', '12" x 12" Box', 0.305, 0.254, 0.051, 0.0032, 0.019, 5.8, 11, 7),
   box('tomcat-20x20', 'Tomcat', '20.5" x 20.5" Box', 0.52, 0.47, 0.051, 0.0048, 0.025, 13, 40, 15),
   box('tyler-gt', 'Tyler Truss', 'GT (Pre-rig)', 0.76, 0.66, 0.051, 0.0048, 0.025, 29, 80, 25),
-  tri('global-f33', 'Global Truss', 'F33 (290 mm triangle)', 0.29, 0.24, 0.05, 0.002, 0.02, 3.8, 5.5, 4.0),
-  tri('prolyte-h30d', 'Prolyte', 'H30D (290 mm triangle)', 0.29, 0.239, 0.051, 0.002, 0.016, 4.1, 6.0, 4.5),
-  layoutTruss({ id: 'prolyte-h30l', maker: 'Prolyte', model: 'H30L ladder', shape: 'ladder', depth: 0.2873, chordSpacing: 0.239, chordD: 0.0483, chordT: 0.003, braceD: 0.016, weightPerM: 3.1 }),
+  { ...tri('global-f33', 'Global Truss', 'F33 (290 mm triangle)', 0.257, 0.24, 0.05, 0.002, 0.02, 4.8, 4.7, 4.0), width: 0.29 },
+  { ...tri('prolyte-h30d', 'Prolyte', 'H30D (287 mm triangle)', 0.255, 0.239, 0.048, 0.003, 0.016, 5, 6.0, 4.5), width: 0.287 },
+  layoutTruss({ id: 'prolyte-h30l', maker: 'Prolyte', model: 'H30L ladder', shape: 'ladder', depth: 0.287, chordSpacing: 0.239, chordD: 0.048, chordT: 0.003, braceD: 0.016, weightPerM: 3.1 }),
   layoutTruss({ id: 'milos-m290-quatro', maker: 'Milos', model: 'M290 Quatro', shape: 'box', depth: 0.29, chordSpacing: 0.24, chordD: 0.05, chordT: 0.002, braceD: 0.02, weightPerM: 0 }),
   layoutTruss({ id: 'milos-m290-trio', maker: 'Milos', model: 'M290 Trio', shape: 'tri', depth: 0.29, chordSpacing: 0.24, chordD: 0.05, chordT: 0.002, braceD: 0.02, weightPerM: 0 }),
   layoutTruss({ id: 'generic-pole-50', maker: 'Generic', model: '50 mm pole', shape: 'pole', depth: .05, chordSpacing: 0,
@@ -69,7 +70,11 @@ export const HOIST_TYPES: HoistType[] = [
   { id: 'block-1000', name: '1000 kg manual chain block', capacityKg: 1000, bodyKg: 12, chainKgPerM: 2.2, standard: 'D8', manual: true },
   { id: 'block-2000', name: '2000 kg manual chain block', capacityKg: 2000, bodyKg: 20, chainKgPerM: 3.6, standard: 'D8', manual: true },
   { id: 'deadhang', name: 'Dead hang (steel only)', capacityKg: 2000, bodyKg: 2, chainKgPerM: 0, standard: 'D8' },
-  { id: 'tower-gs', name: 'Ground support tower', capacityKg: 1000, bodyKg: 120, chainKgPerM: 0, standard: 'D8' }
+  { id: 'tower-gs', name: 'Ground support tower', capacityKg: 1000, bodyKg: 120, chainKgPerM: 0, standard: 'D8' },
+  // Maker's figures, each matching its catalogue record. The closed height is not published and stays an estimate.
+  ...([['prolyte:prolyft-250', 'Prolyft', 250, 21, .53], ['prolyte:prolyft-500', 'Prolyft', 500, 24, .78], ['prolyte:prolyft-1000', 'Prolyft', 1000, 43, 1.39], ['prolyte:prolyft-2000', 'Prolyft', 2000, 45, 2.78],
+    ['chainmaster:SB1.1/16B', 'ChainMaster', 250, 15, .35], ['chainmaster:SK030/76U', 'ChainMaster', 500, 20, .59], ['chainmaster:SK070/76U', 'ChainMaster', 1000, 37, 1.3], ['chainmaster:SB8.2/14U', 'ChainMaster', 2000, 68, 2.85]] as const)
+    .map(([partId, maker, capacityKg, bodyKg, chainKgPerM]): HoistType => ({ id: maker.toLowerCase() + '-' + capacityKg, name: maker + ' ' + capacityKg + ' kg D8+', capacityKg, bodyKg, chainKgPerM, standard: 'D8+', speedMpm: 4, partId }))
 ]
 
 const la = (id: string, maker: string, model: string, kg: number, w: number, h: number, d: number, maxSplay: number, bumperId?: string): SpeakerType =>

@@ -35,7 +35,7 @@ function CaseNotes({ c }: { c: LoadCase }) {
   </>
 }
 
-const caseTitle = (c: LoadCase) => c.type === 'simple-span' ? 'Simple span, two supports' : c.type === 'cantilever' ? 'Cantilever' : c.type === 'wll' ? c.direction === 'in-line' ? 'Working load limit, in line' : 'Working load limit, straight pull' : 'Area load'
+const caseTitle = (c: LoadCase) => c.type === 'simple-span' ? 'Simple span, two supports' + (c.conditions.maxUnrestrainedM ? ', main tube held every ' + c.conditions.maxUnrestrainedM + ' m' : '') : c.type === 'tower' ? 'Maker’s maximum' : c.type === 'cantilever' ? c.label ?? 'Cantilever' : c.type === 'wll' ? c.direction === 'in-line' ? 'Working load limit, in line' : 'Working load limit, straight pull' : 'Area load'
 
 function Part({ item }: { item: CatalogueItem }) {
   const conflicts = factConflicts(item), same = lookalikes(item, items)
@@ -47,12 +47,15 @@ function Part({ item }: { item: CatalogueItem }) {
     {conflicts.map((c) => <p key={c.field} className="warn">The manufacturer gives more than one value for {fieldLabel(c.field).toLowerCase()}: {c.facts.map((f) => f.value + ' ' + (f.unit ?? '')).join(' and ')}.</p>)}
     {!!item.facts.length && <table className="grid-table"><thead><tr><th>Fact</th><th>Value</th><th>Source</th></tr></thead>
       <tbody>{item.facts.map((f, i) => <tr key={i}><td>{fieldLabel(f.field)}</td><td>{f.value} {f.unit}</td><td><SourceLink source={f.source} /></td></tr>)}</tbody></table>}
-    {!!item.pieces?.length && <><h5>Stock lengths</h5><p>{item.pieces.map((p) => p.sku + ' (' + p.lengthM + ' m)').join(', ')}</p></>}
+    {!!item.pieces?.length && <><h5>{item.kind === 'sling' ? 'Lengths' : 'Stock lengths'}</h5><p>{item.pieces.map((p) => p.sku + ' (' + p.lengthM + ' m' + (p.massKg ? ', ' + p.massKg + ' kg' : '') + ')').join(', ')}</p></>}
     {item.loadCases.map((c) => <div key={c.id}>
       <h5>{caseTitle(c)}</h5>
       {c.type === 'simple-span' ? <SpanTable chart={c} /> : <>
-        {c.type === 'cantilever' && <table className="grid-table"><thead><tr><th>Length m</th><th>Tip load kg</th><th>Spread kg/m</th></tr></thead><tbody>{c.rows.map((r) => <tr key={r.lengthM}><td>{r.lengthM}</td><td>{r.pointKg}</td><td>{r.udlKgM}</td></tr>)}</tbody></table>}
+        {c.type === 'cantilever' && <table className="grid-table"><thead><tr><th>Length m</th><th>Tip load kg</th>{c.rows.some((r) => r.udlKgM) && <th>Spread kg/m</th>}</tr></thead><tbody>{c.rows.map((r) => <tr key={r.lengthM}><td>{r.lengthM}</td><td>{r.pointKg}</td>{c.rows.some((x) => x.udlKgM) && <td>{r.udlKgM ?? '—'}</td>}</tr>)}</tbody></table>}
         {c.type === 'wll' && <div className="kv">{c.liftingKg && <><span>Lifting</span><span>{c.liftingKg} kg</span></>}{c.staticKg && <><span>Static</span><span>{c.staticKg} kg</span></>}</div>}
+        {c.type === 'wll' && c.modes && <><table className="grid-table"><thead><tr><th>Choke</th><th>Basket</th><th>60° between legs</th><th>90°</th><th>120°</th></tr></thead>
+          <tbody><tr><td>× {c.modes.choke}</td><td>× {c.modes.basket}</td><td>× {c.modes.included60}</td><td>× {c.modes.included90}</td><td>× {c.modes.included120}</td></tr></tbody></table><p className="hint">Factors: <SourceLink source={c.modes.source} /></p></>}
+        {c.type === 'tower' && <div className="kv"><span>Up to</span><span>{c.maxKg} kg</span></div>}
         {c.type === 'areal' && <div className="kv"><span>Evenly spread</span><span>{c.kgPerM2} kg/m²</span>{c.requiredLegs && <><span>Legs required</span><span>{c.requiredLegs}</span></>}</div>}
         <CaseNotes c={c} />
       </>}
@@ -70,7 +73,7 @@ export function StructuralCatalogue() {
   const search = useDeferredValue(query)
   const found = useMemo(() => {
     const words = search.toLowerCase().split(/\s+/).filter(Boolean)
-    return items.filter((i) => (!kind || i.kind === kind) && (show === 'all' || (show === 'rated' ? i.loadCases.length > 0 : duplicateIds.has(i.id) || conflicted.has(i.id) || i.loadCases.some((c) => c.reviewOnly))) &&
+    return items.filter((i) => (!kind || i.kind === kind) && (show === 'all' || (show === 'rated' ? i.loadCases.some((c) => !c.reviewOnly) : duplicateIds.has(i.id) || conflicted.has(i.id) || i.loadCases.some((c) => c.reviewOnly))) &&
       words.every((w) => [i.maker, i.sku, i.name, ...(i.altSkus ?? []), ...(i.pieces ?? []).map((p) => p.sku)].join(' ').toLowerCase().includes(w)))
   }, [search, kind, show])
   const item = found.find((i) => i.id === id) ?? found[0]
@@ -91,7 +94,7 @@ export function StructuralCatalogue() {
     <div className="catalogue-split">
       <div className="catalogue-list">{found.slice(0, 200).map((i) => <button key={i.id} className={'li' + (i.id === item?.id ? ' on' : '')} aria-pressed={i.id === item?.id} onClick={() => setId(i.id)}>
         <span className="t"><span className="a">{i.maker} {i.sku}</span><span className="b">{i.name === i.sku ? PART_KINDS[i.kind] : i.name}</span></span>
-        {duplicateIds.has(i.id) || conflicted.has(i.id) ? <span className="pill warn">Review</span> : i.loadCases.length ? <span className="pill">Rated</span> : null}</button>)}
+        {duplicateIds.has(i.id) || conflicted.has(i.id) ? <span className="pill warn">Review</span> : i.loadCases.some((c) => !c.reviewOnly) ? <span className="pill">Rated</span> : i.loadCases.length ? <span className="pill">Reading only</span> : null}</button>)}
         {found.length > 200 && <p className="hint">{found.length - 200} more. Narrow the search to see them.</p>}
         {!found.length && <p className="hint">No parts match. Clear the search or choose another type.</p>}
       </div>

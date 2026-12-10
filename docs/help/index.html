@@ -406,10 +406,10 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
   <li><b>Indicative rating</b>: a typical figure built into OpenRig. Good for planning, never for approval.</li>
 </ul>
 <h3>Use a manufacturer load table</h3>
-<p>Tables are included for Eurotruss FD32, FD33 and FD34.</p>
+<p>Tables are included for Eurotruss FD32, FD33 and FD34, Prolyte X30, H30, H40V and S52V, and Global Truss F14 to F44P.</p>
 <ol>
   <li>Select the truss and find <b>Manufacturer load table</b> in the Inspector. It lists what the table needs and what your span meets.</li>
-  <li>For FD32, enter how often the main tube is held sideways. The full values need 1200 mm or less.</li>
+  <li>For a ladder, enter how often the main tube is held sideways. OpenRig picks the maker's table for that spacing. The closer the support, the more the ladder can carry.</li>
   <li>Enter who confirmed it or the document, then choose <b>Confirm conditions</b>.</li>
 </ol>
 <p>The table covers a level, straight span on two supports with vertical load, inside the published span range. It does not cover uprights, corners, cantilevers, wind or twisting. Move the truss or its supports and you are asked to confirm again.</p>
@@ -575,8 +575,9 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
   <p>A source-backed figure fills a missing value, or replaces an estimate, automatically. Power is taken for the show’s supply voltage, set under <strong>Power</strong>. In order of preference, that is the maximum mains input, then stated consumption, then typical input, then VA, then rated current × voltage. A lamp or LED rating is recorded but never used as mains power, so a MegaPointe plans at 670 W, not its 470 W lamp rating.</p>
   <p>Fixture spec lookups list each product as <strong>Resolved</strong>, <strong>Needs review</strong> or <strong>Unavailable</strong>. A product needs review when figures disagree, when it might be a different variant, or when a figure would change a value already in the show. Choose <strong>Use …</strong> to accept the source-backed figure, or <strong>Keep project values</strong> to pin your own. A pinned value is never changed by a lookup. <strong>Sources</strong> lists every figure seen: value, supply, document, page, published label, retrieval date, and whether it was used. Filled figures are saved in the show, so it reopens the same offline. Undo takes back a fill.</p>
   <h3>Truss and hardware data</h3>
-  <p>Open <strong>Tools → Show data → Truss and hardware data</strong> to search truss, corners, couplers, clamps, base plates, shackles and staging. Each figure links to its source document and page. Each part lists what the manufacturer does not publish. Choose <strong>Needs review</strong> to see codes listed twice, documents that disagree and ratings that are for reading only. <strong>Compare with another catalogue file</strong> shows what a different revision would change, without importing it.</p>
-  <p>Choose the exact corner, coupler or base plate in the Inspector to put its code on the hardware schedule.</p>
+  <p>Open <strong>Tools → Show data → Truss and hardware data</strong> to search truss, corners, couplers, clamps, base plates, shackles, staging, slings, chain hoists and ground support towers. Each figure links to its source document and page. Each part lists what the manufacturer does not publish. Choose <strong>Needs review</strong> to see codes listed twice, documents that disagree and ratings that are for reading only. <strong>Compare with another catalogue file</strong> shows what a different revision would change, without importing it.</p>
+  <p>Choose the exact corner, coupler, base plate or bridle sling in the Inspector to put its code on the hardware schedule.</p>
+  <p>Motors marked <strong>maker’s figures</strong> use the published capacity, body weight and chain weight. The others are typical values. A tower’s published maximum is for reading only, because it depends on height, wind, load position and how the tower is held.</p>
 </section>
 
 <section id="issuing">
@@ -654,7 +655,7 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
 <table>
   <tr><th style="width:200px">Tab</th><th>What it works out</th></tr>
   <tr><td>Bridle (2-leg)</td><td>Leg lengths from an apex, or the apex from leg lengths. Angles, tensions and the forces on each beam.</td></tr>
-  <tr><td>Slings &amp; hitches</td><td>Working load for straight, choke, basket and multi-leg hitches (EN 1492 / 13414 / 818 mode factors).</td></tr>
+  <tr><td>Slings &amp; hitches</td><td>Working load for straight, choke, basket and multi-leg hitches (EN 1492 / 13414 / 818 mode factors). Choose a SpanSet sling to use its Australian catalogue's own factors, which count no more than two legs.</td></tr>
   <tr><td>Truss span</td><td>Allowable UDL and point loads for simple, continuous and cantilever spans.</td></tr>
   <tr><td>Steel make-up</td><td>Steel and shackle combinations from stock lengths to reach a leg length.</td></tr>
 </table>

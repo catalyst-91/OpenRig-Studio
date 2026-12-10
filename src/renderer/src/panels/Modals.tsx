@@ -14,6 +14,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useStore, makeTruss, makeHoist, makeFixture, makeArray, makeBox, uid } from '../lib/store'
 import type { HitchStyle, SceneObj, SlingMaterial, Underlay, Vec3 } from '../lib/types'
 import { GENERIC_FIXTURES, HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES, findSpeaker, findTruss } from '../library/builtin'
+import { cataloguePart, publishedModeFactor } from '../library/structuralDb'
+import { SlingSelect } from './SlingSelect'
 import { HITCHES, SLING_MATERIALS, apexFromLegs, legTensionFactor, modeFactor, solveBridle, steelMakeUp } from '../engine/rigmath'
 import { SPAN_CASES, SPAN_SUPPORTS, aluminiumEI, allowableForSpan, solveBeam, type SpanLoadCase, type SpanSupport } from '../engine/beam'
 import { TIERS, type MachineProfile } from '../engine/perf'
@@ -123,21 +125,24 @@ function BridleCalc() {
 }
 
 function SlingCalc() {
+  const [partId, setPart] = useState<string>()
   const [material, setMaterial] = useState<SlingMaterial>('roundsling')
   const [style, setStyle] = useState<HitchStyle>('basket-wrap')
   const [wll, setWll] = useState(1000)
   const [angle, setAngle] = useState(30)
   const [load, setLoad] = useState(600)
-  const legs = style === 'bridle2' || style === 'basket' || style === 'basket-wrap' ? 2 : style === 'bridle3' ? 3 : style === 'bridle4' ? 3 : 1
-  const mf = modeFactor(style, material, angle)
+  const part = cataloguePart(partId), published = publishedModeFactor(part, style, angle)
+  const legs = style === 'bridle2' || style === 'basket' || style === 'basket-wrap' || (part && style.startsWith('bridle')) ? 2 : style === 'bridle3' ? 3 : style === 'bridle4' ? 3 : 1
+  const mf = published ?? (part ? { factor: 0, note: 'The maker gives no factor for this hitch' } : modeFactor(style, material, angle))
   const assembly = wll * mf.factor
   const legT = legs > 1 ? load * legTensionFactor(legs, angle) : load
   return (
     <div className="cols2">
       <div>
-        <Field label="Material"><select value={material} onChange={(e) => setMaterial(e.target.value as SlingMaterial)}>{Object.entries(SLING_MATERIALS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+        <SlingSelect value={partId} onChange={(next) => { setPart(next.partId); if (next.wllKg) setWll(next.wllKg); if (next.material) setMaterial(next.material) }} />
+        <Field label="Material"><select value={material} onChange={(e) => { setMaterial(e.target.value as SlingMaterial); setPart(undefined) }}>{Object.entries(SLING_MATERIALS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
         <Field label="Hitch"><select value={style} onChange={(e) => setStyle(e.target.value as HitchStyle)}>{Object.entries(HITCHES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
-        <Field label="Sling WLL (straight)"><Num value={wll} unit="kg" onChange={setWll} /></Field>
+        <Field label="Sling WLL (straight)"><Num value={wll} unit="kg" onChange={(v) => { setWll(v); setPart(undefined) }} /></Field>
         {(style.startsWith('basket') || style.startsWith('bridle')) && <Field label="Angle from vertical"><Num value={angle} unit="°" min={0} max={89} onChange={setAngle} /></Field>}
         <Field label="Load"><Num value={load} unit="kg" onChange={setLoad} /></Field>
         <div className="card" style={{ marginTop: 10 }}>
@@ -151,7 +156,7 @@ function SlingCalc() {
           <span>Mode factor</span><span className="big">{mf.factor.toFixed(2)}</span>
           <span>Assembly WLL</span><span className="big">{assembly.toFixed(0)} kg</span>
           <span>Load</span><span>{load} kg</span>
-          <span>Utilisation</span><span className={load > assembly ? 'bad' : load > assembly * 0.85 ? 'warn' : 'ok'}>{assembly ? `${Math.round((load / assembly) * 100)}%` : 'Not permitted'}</span>
+          <span>Utilisation</span><span className={load > assembly ? 'bad' : load > assembly * 0.85 ? 'warn' : 'ok'}>{assembly ? `${Math.round((load / assembly) * 100)}%` : part && !published ? 'No published factor' : 'Not permitted'}</span>
           {legs > 1 && <><span>Tension per leg ({legs} legs)</span><span>{legT.toFixed(1)} kg</span></>}
           {legs > 1 && <><span>Tension multiplier</span><span>× {legTensionFactor(legs, angle).toFixed(3)}</span></>}
         </div>

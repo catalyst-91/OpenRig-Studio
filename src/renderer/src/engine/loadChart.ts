@@ -9,7 +9,7 @@ import { Euler, Vector3 } from 'three'
 import type { Project, TrussObj } from '../lib/types'
 import { findTruss } from '../library/builtin'
 import { snapshotId } from '../library/specRegistry'
-import { spanChart, trussRecord } from '../library/structuralDb'
+import { spanChart, spanCharts, trussRecord } from '../library/structuralDb'
 import type { Analysis } from './analysis'
 import { isBeam, isCube, isVertical, trussAxis, trussEnds3 } from './joints'
 import { structuralCoupler } from './rigHardwareSelection'
@@ -35,6 +35,8 @@ export interface ChartCheck {
   signature: string
   /** every condition met and confirmed for the present geometry: the result may stand in for a member rating */
   usable: boolean
+  /** the profile has a table that depends on how often the main tube is held sideways */
+  asksRestraint: boolean
   stale: boolean
   revised: boolean
 }
@@ -102,13 +104,10 @@ export function chartUtil(chart: SimpleSpanCase, chartSelfKgM: number, span: num
 const gap = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 
 export function checkChart(p: Project, a: Pick<Analysis, 'trusses'>, t: TrussObj): ChartCheck | undefined {
-  const current = spanChart(t.typeId), record = trussRecord(t.typeId)
-  if (!current || !record || t.piece || isVertical(t)) return undefined
-  const saved = t.chart?.confirmed
-  const chart = saved?.chart ?? current
+  const record = trussRecord(t.typeId), charts = spanCharts(t.typeId)
+  if (!charts.length || !record || t.piece || isVertical(t)) return undefined
   const type = findTruss(t.typeId)
   const masses = record.facts.filter((f) => f.field === 'massKgPerM').map((f) => Number(f.value))
-  const currentSelfKgM = Math.min(...masses), chartSelf = saved?.selfKgM ?? currentSelfKgM // the lower published mass gives the lower limit
   const conditions: ChartCondition[] = []
   const need = (id: string, ok: boolean, met: string, failed: string) => conditions.push({ id, text: ok ? met : failed, state: ok ? 'met' : 'failed' })
   const up = new Vector3(0, 0, 1).applyEuler(new Euler(...[t.rot.x, t.rot.y, t.rot.z].map((d) => d * Math.PI / 180) as [number, number, number]))
@@ -130,6 +129,12 @@ export function checkChart(p: Project, a: Pick<Analysis, 'trusses'>, t: TrussObj
     .sort((x, y) => x - y).filter((s, i, all) => !i || s - all[i - 1] > .15)
   const [from = 0, to = 0] = [stations[0], stations[stations.length - 1]]
   const span = to - from
+  const current = spanChart(t.typeId, stations.length === 2 ? span : undefined, t.chart?.restraintM)!
+  // a confirmation holds one table: if the span or its sideways support now calls for another, it no longer counts
+  const confirmedUse = t.chart?.confirmed, saved = confirmedUse?.chart.id === current.id ? confirmedUse : undefined
+  const chart = saved?.chart ?? current
+  const currentSelfKgM = Math.min(...masses), chartSelf = saved?.selfKgM ?? currentSelfKgM // the lower published mass gives the lower limit
+  chart.conditions.confirm?.forEach((text, i) => conditions.push({ id: 'published-' + i, text, state: 'confirm' }))
   need('supports', stations.length === 2, 'Two supports, ' + span.toFixed(2) + ' m apart', 'The table needs exactly two supports. This span has ' + stations.length + '.')
   if (couplers.some((c) => !c.upright)) need('coupled', false, '', 'A coupler joins this span to another span, so its load is not known from the table.')
   if (couplers.some((c) => c.upright && !c.modelled)) need('coupler-data', false, '', 'A supporting coupler has no verified load transfer.')
@@ -163,16 +168,17 @@ export function checkChart(p: Project, a: Pick<Analysis, 'trusses'>, t: TrussObj
   const factor = p.settings.designCode === 'ansi-e121' ? chart.conditions.ansiFactor ?? 1 : 1
   const extra = Math.max(1, p.settings.safetyFactorTruss || 1)
   const comparable = stations.length === 2 && span > 0
-  const u = comparable ? chartUtil(chart, chartSelf, span, (type.weightPerM + (t.extraKg ?? 0)) * extra,
+  const u = comparable ? chartUtil(chart, chartSelf, span, (Math.max(type.weightPerM, chartSelf) + (t.extraKg ?? 0)) * extra,
     loads.map((l) => ({ s: Math.max(0, Math.min(span, l.s - from)), kg: l.kg * extra })), factor) : undefined
   const signature = snapshotId('chart:' + t.id, [t.typeId, t.length, t.rot, stations.map((s) => Math.round(s * 100)), t.chart?.restraintM ?? null, t.chart?.reference.trim() ?? '', chart.id])
   const confirmed = !!saved && saved.signature === signature && !!t.chart?.reference.trim()
   const agreed: Record<string, string> = { apex: 'Way up confirmed for this table', loading: 'Loads confirmed central, at or near brace joints' }
-  if (confirmed) for (const c of conditions) if (c.state === 'confirm') { c.state = 'met'; c.text = agreed[c.id] ?? c.text }
+  if (confirmed) for (const c of conditions) if (c.state === 'confirm') { c.state = 'met'; c.text = agreed[c.id] ?? c.text.replace(/^Confirm that (.)(.*?)\.?$/, (_, first: string, rest: string) => 'Confirmed: ' + first + rest) }
   const plain = (c: SimpleSpanCase) => JSON.stringify([c.rows, c.conditions])
   return {
     chart, current, currentSelfKgM, spanM: span, util: u?.util, atM: u && from + u.atM, conditions, signature,
     usable: confirmed && !!u && conditions.every((c) => c.state === 'met'),
-    stale: !!saved && !confirmed, revised: !!saved && plain(saved.chart) !== plain(current)
+    asksRestraint: charts.some((c) => !!c.conditions.maxUnrestrainedM),
+    stale: !!confirmedUse && !confirmed, revised: !!saved && plain(saved.chart) !== plain(current)
   }
 }

@@ -10,6 +10,7 @@ import { triangleRoll } from '../engine/trussChords'
 import { CouplerTools } from './CouplerTools'
 import { LoadTableCheck } from './LoadTableCheck'
 import { cataloguePart, partsFor, stockLengths } from '../library/structuralDb'
+import { SlingSelect } from './SlingSelect'
 import { factValue } from '../engine/structuralCatalogue'
 import { RigLayout } from './RigLayout'
 import { ChordMount } from './ChordMount'
@@ -24,7 +25,7 @@ import { Fragment, useMemo, useState } from 'react'
 import { makeBox, useStore } from '../lib/store'
 import { SPEAKER_ROLES } from '../lib/types'
 import type { FixtureObj, HoistObj, Project, SceneObj, SlingMaterial, SpeakerArrayObj, TrussObj, Vec3, BoxObj } from '../lib/types'
-import { HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES, findSpeaker, findTruss, bumpersFor, GENERIC_FIXTURES } from '../library/builtin'
+import { HOIST_TYPES, SPEAKER_TYPES, TRUSS_TYPES, findHoist, findSpeaker, findTruss, bumpersFor, GENERIC_FIXTURES } from '../library/builtin'
 import { hangAlong, hangStations, type HangOptions } from '../engine/hangTools'
 import { chordLength, nearestBottomChord, trussChords } from '../engine/trussChords'
 import { arrayGeometry, arrayPickPoints, suggestFramePicks, type Analysis } from '../engine/analysis'
@@ -525,6 +526,7 @@ function HoistFields({ o, analysis }: { o: HoistObj; analysis: Analysis }) {
             {HOIST_TYPES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
         </Field>
+        <p className="hint">{findHoist(o.typeId).partId ? 'Capacity and weights are the maker’s figures. The closed height is an estimate.' : 'Typical figures. Check the motor you are hiring.'}</p>
         <Field label="Suspension">
           <select value={o.suspension} onChange={(e) => (e.target.value === 'bridle2' && o.legs.length < 2 ? addBridle() : update(o.id, { suspension: e.target.value as HoistObj['suspension'] }))}>
             <option value="direct">Direct to rig point</option>
@@ -572,12 +574,13 @@ function HoistFields({ o, analysis }: { o: HoistObj; analysis: Analysis }) {
               <div key={i} className="card" style={{ marginBottom: 6 }}>
                 <Field label={`Leg ${i + 1} anchor`}><Txt value={l.anchorName ?? ''} onChange={(anchorName) => setLeg(i, { anchorName })} /></Field>
                 <Field label="X / Y / Z" unit="mm"><XYZ v={l.anchor} onChange={(anchor) => setLeg(i, { anchor })} /></Field>
+                <SlingSelect value={l.partId} onChange={(next) => setLeg(i, next)} />
                 <Field label="Material">
-                  <select value={l.material} onChange={(e) => setLeg(i, { material: e.target.value as SlingMaterial })}>
+                  <select value={l.material} onChange={(e) => setLeg(i, { material: e.target.value as SlingMaterial, partId: undefined })}>
                     {Object.entries(SLING_MATERIALS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                   </select>
                 </Field>
-                <Field label="WLL"><Num value={l.wllKg} unit="kg" step={50} onChange={(wllKg) => setLeg(i, { wllKg })} /></Field>
+                <Field label="WLL"><Num value={l.wllKg} unit="kg" step={50} onChange={(wllKg) => setLeg(i, { wllKg, partId: undefined })} /></Field>
                 {lr && (
                   <div className="kv">
                     <span>Length (pin–pin)</span><span>{mmTxt(lr.length)}</span>

@@ -4,9 +4,12 @@ import { solveFrame } from '../src/renderer/src/engine/frame3d'
 import { chartUtil, spanDemand } from '../src/renderer/src/engine/loadChart'
 import { inspectCoupler } from '../src/renderer/src/engine/rigHardwareSelection'
 import { diffCatalogues, duplicateSkus, factConflicts, lookalikes, validateCatalogue } from '../src/renderer/src/engine/structuralCatalogue'
-import { cataloguePart, publishedWll, spanChart, STRUCTURAL_CATALOGUE, stockLengths, trussRecord } from '../src/renderer/src/library/structuralDb'
+import { cataloguePart, publishedModeFactor, publishedWll, spanChart, spanCharts, STRUCTURAL_CATALOGUE, stockLengths, trussRecord } from '../src/renderer/src/library/structuralDb'
 import { makeFixture, makeHoist, makeTruss, newProject } from '../src/renderer/src/lib/store'
 import type { TrussObj } from '../src/renderer/src/lib/types'
+import { findTruss, HOIST_TYPES, TRUSS_TYPES } from '../src/renderer/src/library/builtin'
+import { hardwareSchedule } from '../src/renderer/src/engine/hardwareSchedule'
+import { factValue } from '../src/renderer/src/engine/structuralCatalogue'
 
 const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v))
 const G = 9.80665
@@ -47,7 +50,8 @@ describe('structural catalogue', () => {
     expect(publishedWll(part)).toMatchObject({ liftingKg: 375, staticKg: 750, direction: 'straight-pull' })
     expect(part.unknown).toContain('alongTubeCapacity')
     expect(stockLengths('eurotruss-fd32')).toEqual([4, 3.5, 3, 2.5, 2, 1.5, 1, .75, .5])
-    expect(stockLengths('global-f34')).toBeUndefined()
+    expect(stockLengths('global-f34')).toEqual([4, 3, 2.5, 2, 1.5, 1])
+    expect(stockLengths('milos-m290-trio')).toBeUndefined()
   })
 })
 
@@ -58,14 +62,16 @@ describe('manufacturer load table', () => {
     expect(d[0].v).toBeCloseTo(80, 6)
   })
   it('returns every published load at its limit, and 2% more over it', () => {
-    for (const type of ['eurotruss-fd32', 'eurotruss-fd33', 'eurotruss-fd34']) {
-      const chart = spanChart(type)!
+    for (const type of TRUSS_TYPES.map((t) => t.id)) for (const chart of spanCharts(type)) {
       const self = Math.min(...trussRecord(type)!.facts.filter((f) => f.field === 'massKgPerM').map((f) => Number(f.value)))
       for (const row of chart.rows) for (const [key, n] of [['udlKgM', 0], ['centreKg', 1], ['thirdKg', 2], ['quarterKg', 3], ['fifthKg', 4]] as const) {
+        if (row[key] === undefined) continue
         const at = (k: number) => chartUtil(chart, self, row.spanM, n ? self : self + row[key]! * k, n ? Array.from({ length: n }, (_, i) => ({ s: row.spanM * (i + 1) / (n + 1), kg: row[key]! * k })) : [])!.util
         expect(at(1), type + ' ' + row.spanM + ' ' + key).toBeLessThanOrEqual(1.0001)
-        expect(at(1), type + ' ' + row.spanM + ' ' + key).toBeGreaterThan(.99)
-        expect(at(1.02), type + ' ' + row.spanM + ' ' + key).toBeGreaterThan(1)
+        // F22 to F24 print small whole-kilogram loads, so their own cases differ by up to 3%
+        const round = /^global-f2/.test(type) ? .03 : .01
+        expect(at(1), type + ' ' + row.spanM + ' ' + key).toBeGreaterThan(1 - round)
+        expect(at(1.01 + round), type + ' ' + row.spanM + ' ' + key).toBeGreaterThan(1)
       }
       expect(chartUtil(chart, self, chart.rows[0].spanM - .1, self, [])).toBeUndefined()
       expect(chartUtil(chart, self, chart.rows.at(-1)!.spanM + .1, self, [])).toBeUndefined()
@@ -135,6 +141,74 @@ describe('manufacturer load table', () => {
     const p = newProject(), t = makeTruss('eurotruss-fd33', { x: 0, y: 0, z: 0 }, 4, 'Leg')
     t.rot.y = -90; p.objects = [t]
     expect(analyse(p).trusses[t.id]?.chart).toBeUndefined()
+  })
+})
+
+describe('Prolyte, Global Truss, motors, slings and towers', () => {
+  it('draws each sourced profile at its published size and weight', () => {
+    for (const t of TRUSS_TYPES.filter((x) => /^(prolyte|global)-/.test(x.id) && trussRecord(x.id))) {
+      const r = trussRecord(t.id)!, at = (field: string) => Number(factValue(r, field)) / 1000
+      expect(t.depth, t.id).toBeCloseTo(at('heightMm'), 3); expect(t.chordSpacing, t.id).toBeCloseTo(at('centresMm'), 3)
+      expect(t.chordD, t.id).toBeCloseTo(at('mainTubeMm'), 3); expect(t.chordT, t.id).toBeCloseTo(at('mainTubeWallMm'), 4)
+      expect(t.weightPerM, t.id).toBeGreaterThanOrEqual(Number(factValue(r, 'massKgPerM'))) // never lighter than published
+      // an indicative limit may not promise more bending than the maker's own long spans
+      if (t.indicative) for (const row of spanCharts(t.id)[0].rows.filter((x) => x.spanM >= 8 && x.spanM <= 12))
+        expect(t.allowMoment, t.id).toBeLessThanOrEqual((row.udlKgM! + Number(factValue(r, 'massKgPerM'))) * row.spanM ** 2 / 8 * G / 1000 + .05)
+    }
+  })
+  it('picks the ladder table for how the top tube is held', () => {
+    const id = (span?: number, held?: number) => spanChart('prolyte-x30l', span, held)!.id.split(':').pop()
+    expect([id(5), id(5, 1), id(5, 1.5), id(5, 2), id(5, 3)]).toEqual(['simple-span', 'held-1m', 'held-2m', 'held-2m', 'simple-span'])
+    expect(id(3, 1)).toBe('simple-span') // the held tables start at 4 m
+    expect(id(8)).toBe('held-2m') // nothing is published without support at 8 m, so it asks for the spacing
+    expect(spanCharts('global-f32').map((c) => c.conditions.maxUnrestrainedM)).toEqual([1]) // the contradictory 1.5 m table is for reading only
+    expect(spanChart('global-f22', 2.5)!.conditions.maxUnrestrainedM).toBeUndefined()
+  })
+  it('drops a ladder confirmation when its sideways support calls for another table', () => {
+    const p = newProject(), t = makeTruss('prolyte-x30l', { x: 0, y: 0, z: 5 }, 5, 'Ladder')
+    t.extraKg = 0; t.lineLoads = [{ from: 0, to: 5, kgPerM: 100, label: 'Load' }]
+    p.objects = [t, makeHoist('h500', { x: 0, y: 0, z: 5.2 }, 'A'), makeHoist('h500', { x: 5, y: 0, z: 5.2 }, 'B')]
+    const check = () => analyse(p).trusses[t.id].chart!
+    const confirm = () => { const c = check(); t.chart = { ...t.chart!, confirmed: { at: '', signature: c.signature, chart: c.current, selfKgM: c.currentSelfKgM } } }
+    expect(check().util).toBeGreaterThan(3) // 100 against 27 kg/m
+    expect(check().conditions.filter((c) => c.id.startsWith('published') && c.state === 'confirm')).toHaveLength(2)
+    t.chart = { reference: 'Rigger', restraintM: 1 }; confirm()
+    expect(check()).toMatchObject({ usable: true, asksRestraint: true }); expect(check().util).toBeLessThan(.7) // against 176.3, as point loads
+    expect(check().conditions.every((c) => c.state === 'met')).toBe(true)
+    t.chart.restraintM = 2
+    expect(check()).toMatchObject({ usable: false, stale: true }); expect(check().util).toBeGreaterThan(1.8) // against 53.3
+  })
+  it('keeps motor figures equal to their record and leaves the unknown out', () => {
+    const sourced = HOIST_TYPES.filter((h) => h.partId)
+    expect(sourced).toHaveLength(8)
+    for (const h of sourced) {
+      const r = cataloguePart(h.partId)!
+      expect(publishedWll(r)!.liftingKg).toBe(h.capacityKg)
+      expect(h.bodyKg).toBe(Math.max(...r.facts.filter((f) => f.field === 'massKg').map((f) => Number(f.value))))
+      expect(h.chainKgPerM).toBeCloseTo(Number(factValue(r, 'chainKgPerM')) * Number(factValue(r, 'falls')), 5)
+    }
+    expect(cataloguePart('cm:lodestar-d8p-L')!.unknown).toContain('massKg')
+    expect(new Set(HOIST_TYPES.map((h) => h.id)).size).toBe(HOIST_TYPES.length)
+  })
+  it('uses published sling factors and never counts more than two legs', () => {
+    const sling = cataloguePart('spanset:RCB20')!, f = (style: Parameters<typeof publishedModeFactor>[1], angle = 0) => publishedModeFactor(sling, style, angle)!.factor
+    expect([f('straight'), f('choke'), f('basket'), f('basket', 5), f('bridle2', 30), f('bridle2', 45), f('bridle2', 60), f('bridle2', 61), f('bridle4', 20)]).toEqual([1, .8, 2, 1.7, 1.7, 1.4, 1, 0, 1.7])
+    expect(publishedModeFactor(cataloguePart('spanset:WRSS'), 'choke', 0)).toBeUndefined()
+  })
+  it('lists bridle legs with their sling on the hardware schedule', () => {
+    const p = newProject(), h = makeHoist('h500', { x: 0, y: 0, z: 5 }, 'H1')
+    h.suspension = 'bridle2'; h.apexZ = 8
+    h.legs = [-2, 2].map((x) => ({ anchor: { x, y: 0, z: 11 }, material: 'roundsling' as const, wllKg: 2000, partId: 'spanset:RCB20' }))
+    p.objects = [h]
+    expect(hardwareSchedule(p, analyse(p)).filter((r) => r.kind === 'Bridle leg').map((r) => r.part)).toEqual(['SpanSet RCB20', 'SpanSet RCB20'])
+  })
+  it('never lets a tower maximum act as a rating', () => {
+    const towers = STRUCTURAL_CATALOGUE.items.filter((i) => i.kind === 'tower')
+    expect(towers.length).toBe(8)
+    for (const t of towers) expect(t.loadCases.every((c) => !!c.reviewOnly)).toBe(true)
+    const c = copy(STRUCTURAL_CATALOGUE) as any; delete c.items.find((i: any) => i.kind === 'tower').loadCases[0].reviewOnly
+    expect(validateCatalogue(c).join()).toMatch('for reading only')
+    expect(findTruss('prolyte-s52v').indicative).toBe(true)
   })
 })
 
