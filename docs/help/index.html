@@ -106,6 +106,7 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
   <a href="#structural"><i class="dot" style="background:var(--struct)"></i>Structural Check</a>
   <a href="#patch"><i class="dot" style="background:var(--patch)"></i>Patch &amp; Power</a>
   <a href="#visualise"><i class="dot" style="background:var(--vis)"></i>Visualise &amp; DMX</a>
+  <a href="#sheets">Drawing sheets, worksheets and symbols</a>
   <a href="#plot"><i class="dot" style="background:var(--plot)"></i>Plot &amp; Paperwork</a>
   <a href="#export"><i class="dot" style="background:var(--export)"></i>Console Export</a>
   <h4>Tools</h4>
@@ -477,10 +478,46 @@ footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line);
   <ol>
     <li>Select objects in the 3D view and open <strong>Drafting</strong>. Choose an arrangement, review the coordinate preview, then apply. The Equipment tab accepts pasted spreadsheet ranges starting at the focused cell.</li>
     <li>Generate theatre, banquet or cabaret seating under <strong>Seating</strong>. Use <strong>3D models</strong> to import a self-contained GLB or OBJ and adjust its size, origin and visual attachment markers.</li>
-    <li>Open <strong>Plot &amp; Paperwork → Drawing sheets</strong> to add and drag drawing views. Use the element settings for notes, detail selections, legend, callouts or dimensions. Choose Custom Drawing Sheets when exporting.</li>
     <li>Open <strong>Venue &amp; Stage → Venue survey</strong>. Add a visit and click the plot to place a pin. Record the measurement, attach a photo, and set the area and crew lead. Filter the pins before exporting the survey pack.</li>
     <li>Use <strong>Compare visits</strong> for changes between surveys and <strong>Show-day changes</strong> for field updates that affect paperwork. In Show paperwork, <strong>Revisions</strong> offers a visual overlay and <strong>Restore points</strong> opens saved copies.</li>
     <li>For a CAST Vivien scene, export ASCII DXF from Vivien and choose <strong>Import CAST Vivien</strong> under Venue drawings. Review the units and selected layers before importing the reference.</li>
+  </ol>
+</section>
+
+<section id="sheets">
+  <h2>Drawing sheets, worksheets and symbols</h2>
+  <p>These tools reuse the show model: a sheet, a table and the 3D view all read the same objects, so moving a fixture or renumbering a unit updates every one of them.</p>
+  <h3>Sheet viewports</h3>
+  <ol>
+    <li>Open <strong>Plot &amp; Paperwork → Drawing sheets</strong>. Start from a blank sheet or <strong>Plan, elevation and detail</strong>, then add views, notes, tables and truss drawings. Drag a view to move it.</li>
+    <li>Give a view a fixed scale, such as 1:50, and it prints at that size on the chosen paper. If the drawing does not fit, the sheet says so. Use <strong>Draw area</strong> to crop a view to a named area, or to spread one area across several sheets with an overlap.</li>
+    <li>Each view has its own class and layer visibility, label legend and reference drawings. Add a <strong>section cut</strong> to show only what lies beyond a line in an elevation.</li>
+    <li><strong>Dimension</strong>, <strong>Horizontal</strong>, <strong>Vertical</strong>, <strong>Label</strong> and <strong>Data tag</strong> attach to an object's ends, centre or insertion point, so they follow it when it moves. A view that has lost its object, legend or section is listed as a sheet problem.</li>
+  </ol>
+  <h3>Worksheets and labels</h3>
+  <ol>
+    <li>Open <strong>Worksheets &amp; labels</strong> and start from a preset such as the instrument schedule or motor schedule, or choose fixtures, rigging, power, cables or equipment yourself. Filter, group, sort and pick the columns.</li>
+    <li>Tick the columns that may be edited. Edits made in the table go straight into the model. IDs, patch ranges, circuits and units are the same values the console export and power plan use.</li>
+    <li>Make a <strong>label legend</strong> to choose what each object's label shows on a view. Place a worksheet on a sheet with <strong>Add table</strong>. A long table carries on to further sheets.</li>
+  </ol>
+  <h3>Truss shop drawings</h3>
+  <p>Select a truss and choose <strong>Add truss drawing</strong>. The position is flattened into a drawing with the real mounting stations, motor positions, loads and the warnings from the rigging checks, plus an optional station list. <strong>Number units</strong> renumbers along the truss, and dragging a station moves the fixture in 3D.</p>
+  <h3>Resource browser and symbol editor</h3>
+  <ol>
+    <li>Open <strong>Planning tools → Resource browser</strong>. Search symbols, assemblies and 3D models in <strong>This show</strong>, <strong>My library</strong> or a <strong>Team library</strong>. A team library is one shared file: export a library to a shared folder, then choose <strong>Link a shared file</strong> on each computer. Publishing reads the file again first, so other people's additions are kept.</li>
+    <li><strong>New symbol</strong> opens the editor. Draw the plan, front and side separately with lines, rectangles, circles and text, or trace the 3D outline or use a DXF. Build the 3D body from parts or an imported model. Set the insertion point and named attachment points.</li>
+    <li>Add record fields, such as an asset number. They appear as columns in equipment worksheets and on data tags, and each placed copy keeps its own values.</li>
+    <li>Saving a symbol updates every placed copy without moving its insertion point. Leave the weight blank until it is known: a hung symbol with no weight shows an error in the rigging checks.</li>
+    <li><strong>Import file</strong> shows what is new, already here or different before anything changes. A different version is only taken if you tick it, and the preview says how many placed copies it would update.</li>
+  </ol>
+  <h3>Linked reference drawings</h3>
+  <ol>
+    <li>An imported DXF or PDF stays linked to its file. Open <strong>Planning tools → Linked drawings &amp; clashes</strong> and choose <strong>Check and review</strong>, or <strong>Check all files</strong>. Files are only read when you click. For a drawing imported before links existed, choose <strong>Link to a file</strong>. Vectorworks files are converted again with Rodeo.</li>
+    <li>The preview marks added lines in green and removed lines in red, lists layer changes and shows rigging points that moved, were renamed or are missing, with the motors on them. Map a renamed layer to its old name, or leave a layer out.</li>
+    <li>If the whole file has moved or its units changed, the preview offers to keep the drawing where it is, so the venue and rig stay aligned.</li>
+    <li><strong>Update drawing</strong> replaces only the reference. Nothing in your rig moves and fixture IDs and MVR identities stay the same. Changed points keep their IDs but need their height and load limit confirmed again. Motors on them show an error until then. A restore point is saved first.</li>
+    <li>Changes stay marked on screen and on sheets until you untick <strong>Show changes</strong>.</li>
+    <li>Under a DXF, tick the layers to check for clashes, such as columns, and set a clearance. Clashes are plan only unless you enter the height range. Filter by object type, layer, model check, or only lines added by the last update. Click a row to select the object.</li>
   </ol>
 </section>
 
