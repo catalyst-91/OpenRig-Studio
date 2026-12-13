@@ -1,3 +1,4 @@
+import { installProductionModelsPack, revealProductionModelsPack, productionModelsStatus } from './productionModelsPack'
 import { startDiagnostics } from './diagnostics'
 import { recogniseDrawingText } from './venueOcr'
 import { convertRodeoDrawing } from './rodeo'
@@ -140,6 +141,13 @@ ipcMain.handle('media:pick-video', async (event) => {
   const path = result.filePaths[0]
   return !result.canceled && path ? { path, name: basename(path) } : null
 })
+
+ipcMain.handle('production-models:install', (event, url?: unknown) => {
+  if (!win || event.sender !== win.webContents) throw new Error('Pack installation is unavailable.')
+  return installProductionModelsPack(win, url)
+})
+ipcMain.handle('production-models:status', () => productionModelsStatus())
+ipcMain.handle('production-models:reveal', () => revealProductionModelsPack())
 
 const nativeExtensions = new Set(['.vwx', '.vvn'])
 const companionExtensions = new Set(['.pdf', '.dxf', '.mvr'])

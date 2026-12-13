@@ -93,6 +93,9 @@ const api = {
   askCamera: () => ipcRenderer.invoke('media:askCamera'),
   updateCheck: () => ipcRenderer.invoke('update:check'),
   updateInstall: () => ipcRenderer.invoke('update:install'),
+  installProductionModelsPack: (url?: string | true): Promise<boolean> => ipcRenderer.invoke('production-models:install', url),
+  productionModelsStatus: (): Promise<boolean> => ipcRenderer.invoke('production-models:status'),
+  revealProductionModelsPack: (): Promise<boolean> => ipcRenderer.invoke('production-models:reveal'),
   appVersion: () => ipcRenderer.invoke('app:version'),
   openHelp: (section?: string): Promise<boolean> => ipcRenderer.invoke('help:open', section),
   onUpdate: (cb: (s: { state: string; version?: string; percent?: number; message?: string }) => void) => {

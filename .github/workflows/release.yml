@@ -37,6 +37,8 @@ jobs:
         run: npm pkg set version="${GITHUB_REF_NAME#v}"
 
       - name: Build app
+        env:
+          OPENRIG_MODELS_PACK_URL: ${{ vars.OPENRIG_MODELS_PACK_URL }}
         run: npx electron-vite build
 
       # A complete ad-hoc signature seals local-use bundles when Developer ID is unavailable.

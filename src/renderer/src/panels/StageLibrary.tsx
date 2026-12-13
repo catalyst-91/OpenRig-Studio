@@ -1,3 +1,4 @@
+import productionModelsPack from '../../../shared/productionModelsPack.json'
 // Stage object library: searchable, by category, with isometric thumbnails. Click to place or drag into the view.
 import { PatchEquipmentLibrary } from './PatchEquipment'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -115,6 +116,55 @@ export function createModelObject(p: Project, asset: ModelAsset): BoxObj {
   return o
 }
 
+function OptionalModelPack() {
+  const [installed, setInstalled] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState('')
+  const [link, setLink] = useState('')
+  const [query, setQuery] = useState('')
+  useEffect(() => { void window.api.productionModelsStatus().then(setInstalled).catch(() => {}) }, [])
+  const matches = useMemo(() => productionModelsPack.entries.filter((entry) => entry.toLowerCase().includes(query.trim().toLowerCase())), [query])
+  async function install(url?: string | true) {
+    setBusy(true)
+    setStatus('')
+    try {
+      if (await window.api.installProductionModelsPack(url)) {
+        setInstalled(true)
+        setStatus(`Verified and indexed ${productionModelsPack.entries.length} files.`)
+      }
+    } catch (error) { setStatus((error as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <details className="section">
+      <summary>OpenRig Production Models · {(productionModelsPack.bytes / 1e9).toFixed(2)} GB</summary>
+      <p className="hint">Install from a direct ZIP link or select the saved ZIP. Export SketchUp models as GLB or OBJ before placing them in OpenRig.</p>
+
+      <div className="btns">
+        {!installed && <button className="btn small" disabled={busy} onClick={() => void install(link.trim() || true)}>Download pack</button>}
+        <button className="btn small" disabled={busy} onClick={() => void install()}>Index local ZIP…</button>
+        {installed && <button className="btn small" onClick={async () => {
+          try {
+            if (!await window.api.revealProductionModelsPack()) {
+              setInstalled(false)
+              setStatus('The indexed ZIP has moved. Select its new location to restore the library.')
+            }
+          } catch (error) { setStatus((error as Error).message) }
+        }}>Show ZIP</button>}
+      </div>
+      {!installed && <details>
+        <summary>Use another server</summary>
+        <input type="url" value={link} onChange={(event) => setLink(event.target.value)} aria-label="Alternate pack server URL" placeholder="Direct ZIP or HTTPS folder URL" />
+      </details>}
+      {(busy || status) && <p className="hint" role="status">{busy ? 'Downloading or verifying the pack…' : status}</p>}
+      {installed && <>
+        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search OpenRig Production Models files" aria-label="Search OpenRig Production Models files" />
+        <p className="hint">{matches.length} matching files{matches.length > 25 ? ' · showing the first 25' : ''}</p>
+        <ul>{matches.slice(0, 25).map((entry) => <li key={entry} title={entry}>{entry.split('/').at(-1)}</li>)}</ul>
+      </>}
+    </details>
+  )
+}
+
 function MyModels() {
   const [models, setModels] = useState<ModelAsset[]>([])
   const [busy, setBusy] = useState(false)
@@ -137,6 +187,7 @@ function MyModels() {
           } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
         }}><Upload size={12} /> {busy ? 'Importing…' : 'Import model…'}</button>
       </div>
+      <OptionalModelPack />
       {error && <p className="hint" role="alert" style={{ color: 'var(--bad, #e66)' }}>{error}</p>}
       {!models.length && <p className="hint">Import a self-contained GLB (with embedded textures) or an OBJ from SketchUp, Blender, Vectorworks or a manufacturer's site. It appears here to place like any other item.</p>}
       {!!models.length && <div className="lib-grid">
