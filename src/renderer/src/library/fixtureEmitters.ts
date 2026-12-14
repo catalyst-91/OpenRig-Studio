@@ -17,7 +17,7 @@ export interface PixelChannel { attribute: string; offsets: number[] }
 export type FixturePixels = { name: string; channels: PixelChannel[] }[]
 type DmxChannel = { attribute: string; geometry: string; offsets: number[]; dmxBreak: string }
 type Scope = { name: string; breaks: { id: string; offset: number }[] }
-type Geometry = { Break?: { DMXBreak?: string; DMXOffset?: string } | { DMXBreak?: string; DMXOffset?: string }[]; Name?: string; Position?: string; Geometry?: unknown; BeamType?: string; BeamRadius?: string }
+type Geometry = { Model?: string; Break?: { DMXBreak?: string; DMXOffset?: string } | { DMXBreak?: string; DMXOffset?: string }[]; Name?: string; Position?: string; Geometry?: unknown; BeamType?: string; BeamRadius?: string }
 const geometricTags = new Set(['Geometry', 'Axis', 'Beam', 'GeometryReference', 'FilterBeam', 'FilterColor',
   'FilterGobo', 'FilterShaper', 'Support', 'Inventory', 'Structure', 'Magnet'])
 const zero = { x: 0, y: 0, z: 0 }
@@ -44,14 +44,14 @@ export function fixtureEmitters(type: FixtureType | undefined, mode: string, cac
 
 const surfEmitters = linearEmitters(12, 1.04)
 
-function children(node: object) {
+export function children(node: object) {
   return Object.entries(node).flatMap(([tag, value]) => geometricTags.has(tag)
     ? (Array.isArray(value) ? value : [value]).filter((item): item is Geometry => !!item && typeof item === 'object')
       .map((item) => ({ tag, item }))
     : [])
 }
 
-function transform(position?: string) {
+export function transform(position?: string) {
   const matrix = new Matrix4()
   const values = typeof position === 'string' ? position.match(/[-+]?(?:\d*\.\d+|\d+\.?)(?:e[-+]?\d+)?/gi)?.map(Number) : undefined
   return values?.length === 16 && values.every(Number.isFinite) ? matrix.fromArray(values).transpose() : matrix

@@ -1,9 +1,10 @@
-import { readEmitterGeometry } from './fixtureEmitters'
+import { children, readEmitterGeometry, transform } from './fixtureEmitters'
 import JSZip from 'jszip'
 import { XMLParser } from 'fast-xml-parser'
+import { base64, type FixtureModelNode, type ModelAsset } from './customModels'
 import type { FixtureClass, FixtureType } from '../lib/types'
 
-const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '', isArray: (n) => ['DMXMode', 'DMXChannel', 'Model', 'LogicalChannel'].includes(n) })
+const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '', isArray: (n, _path, _leaf, attribute) => !attribute && ['DMXMode', 'DMXChannel', 'Model', 'LogicalChannel'].includes(n) })
 
 export function classify(text: string): FixtureClass {
   const t = text.toLowerCase()
@@ -61,6 +62,8 @@ export async function parseGdtf(data: Uint8Array, path?: string, source: Fixture
     d = Math.max(...models.map((m) => Number(m.Width) || 0)) || d
     h = (Number(base?.Height) || 0) + (Number(head?.Height) || 0) || Math.max(...models.map((m) => Number(m.Height) || 0)) || h
   }
+  const embeddedModel = await readEmbeddedModel(zip, ft.Geometries ?? {}, models, descriptors, { x: w, y: d, z: h },
+    String(ft.FixtureTypeID || ft.Name), String(ft.ShortName || ft.Name))
   const props = ft.PhysicalDescriptions?.Properties
   const weight = Number(props?.Weight?.Value) || 0
   const pc = props?.PowerConsumption
@@ -74,6 +77,7 @@ export async function parseGdtf(data: Uint8Array, path?: string, source: Fixture
     shortName: String(ft.ShortName ?? ft.Name ?? ''),
     cls: classify(name + ' ' + (ft.Description ?? '')),
     emitterGeometry,
+    embeddedModel,
     weightKg: weight || estimateWeight(w, d, h),
     weightEstimated: !weight || undefined,
     dims: { w, d, h },
@@ -114,4 +118,53 @@ export function mergeGdtfFiles(...groups: ReadonlyArray<readonly FixtureType[]>)
     seen.add(id)
     return true
   })
+}
+
+/** Keep GDTF pivots and mesh assets together rather than flattening them into one prop. */
+async function readEmbeddedModel(zip: JSZip, geometries: object, models: Record<string, string>[],
+  modes: { root: string; channels: { attribute: string; geometry: string }[] }[],
+  size: ModelAsset['size'], id: string, name: string): Promise<ModelAsset | undefined> {
+  const roots = children(geometries)
+  const mode = modes[0]
+  const root = roots.find(({ item }) => item.Name === mode?.root) ?? roots[0]
+  if (!root) return
+  const parts = new Map(models.map((model) => [model.Name, model]))
+  const axes = new Map(mode?.channels.filter(({ attribute }) => attribute === 'Pan' || attribute === 'Tilt')
+    .map(({ geometry, attribute }) => [geometry, attribute]))
+  const files = new Set<string>()
+  let count = 0
+  const visit = ({ tag, item }: typeof root, chain: Set<object>, instance = false): FixtureModelNode | undefined => {
+    if (chain.has(item) || chain.size >= 40 || ++count > 1024) return
+    const expanded = new Set([...chain, item])
+    const definition = item.Model ? parts.get(String(item.Model)) : undefined
+    const file = definition?.File
+    const mesh = file && !/[\\/]/.test(file) && zip.file('models/gltf/' + file + '.glb') ? file : undefined
+    if (mesh) files.add(mesh)
+    const nested = children(item).flatMap((child) => visit(child, expanded) ?? [])
+    if (tag === 'GeometryReference') {
+      const target = roots.find(({ item: source }) => source.Name === item.Geometry)
+      const part = target && visit(target, expanded, true)
+      if (part) nested.push(part)
+    }
+    return { name: axes.get(item.Name ?? '') ?? (tag === 'Beam' ? 'OpenRigEmitter' : String(item.Name ?? tag)),
+      matrix: transform(instance ? undefined : item.Position).toArray(), mesh,
+      meshSize: mesh && definition ? { x: Number(definition.Length), y: Number(definition.Width), z: Number(definition.Height) } : undefined,
+      children: nested }
+  }
+  const tree = visit(root, new Set())
+  if (!tree || !files.size) return
+  const meshes: Record<string, string> = {}
+  let sizeBytes = 0
+  let hash = 2166136261
+  for (const file of files) {
+    const data = await zip.file('models/gltf/' + file + '.glb')!.async('uint8array')
+    sizeBytes += data.length
+    if (sizeBytes > 48_000_000) return
+    if (data.length < 20 || new DataView(data.buffer, data.byteOffset).getUint32(0, true) !== 0x46546c67) return
+    for (const byte of data) hash = Math.imul(hash ^ byte, 16777619)
+    meshes[file] = base64(data)
+  }
+  for (const char of JSON.stringify(tree)) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619)
+  return { id: 'gdtf-model:' + id + ':' + (hash >>> 0).toString(16), name, format: 'glb', data: '', size,
+    embedded: { root: tree, meshes } }
 }

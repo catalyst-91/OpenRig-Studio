@@ -9,6 +9,8 @@ export interface CustomFixtureTilt {
   rest: Quaternion
   pivot: Vector3
   beamOffset?: Vector3
+  pan?: { joint: Object3D; rest: Quaternion; pivot: Vector3 }
+  scale: number
   pixels: Map<number, MeshStandardMaterial[]>
 }
 
@@ -49,7 +51,13 @@ export function CustomModel({ o, selected, onFixtureTilt }: {
             pixels.set(index, surfaces)
           })
         })
-        onFixtureTilt?.({ joint, rest: joint.quaternion.clone(), pivot, beamOffset, pixels })
+        const panJoint = instance.getObjectByName('Pan')
+        const pan = panJoint && {
+          joint: panJoint, rest: panJoint.quaternion.clone(),
+          pivot: instance.worldToLocal(panJoint.getWorldPosition(new Vector3()))
+        }
+        onFixtureTilt?.({ joint, rest: joint.quaternion.clone(), pivot, beamOffset, pixels, pan,
+          scale: config.asset.embedded ? 1 : o.size.x / config.asset.size.x })
         setArticulated(true)
       }
       setModel(instance)
@@ -59,10 +67,10 @@ export function CustomModel({ o, selected, onFixtureTilt }: {
       ownedMaterials.forEach((material) => material.dispose())
       onFixtureTilt?.(undefined)
     }
-  }, [config.asset.id, onFixtureTilt])
+  }, [config.asset.id, onFixtureTilt, o.size.x])
   const { size } = config.asset
   const origin = config.origin ?? { x: 0, y: 0, z: 0 }
-  const scale: [number, number, number] = articulated
+  const scale: [number, number, number] = config.asset.embedded ? [1, 1, 1] : articulated
     ? [o.size.x / size.x, o.size.x / size.x, o.size.x / size.x]
     : [o.size.x / size.x, o.size.y / size.y, o.size.z / size.z]
   return <>

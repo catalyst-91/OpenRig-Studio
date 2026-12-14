@@ -1,3 +1,6 @@
+import { fixtureEmitters } from '../library/fixtureEmitters'
+import { fixtureRenderModel } from '../library/customModels'
+import { useFixturePreview } from '../lib/fixturePreview'
 import { isLocked } from '../engine/classes'
 import { surfaceBelow } from '../engine/conflicts'
 import { validateDraft } from '../engine/drafting'
@@ -21,7 +24,7 @@ import { footprintOf } from '../engine/patchcheck'
 import { ProjectionFields } from './Projection'
 import { offerLedSupport } from './VenueRigging'
 import { housePoints, reviewedHousePoint } from '../engine/houseRigging'
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { makeBox, useStore } from '../lib/store'
 import { SPEAKER_ROLES } from '../lib/types'
 import type { FixtureObj, HoistObj, Project, SceneObj, SlingMaterial, SpeakerArrayObj, TrussObj, Vec3, BoxObj } from '../lib/types'
@@ -637,6 +640,23 @@ function FixtureAssignments({ fixture }: { fixture: FixtureObj }) {
 function FixtureFields({ o, analysis }: { o: FixtureObj; analysis: Analysis }) {
   const update = useStore((s) => s.updateObj)
   const ft = useStore((s) => s.project.fixtureTypes[o.typeId])
+  const preview = useFixturePreview((s) => s.active)
+  const previewing = preview?.id === o.id ? preview : undefined
+  useEffect(() => () => {
+    if (useFixturePreview.getState().active?.id === o.id) useFixturePreview.setState({ active: undefined })
+  }, [o.id, o.mode])
+  const activeModel = fixtureRenderModel(ft, o.useBuiltInGeometry)
+  const emitters = fixtureEmitters(ft, o.mode)
+  const mapped = ft?.modes.find((mode) => mode.name === o.mode)?.pixels ?? []
+  const pixels = mapped.flatMap((pixel, index) => {
+    const slots = pixel.channels.flatMap((channel) => channel.offsets).sort((x, y) => x - y)
+    return slots.length ? [{ name: pixel.name, index, first: slots[0] + 1 }] : []
+  }).sort((a, b) => a.first - b.first)
+  const previewPixel = (direction: number) => {
+    const current = pixels.findIndex((pixel) => pixel.index === previewing?.pixel)
+    const next = current < 0 ? direction > 0 ? 0 : pixels.length - 1 : (current + direction + pixels.length) % pixels.length
+    useFixturePreview.setState({ active: { id: o.id, pixel: pixels[next].index } })
+  }
   const objects = useStore((s) => s.project.objects)
   const available = useStore((s) => s.project.fixtureTypes)
   const downloaded = useStore((s) => s.library.gdtfFiles)
@@ -678,6 +698,20 @@ function FixtureFields({ o, analysis }: { o: FixtureObj; analysis: Analysis }) {
           <option value="">Choose a fixture type…</option>
           {replacements.filter((item) => item.id !== o.typeId).map((item) => <option key={item.id} value={item.id}>{item.manufacturer} {item.name}</option>)}
         </select></Field>
+        <Field label="3D model">
+          <select value={o.useBuiltInGeometry ? 'built-in' : 'auto'} onChange={(e) => u({ useBuiltInGeometry: e.target.value === 'built-in' || undefined })}>
+            <option value="auto">{activeModel?.embedded || ft?.embeddedModel && !ft.renderModel ? 'GDTF geometry' : ft?.renderModel ? 'Custom model' : 'Automatic'}</option>
+            <option value="built-in">Built-in geometry</option>
+          </select>
+        </Field>
+        <p className="hint">{emitters.length} emitters · {pixels.length} individually mapped in this mode{activeModel ? ' · ' + activeModel.name : ''}</p>
+        <div className="row">
+          <button className="btn" onClick={() => useFixturePreview.setState({ active: { id: o.id, sweep: true } })}>Sweep tilt</button>
+          {pixels.length > 0 && <><button className="btn" onClick={() => previewPixel(-1)}>Previous pixel</button>
+            <button className="btn" onClick={() => previewPixel(1)}>Next pixel</button></>}
+          {previewing && <button className="btn" onClick={() => useFixturePreview.setState({ active: undefined })}>Stop preview</button>}
+        </div>
+        {previewing?.pixel !== undefined && <p className="hint">{pixels.find((pixel) => pixel.index === previewing.pixel)?.name} · DMX slot {pixels.find((pixel) => pixel.index === previewing.pixel)?.first}</p>}
         <Field label="Fixture ID"><Num value={o.fid} onChange={(fid) => u({ fid })} /></Field>
         <Field label="Unit #"><Num value={o.unit} onChange={(unit) => u({ unit })} /></Field>
         <Field label="Position"><Txt value={o.position ?? ''} onChange={(position) => u({ position })} placeholder="e.g. LX1" /></Field>

@@ -1,4 +1,4 @@
-import { Box3, Group, Vector3 } from 'three'
+import { Box3, Group, Matrix4, Vector3 } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js'
@@ -10,7 +10,78 @@ import type { Vec3 } from '../lib/types'
 
 export type ModelFormat = 'glb' | 'obj' | 'fbx' | 'dae' | '3ds' | 'stl'
 export const MODEL_EXTENSIONS: ModelFormat[] = ['glb', 'obj', 'fbx', 'dae', '3ds', 'stl']
-export interface ModelAsset { id: string; name: string; format: ModelFormat; data: string; size: Vec3 }
+export interface FixtureModelNode {
+  name: string
+  matrix: number[]
+  mesh?: string
+  meshSize?: Vec3
+  children: FixtureModelNode[]
+}
+export interface ModelAsset { id: string; name: string; format: ModelFormat; data: string; size: Vec3
+  embedded?: { root: FixtureModelNode; meshes: Record<string, string> }
+}
+export function fixtureRenderModel(type?: { renderModel?: ModelAsset; embeddedModel?: ModelAsset }, builtIn?: boolean) {
+  return builtIn ? undefined : type?.renderModel ?? type?.embeddedModel
+}
+export function base64(bytes: Uint8Array) {
+  const chunks: string[] = []
+  for (let i = 0; i < bytes.length; i += 8192) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)))
+  return btoa(chunks.join(''))
+}
+async function decodeFixtureModel(embedded: NonNullable<ModelAsset['embedded']>) {
+  const meshes = new Map<string, Object3D>()
+  await Promise.all(Object.entries(embedded.meshes).map(async ([name, value]) => {
+    const bytes = Uint8Array.from(atob(value), (c) => c.charCodeAt(0))
+    validateGlb(bytes)
+    const { scene } = await new GLTFLoader().parseAsync(bytes.buffer, '')
+    const yUp = new Group()
+    yUp.rotation.x = Math.PI / 2
+    yUp.add(scene)
+    meshes.set(name, yUp)
+  }))
+  const markers: Object3D[] = []
+  const assemble = (node: FixtureModelNode): Group => {
+    const group = new Group()
+    group.name = node.name
+    new Matrix4().fromArray(node.matrix).decompose(group.position, group.quaternion, group.scale)
+    const mesh = node.mesh && meshes.get(node.mesh)
+    if (mesh) {
+      const instance = mesh.clone(true)
+      if (node.meshSize) {
+        const measured = new Box3().setFromObject(instance).getSize(new Vector3())
+        const fit = (axis: 'x' | 'y' | 'z') => measured[axis] > 0 && node.meshSize![axis] > 0
+          ? node.meshSize![axis] / measured[axis] : 1
+        const scaled = new Group()
+        scaled.scale.set(fit('x'), fit('y'), fit('z'))
+        scaled.add(instance)
+        group.add(scaled)
+      } else group.add(instance)
+    }
+    if (node.name === 'OpenRigEmitter') {
+      group.userData.openRigEmitterIndex = markers.length
+      markers.push(group)
+    }
+    for (const child of node.children) group.add(assemble(child))
+    return group
+  }
+  const model = assemble(embedded.root)
+  model.updateMatrixWorld(true)
+  const box = new Box3().setFromObject(model)
+  if (box.isEmpty()) throw new Error('The fixture does not include renderable geometry.')
+  const tilt = model.getObjectByName('Tilt')
+  if (tilt && markers.length && !tilt.getObjectByName('BeamOrigin')) {
+    const centre = new Vector3()
+    for (const marker of markers) centre.add(marker.getWorldPosition(new Vector3()))
+    const origin = new Group()
+    origin.name = 'BeamOrigin'
+    origin.position.copy(tilt.worldToLocal(centre.divideScalar(markers.length)))
+    tilt.add(origin)
+  }
+  const dimensions = box.getSize(new Vector3())
+  const pivot = new Group()
+  pivot.add(model)
+  return { model: pivot, size: { x: dimensions.x, y: dimensions.y, z: dimensions.z } }
+}
 export interface ModelPlacement { asset: ModelAsset; origin?: Vec3; attachments?: { name: string; offset: Vec3 }[] }
 
 function validateGlb(data: Uint8Array) {
@@ -64,6 +135,7 @@ export function loadModel(asset: ModelAsset) {
   let entry = cache.get(asset.id)
   if (!entry) {
     entry = (async () => {
+      if (asset.embedded) return decodeFixtureModel(asset.embedded)
       const raw = atob(asset.data)
       return decodeModel(asset.format, Uint8Array.from(raw, (c) => c.charCodeAt(0)))
     })()
@@ -78,9 +150,7 @@ export async function importModel(file: { name: string; data: Uint8Array }, id: 
   const ext = file.name.split('.').at(-1)?.toLowerCase() as ModelFormat
   if (!MODEL_EXTENSIONS.includes(ext)) throw new Error('Choose a GLB, OBJ, FBX, COLLADA (.dae), 3DS or STL model.')
   const decoded = await decodeModel(ext, file.data)
-  const chunks: string[] = []
-  for (let i = 0; i < file.data.length; i += 8192) chunks.push(String.fromCharCode(...file.data.subarray(i, i + 8192)))
   cache.set(id, Promise.resolve(decoded))
   if (cache.size > 24) cache.delete(cache.keys().next().value!)
-  return { id, name: file.name.replace(/\.[^.]+$/, ''), format: ext, data: btoa(chunks.join('')), size: decoded.size }
+  return { id, name: file.name.replace(/\.[^.]+$/, ''), format: ext, data: base64(file.data), size: decoded.size }
 }

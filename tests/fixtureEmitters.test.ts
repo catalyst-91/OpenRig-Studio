@@ -121,3 +121,38 @@ it('embeds the original profile bytes when exporting a fixture imported from MVR
     vi.unstubAllGlobals()
   }
 })
+
+it('loads embedded fixture geometry with independent pan, tilt and beam origin', async () => {
+  const { loadModel, fixtureRenderModel } = await import('../src/renderer/src/library/customModels')
+  const zip = new JSZip()
+  const json = JSON.stringify({
+    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    buffers: [{ byteLength: 36 }], bufferViews: [{ buffer: 0, byteLength: 36 }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3',
+      min: [0, 0, 0], max: [1, 1, 0] }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }]
+  })
+  const chunk = json.padEnd(Math.ceil(json.length / 4) * 4, ' ')
+  const glb = Buffer.alloc(28 + chunk.length + 36)
+  glb.write('glTF')
+  glb.writeUInt32LE(2, 4)
+  glb.writeUInt32LE(glb.length, 8)
+  glb.writeUInt32LE(chunk.length, 12)
+  glb.write('JSON', 16)
+  glb.write(chunk, 20)
+  glb.writeUInt32LE(36, 20 + chunk.length)
+  glb.writeUInt32LE(0x004e4942, 24 + chunk.length)
+  ;[0, 0, 0, 1, 0, 0, 0, 1, 0].forEach((value, index) => glb.writeFloatLE(value, 28 + chunk.length + index * 4))
+  zip.file('models/gltf/body.glb', glb)
+  zip.file('description.xml', '<GDTF><FixtureType Name="Geometry Test" Manufacturer="Test"><Models><Model Name="Body" File="body"/></Models>' +
+    '<Geometries><Geometry Name="Base" Model="Body"><Axis Name="Yoke"><Axis Name="MovingHead" Model="Body">' +
+    '<Beam Name="Light" Position="{1,0,0,0}{0,1,0,0}{0,0,1,-0.1}{0,0,0,1}"/></Axis></Axis></Geometry></Geometries>' +
+    '<DMXModes><DMXMode Name="Main" Geometry="Base"><DMXChannels><DMXChannel Geometry="Yoke" Offset="1"><LogicalChannel Attribute="Pan"/></DMXChannel>' +
+    '<DMXChannel Geometry="MovingHead" Offset="2"><LogicalChannel Attribute="Tilt"/></DMXChannel></DMXChannels></DMXMode></DMXModes></FixtureType></GDTF>')
+  const fixture = await parseGdtf(await zip.generateAsync({ type: 'uint8array' }))
+  const asset = fixtureRenderModel(fixture)
+  expect(asset?.embedded).toBeDefined()
+  expect(fixtureRenderModel(fixture, true)).toBeUndefined()
+  const { model } = await loadModel(asset!)
+  expect(model.getObjectByName('Pan')?.getObjectByName('Tilt')?.getObjectByName('BeamOrigin')?.position.z).toBeCloseTo(-.1)
+})

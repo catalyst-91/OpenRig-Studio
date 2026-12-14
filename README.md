@@ -111,6 +111,9 @@ Open **Plot & Paperwork → Show paperwork → Production details** for individu
 
 ### Articulated fixture geometry
 
+OpenRig loads embedded GLB geometry from GDTF fixtures automatically, including named pan and tilt axes. In the Fixture Inspector, select **Built-in geometry** to use OpenRig's simplified model. Use **Sweep tilt** and **Next pixel** to check the model in the viewport. These preview controls leave the show and the live DMX output untouched.
+
+
 With a fixture already placed, use **Lighting → Import geometry for matching fixtures…** to attach a GLB named after the fixture model. A node named <code>Tilt</code> rotates around its local X axis with the fixture beam. Keep the stationary housing outside that node and place the moving head under it. Add an empty <code>BeamOrigin</code> node under <code>Tilt</code> at the centre of the lens array to align the beams as the head tilts.
 
 To light the LED meshes directly, assign zero-based <code>openRigEmitterIndex</code> values in glTF node extras. The index follows the fixture's GDTF emitter order. Use a material named <code>OpenRig Pixel LED</code> on the diode meshes inside each tagged node. OpenRig gives each segment its own colour and intensity.

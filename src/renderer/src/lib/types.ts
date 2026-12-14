@@ -28,6 +28,7 @@ export interface FixtureType {
   ies?: string
   iesName?: string
   renderModel?: import('../library/customModels').ModelAsset
+  embeddedModel?: import('../library/customModels').ModelAsset
   gdtfGuid?: string
   gdtfPath?: string // local cache file
   gdtfRid?: number
@@ -196,6 +197,7 @@ export interface HoistObj extends BaseObj {
 }
 
 export interface FixtureObj extends BaseObj {
+  useBuiltInGeometry?: boolean
   consoleUuid?: string
   effectFixtureFor?: string
   kind: 'fixture'

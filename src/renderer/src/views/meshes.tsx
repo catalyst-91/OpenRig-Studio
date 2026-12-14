@@ -1,3 +1,5 @@
+import { fixtureRenderModel } from '../library/customModels'
+import { useFixturePreview } from '../lib/fixturePreview'
 import { isSurfBar, type FixtureEmitter } from '../library/fixtureEmitters'
 import { PatchEquipmentMesh } from './PatchEquipmentMesh'
 import { useAutoViz } from '../lib/autoViz'
@@ -282,6 +284,8 @@ function viewportDecks(objects: SceneObj[]) {
 export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spotCount, focus, look }: {
   o: FixtureObj; ft?: FixtureType; selected: boolean; tier: TierSettings; beams: boolean; emitters: FixtureEmitter[]; spotCount: number; focus?: FocusObj; look?: LiveLook | null
 }) {
+  const preview = useFixturePreview((state) => state.active?.id === base.id ? state.active : undefined)
+  const renderModel = fixtureRenderModel(ft, base.useBuiltInGeometry)
   const cue = useShowFrame((s) => s.looks?.get(base.id))
   const automatic = useAutoViz((s) => s.looks.get(base.id))
   look = look ?? cue ?? automatic
@@ -321,15 +325,22 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spot
   const [customTilt, setCustomTilt] = useState<CustomFixtureTilt>()
   const customTiltRotation = useMemo(() => new THREE.Quaternion(), [])
   const tiltAxis = useMemo(() => new THREE.Vector3(1, 0, 0), [])
+  const panAxis = useMemo(() => new THREE.Vector3(0, 0, 1), [])
   const pixelTint = useMemo(() => new THREE.Color(), [])
-  const customScale = ft?.renderModel ? w / ft.renderModel.size.x : 1
+  const customScale = customTilt?.scale ?? 1
+  const modelZ = renderModel?.embedded ? 0 : -h / 2
+  const panPivot = customTilt?.pan?.pivot
   const customPivot = customTilt?.pivot
   const anchor = customTilt?.beamOffset
   useFrame(({ clock }) => {
     if (!panRef.current || !tiltRef.current) return
     const [dp, dt] = look ? [0, 0] : fxOffset(o.fx, fxClock(clock.elapsedTime), o.unit ?? o.fid)
-    panRef.current.rotation.z = (pan + dp) * D2R
-    const tiltAngle = (tilt + dt) * D2R
+    const panAngle = (pan + (preview ? 0 : dp)) * D2R
+    panRef.current.rotation.z = panAngle
+    const panJoint = customTilt?.pan
+    if (panJoint) panJoint.joint.quaternion.copy(panJoint.rest)
+      .multiply(customTiltRotation.setFromAxisAngle(panAxis, panAngle))
+    const tiltAngle = preview?.sweep ? Math.sin(clock.elapsedTime * 1.6) * Math.PI / 3 : (tilt + (preview ? 0 : dt)) * D2R
     tiltRef.current.rotation.x = tiltAngle
     if (customTilt) customTilt.joint.quaternion.copy(customTilt.rest)
       .multiply(customTiltRotation.setFromAxisAngle(tiltAxis, tiltAngle))
@@ -338,15 +349,18 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spot
       pixelTint.set(pixel?.color ?? o.beamColor)
       for (const material of materials) {
         material.emissive.copy(pixelTint)
-        material.emissiveIntensity = (pixel?.intensity ?? o.intensity) * 1.6
+        material.emissiveIntensity = outputFor(index) * 1.6
       }
     })
   })
   const lit = mode === 'render' || mode === 'real'
   // haze makes the beam visible; without atmosphere a lit render shows little more than the source
-  const beamOpacity = (lit ? 0.05 + haze * 0.45 : 0.16) * o.intensity * (mask ? 1.4 : 1)
+  const previewIntensity = preview ? 1 : o.intensity
+  const beamOpacity = (lit ? 0.05 + haze * 0.45 : 0.16) * previewIntensity * (mask ? 1.4 : 1)
+  const outputFor = (index: number) => preview?.pixel !== undefined
+    ? Number(preview.pixel === index) : preview?.sweep ? .75 : look?.pixels?.[index]?.intensity ?? o.intensity
   const spots = emitters.flatMap((emitter, index) =>
-    !emitter.glowOnly && (look?.pixels?.[index]?.intensity ?? o.intensity) > .01 ? [index] : [])
+    !emitter.glowOnly && outputFor(index) > .01 ? [index] : [])
   const litSpots = new Set(Array.from({ length: Math.min(spotCount, spots.length) }, (_, i) =>
     spots[Math.floor(i * spots.length / spotCount)]))
   return (
@@ -357,8 +371,8 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spot
         </mesh>
         {o.clampType === 'trigger' && <mesh position={[0, .039, .025]} material={mats.dark}><boxGeometry args={[.038, .022, .023]} /></mesh>}
       </group>}
-      {ft?.renderModel && <group position={[0, 0, -h / 2]}>
-        <CustomModel o={{ model: { asset: ft.renderModel }, size: { x: w, y: d, z: h }, color: '#282a30' }} selected={selected} onFixtureTilt={setCustomTilt} />
+      {renderModel && <group position={[0, 0, modelZ]}>
+        <CustomModel o={{ model: { asset: renderModel }, size: { x: w, y: d, z: h }, color: '#282a30' }} selected={selected} onFixtureTilt={setCustomTilt} />
       </group>}
       {/* Clamp and beam pivot remain at the original mounting point. */}
       {o.trussMount?.fixing === 'zip-ties' ? <ZipTies o={o} width={w} /> : moving ? (
@@ -370,9 +384,9 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spot
           <boxGeometry args={[0.06, 0.06, 0.08]} />
         </mesh>
       )}
-      <group ref={panRef} rotation={[0, 0, pan * D2R]} position={[0, 0, -baseH]}>
+      <group ref={panRef} rotation={[0, 0, pan * D2R]} position={panPivot ? [panPivot.x * customScale, panPivot.y * customScale, panPivot.z * customScale + modelZ] : [0, 0, -baseH]}>
         {/* yoke */}
-        {!ft?.renderModel && <>
+        {!renderModel && <>
         {cls !== 'bar' && cls !== 'blinder' && cls !== 'strobe' && (
           <>
             <mesh position={[-(headR + 0.03), 0, (headZ + baseH) / 2]} material={body}>
@@ -388,9 +402,10 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spot
         )}
         </>}
         <group ref={tiltRef} position={customPivot
-          ? [customPivot.x * customScale, customPivot.y * customScale, customPivot.z * customScale - h / 2 + baseH]
+          ? [(customPivot.x - (panPivot?.x ?? 0)) * customScale, (customPivot.y - (panPivot?.y ?? 0)) * customScale,
+            panPivot ? (customPivot.z - panPivot.z) * customScale : customPivot.z * customScale + modelZ + baseH]
           : [0, 0, headZ + baseH]} rotation={[tilt * D2R, 0, 0]}>
-          {!ft?.renderModel && <>
+          {!renderModel && <>
           {cls === 'bar' || cls === 'blinder' || cls === 'strobe' ? (
             <mesh material={body} castShadow>
               <boxGeometry args={[w, cls === 'bar' ? d : 0.15, cls === 'bar' ? 0.12 : h * 0.8]} />
@@ -412,7 +427,7 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spot
           {emitters.map((emitter, index) => {
             const { x, y, z } = emitter.offset
             const pixel = look?.pixels?.[index]
-            const output = pixel?.intensity ?? o.intensity
+            const output = outputFor(index)
             const pigment = pixel?.color ?? o.beamColor
             const direction = emitter.direction
             const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler((pixel?.tilt ?? 0) * D2R, 0, (pixel?.pan ?? 0) * D2R))
@@ -423,12 +438,12 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spot
             const radius = Math.tan(Math.max(1, angle) * D2R / 2) * throwLen
             return <group key={index} name={multi ? 'Fixture emitter ' + (index + 1) : undefined}
               position={anchor ? [(x + anchor.x) * customScale, (y + anchor.y) * customScale, (z + anchor.z) * customScale] : [x, y, z + (multi ? lensZ : 0)]} quaternion={rotation}>
-              {(!ft?.renderModel || multi) && !customTilt?.pixels.has(index) && <mesh position={[0, 0, multi || anchor ? 0 : lensZ]}>
+              {(!renderModel || multi) && !customTilt?.pixels.has(index) && <mesh position={[0, 0, multi || anchor ? 0 : lensZ]}>
                 <circleGeometry args={[emitter.radius ?? headR * (multi ? .4 : .7), tier.segments * 2]} />
-                <meshBasicMaterial color={pixel ? new THREE.Color(pigment).multiplyScalar(output) : color.clone().multiplyScalar(.3 + o.intensity * .7)} side={THREE.DoubleSide} />
+                <meshBasicMaterial color={pixel || preview ? new THREE.Color(pigment).multiplyScalar(output) : color.clone().multiplyScalar(.3 + o.intensity * .7)} side={THREE.DoubleSide} />
               </mesh>}
               {!emitter.glowOnly && beams && output > .01 && tier.beamCones && <group position={[0, 0, -throwLen / 2 + (multi || anchor ? 0 : -headR)]}>
-                <BeamCone radius={radius} length={throwLen} color={pigment} opacity={beamOpacity * output / Math.max(o.intensity, .01) / Math.sqrt(emitters.length)}
+                <BeamCone radius={radius} length={throwLen} color={pigment} opacity={beamOpacity * output / Math.max(previewIntensity, .01) / Math.sqrt(emitters.length)}
                   mask={mask} spin={o.goboSpin} segments={tier.segments * (multi ? 2 : 3)} />
               </group>}
               {litSpots.has(index) && <BeamLight color={pigment} intensity={output / litSpots.size}
