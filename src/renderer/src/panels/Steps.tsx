@@ -829,7 +829,8 @@ function GdtfFiles({ query }: { query: string }) {
       for (const { fixture, type, mode } of ready) {
         const current = draft.objects.find((o) => o.id === fixture.id)
         if (current?.kind !== 'fixture' || !mode) continue
-        const spec = fixtureForProject(draft.fixtureTypes, type)
+        const customModel = draft.fixtureTypes[current.typeId]?.renderModel
+        const spec = fixtureForProject(draft.fixtureTypes, customModel ? { ...type, renderModel: customModel } : type)
         draft.fixtureTypes[spec.id] = spec
         current.typeId = spec.id
         current.mode = mode.name

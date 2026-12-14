@@ -4,13 +4,13 @@ import { useAutoViz } from '../lib/autoViz'
 import { useRoomHaze } from '../lib/roomHaze'
 import { triangularCornerLines } from '../engine/joints'
 import { VenueModelMesh } from './VenueInstances'
-import { CustomModel } from './CustomModel'
+import { CustomModel, type CustomFixtureTilt } from './CustomModel'
 import { ledCutoutGeometry } from './ledGeometry'
 import { sectionChords } from '../engine/trussChords'
 import { SCREEN_ATTACHMENTS } from '../engine/projectionMount'
 import { SetPieceMesh } from './setMeshes'
 import { useStore } from '../lib/store'
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { BeamCone, fxOffset, maskTexture } from './Beam'
 import { surfaceBelow } from '../engine/conflicts'
@@ -318,11 +318,29 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spot
   const mask = maskTexture(o)
   const panRef = useRef<THREE.Group>(null)
   const tiltRef = useRef<THREE.Group>(null)
+  const [customTilt, setCustomTilt] = useState<CustomFixtureTilt>()
+  const customTiltRotation = useMemo(() => new THREE.Quaternion(), [])
+  const tiltAxis = useMemo(() => new THREE.Vector3(1, 0, 0), [])
+  const pixelTint = useMemo(() => new THREE.Color(), [])
+  const customScale = ft?.renderModel ? w / ft.renderModel.size.x : 1
+  const customPivot = customTilt?.pivot
+  const anchor = customTilt?.beamOffset
   useFrame(({ clock }) => {
     if (!panRef.current || !tiltRef.current) return
     const [dp, dt] = look ? [0, 0] : fxOffset(o.fx, fxClock(clock.elapsedTime), o.unit ?? o.fid)
     panRef.current.rotation.z = (pan + dp) * D2R
-    tiltRef.current.rotation.x = (tilt + dt) * D2R
+    const tiltAngle = (tilt + dt) * D2R
+    tiltRef.current.rotation.x = tiltAngle
+    if (customTilt) customTilt.joint.quaternion.copy(customTilt.rest)
+      .multiply(customTiltRotation.setFromAxisAngle(tiltAxis, tiltAngle))
+    customTilt?.pixels.forEach((materials, index) => {
+      const pixel = look?.pixels?.[index]
+      pixelTint.set(pixel?.color ?? o.beamColor)
+      for (const material of materials) {
+        material.emissive.copy(pixelTint)
+        material.emissiveIntensity = (pixel?.intensity ?? o.intensity) * 1.6
+      }
+    })
   })
   const lit = mode === 'render' || mode === 'real'
   // haze makes the beam visible; without atmosphere a lit render shows little more than the source
@@ -340,7 +358,7 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spot
         {o.clampType === 'trigger' && <mesh position={[0, .039, .025]} material={mats.dark}><boxGeometry args={[.038, .022, .023]} /></mesh>}
       </group>}
       {ft?.renderModel && <group position={[0, 0, -h / 2]}>
-        <CustomModel o={{ model: { asset: ft.renderModel }, size: { x: w, y: d, z: h }, color: '#282a30' }} selected={selected} />
+        <CustomModel o={{ model: { asset: ft.renderModel }, size: { x: w, y: d, z: h }, color: '#282a30' }} selected={selected} onFixtureTilt={setCustomTilt} />
       </group>}
       {/* Clamp and beam pivot remain at the original mounting point. */}
       {o.trussMount?.fixing === 'zip-ties' ? <ZipTies o={o} width={w} /> : moving ? (
@@ -369,7 +387,9 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spot
           </>
         )}
         </>}
-        <group ref={tiltRef} position={[0, 0, headZ + baseH]} rotation={[tilt * D2R, 0, 0]}>
+        <group ref={tiltRef} position={customPivot
+          ? [customPivot.x * customScale, customPivot.y * customScale, customPivot.z * customScale - h / 2 + baseH]
+          : [0, 0, headZ + baseH]} rotation={[tilt * D2R, 0, 0]}>
           {!ft?.renderModel && <>
           {cls === 'bar' || cls === 'blinder' || cls === 'strobe' ? (
             <mesh material={body} castShadow>
@@ -402,12 +422,12 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spot
             const angle = pixel?.zoom ?? zoom
             const radius = Math.tan(Math.max(1, angle) * D2R / 2) * throwLen
             return <group key={index} name={multi ? 'Fixture emitter ' + (index + 1) : undefined}
-              position={[x, y, z + (multi ? lensZ : 0)]} quaternion={rotation}>
-              {(!ft?.renderModel || multi) && <mesh position={[0, 0, multi ? 0 : lensZ]}>
+              position={anchor ? [(x + anchor.x) * customScale, (y + anchor.y) * customScale, (z + anchor.z) * customScale] : [x, y, z + (multi ? lensZ : 0)]} quaternion={rotation}>
+              {(!ft?.renderModel || multi) && !customTilt?.pixels.has(index) && <mesh position={[0, 0, multi || anchor ? 0 : lensZ]}>
                 <circleGeometry args={[emitter.radius ?? headR * (multi ? .4 : .7), tier.segments * 2]} />
                 <meshBasicMaterial color={pixel ? new THREE.Color(pigment).multiplyScalar(output) : color.clone().multiplyScalar(.3 + o.intensity * .7)} side={THREE.DoubleSide} />
               </mesh>}
-              {!emitter.glowOnly && beams && output > .01 && tier.beamCones && <group position={[0, 0, -throwLen / 2 + (multi ? 0 : -headR)]}>
+              {!emitter.glowOnly && beams && output > .01 && tier.beamCones && <group position={[0, 0, -throwLen / 2 + (multi || anchor ? 0 : -headR)]}>
                 <BeamCone radius={radius} length={throwLen} color={pigment} opacity={beamOpacity * output / Math.max(o.intensity, .01) / Math.sqrt(emitters.length)}
                   mask={mask} spin={o.goboSpin} segments={tier.segments * (multi ? 2 : 3)} />
               </group>}

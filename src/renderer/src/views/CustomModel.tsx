@@ -1,22 +1,72 @@
 import { useEffect, useState } from 'react'
-import { type Object3D } from 'three'
+import { Mesh, MeshStandardMaterial, Quaternion, Vector3, type Object3D } from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { loadModel } from '../library/customModels'
 import type { BoxObj } from '../lib/types'
 
-export function CustomModel({ o, selected }: { o: Pick<BoxObj, 'model' | 'size' | 'color'>; selected: boolean }) {
+export interface CustomFixtureTilt {
+  joint: Object3D
+  rest: Quaternion
+  pivot: Vector3
+  beamOffset?: Vector3
+  pixels: Map<number, MeshStandardMaterial[]>
+}
+
+export function CustomModel({ o, selected, onFixtureTilt }: {
+  o: Pick<BoxObj, 'model' | 'size' | 'color'>
+  selected: boolean
+  onFixtureTilt?: (rig: CustomFixtureTilt | undefined) => void
+}) {
   const config = o.model!
   const [model, setModel] = useState<Object3D>()
+  const [articulated, setArticulated] = useState(false)
   useEffect(() => {
     let live = true
+    const ownedMaterials: MeshStandardMaterial[] = []
     setModel(undefined)
-    void loadModel(config.asset).then((result) => { if (live) setModel(clone(result.model)) }).catch(() => {})
-    return () => { live = false }
-  }, [config.asset.id])
+    setArticulated(false)
+    void loadModel(config.asset).then((result) => {
+      if (!live) return
+      const instance = clone(result.model)
+      const joint = onFixtureTilt && instance.getObjectByName('Tilt')
+      if (joint) {
+        instance.updateMatrixWorld(true)
+        const pivot = instance.worldToLocal(joint.getWorldPosition(new Vector3()))
+        const marker = joint.getObjectByName('BeamOrigin')
+        const beamOffset = marker && instance.worldToLocal(marker.getWorldPosition(new Vector3())).sub(pivot)
+        const pixels = new Map<number, MeshStandardMaterial[]>()
+        joint.traverse((cell) => {
+          const index: unknown = cell.userData.openRigEmitterIndex
+          if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) return
+          cell.traverse((child) => {
+            if (!(child instanceof Mesh) || !(child.material instanceof MeshStandardMaterial) ||
+              child.material.name !== 'OpenRig Pixel LED') return
+            const material = child.material.clone()
+            child.material = material
+            ownedMaterials.push(material)
+            const surfaces = pixels.get(index) ?? []
+            surfaces.push(material)
+            pixels.set(index, surfaces)
+          })
+        })
+        onFixtureTilt?.({ joint, rest: joint.quaternion.clone(), pivot, beamOffset, pixels })
+        setArticulated(true)
+      }
+      setModel(instance)
+    }).catch(() => {})
+    return () => {
+      live = false
+      ownedMaterials.forEach((material) => material.dispose())
+      onFixtureTilt?.(undefined)
+    }
+  }, [config.asset.id, onFixtureTilt])
   const { size } = config.asset
   const origin = config.origin ?? { x: 0, y: 0, z: 0 }
+  const scale: [number, number, number] = articulated
+    ? [o.size.x / size.x, o.size.x / size.x, o.size.x / size.x]
+    : [o.size.x / size.x, o.size.y / size.y, o.size.z / size.z]
   return <>
-    {model ? <group position={[origin.x, origin.y, origin.z]} scale={[o.size.x / size.x, o.size.y / size.y, o.size.z / size.z]}>
+    {model ? <group position={[origin.x, origin.y, origin.z]} scale={scale}>
       <primitive object={model} dispose={null} />
     </group> : <mesh><boxGeometry args={[o.size.x, o.size.y, o.size.z]} /><meshStandardMaterial color={o.color} /></mesh>}
     {selected && <>

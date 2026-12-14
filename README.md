@@ -108,6 +108,13 @@ Open **Plot & Paperwork → Show paperwork → Production details** for individu
 - **Effects**: flames, low fog and confetti join lasers, cold sparks and CO2. Lasers bounce off mirror surfaces up to 8 times; spot beams reflect once.
 - **Light levels**: a false-colour lux map on the stage floor or on faces, from each fixture's IES file (load it in the Inspector) or its beam angle and estimated output.
 - **3D models**: import GLB, OBJ, FBX, COLLADA (.dae), 3DS and STL. Centimetre and millimetre files are scaled to metres.
+
+### Articulated fixture geometry
+
+With a fixture already placed, use **Lighting → Import geometry for matching fixtures…** to attach a GLB named after the fixture model. A node named <code>Tilt</code> rotates around its local X axis with the fixture beam. Keep the stationary housing outside that node and place the moving head under it. Add an empty <code>BeamOrigin</code> node under <code>Tilt</code> at the centre of the lens array to align the beams as the head tilts.
+
+To light the LED meshes directly, assign zero-based <code>openRigEmitterIndex</code> values in glTF node extras. The index follows the fixture's GDTF emitter order. Use a material named <code>OpenRig Pixel LED</code> on the diode meshes inside each tagged node. OpenRig gives each segment its own colour and intensity.
+
 - **Outdoor shows**: the real sun for the site, date and time, terrain to the horizon, and panorama or HDRI skies.
 - **Fixture schematic**: every fixture from above in its live colour; drag to select a group for cues and effects.
 - **Audience**: fill the seats with people for renders.
