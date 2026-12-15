@@ -1,11 +1,14 @@
 // Local, deterministic preliminary design. No network, AI service, or invented inventory.
 import type { BoxObj, FixtureObj, FixtureType, Project, SceneObj, SpeakerArrayObj, SpeakerType, TrussObj, TrussType, Vec3 } from '../lib/types'
-import type { SiteFeed } from './power'
-export type DesignSection = 'venue' | 'rigging' | 'focus' | 'lighting' | 'audio' | 'audience' | 'power'
-export type Regenerate = 'lighting' | 'audio' | 'audience' | 'power'
+import type { SiteFeed, PowerPlan } from './power'
+import type { LedPanel } from '../library/db/led'
+export type DesignSection = 'venue' | 'rigging' | 'focus' | 'lighting' | 'audio' | 'audience' | 'power' | 'led'
+export type Regenerate = 'lighting' | 'audio' | 'audience' | 'power' | 'led'
 export interface InventoryRow { typeId: string; quantity: number }
 export interface TrussRow extends InventoryRow { length: number }
 export interface FixtureRow extends InventoryRow { purpose: 'front wash' | 'special' | 'backlight' | 'audience'; watts?: number }
+export interface LedInventory { panelId: string; quantity: number; maxRows: number; processorId?: string }
+export type LedCreativeStyle = 'portal' | 'staggered' | 'wings'
 export interface FocusTarget { name: string; x: number; y: number; z: number }
 export interface DesignInput {
   name: string; venue: string; environment: 'indoor' | 'outdoor'; width: number; depth: number; height: number
@@ -16,15 +19,17 @@ export interface DesignInput {
   truss: TrussRow[]; existing: { typeId: string; length: number; x: number; y: number; z: number }[]
   fixtures: FixtureRow[]; speakers: InventoryRow[]; focuses: FocusTarget[]
   layout: 'none' | 'theatre' | 'banquet' | 'cocktail'; guests: number; tables: number; people: boolean
+  ledInventory?: LedInventory[]; creativeLed?: boolean; ledStyle?: LedCreativeStyle; fitPower?: boolean
   voltage: number; feeds: SiteFeed[]; additionalWatts: number
 }
 export interface AutoDesignRecord { input: DesignInput; generated: Record<string, { section: DesignSection; signature: string }>; warnings: string[] }
-export interface DesignCatalog { trusses: TrussType[]; fixtures: FixtureType[]; speakers: SpeakerType[] }
+export interface DesignCatalog { trusses: TrussType[]; fixtures: FixtureType[]; speakers: SpeakerType[]; ledPanels?: LedPanel[] }
 export const defaultDesign = (): DesignInput => ({
   name: 'Untitled Show', venue: '', environment: 'indoor', width: 20, depth: 30, height: 6,
   roomShape: 'rectangle', notchWidth: 4, notchDepth: 5,
   stageWidth: 8, stageDepth: 6, stageHeight: 1, structure: 'suspended', trim: 4.5, spanWidth: 8, spanDepth: 6,
   truss: [], existing: [], fixtures: [], speakers: [], focuses: [], layout: 'none', guests: 0, tables: 0, people: false,
+  ledInventory: [], creativeLed: false, ledStyle: 'portal', fitPower: true,
   voltage: 230, feeds: [], additionalWatts: 0
 })
 const v = (x: number, y: number, z: number): Vec3 => ({ x, y, z })
@@ -49,6 +54,7 @@ export function validateDesign(d: DesignInput, c: DesignCatalog): string[] {
   if (d.existing.length > 80 || d.existing.some(t => !c.trusses.some(s => s.id === t.typeId) || !checkNum(t.length,.1,30) || !checkNum(t.z,.1,d.height) || !insideRoom(d,t.x,t.y) || !insideRoom(d,t.x+t.length,t.y))) errors.push('Existing bars must fit within the room (X is the start of the span).')
   if (d.fixtures.some(r => !count(r.quantity) || !c.fixtures.some(f => f.id === r.typeId) || r.watts !== undefined && !checkNum(r.watts,1,100000)) || d.fixtures.reduce((n,r)=>n+r.quantity,0)>500) errors.push('Check fixture models, quantities (maximum 500 total) and watts.')
   if (d.speakers.some(r => !count(r.quantity,100) || !c.speakers.some(t=>t.id===r.typeId && t.kind!=='bumper')) || d.speakers.reduce((n,r)=>n+r.quantity,0)>100) errors.push('Check speaker models and cabinet quantities (maximum 100 total).')
+  if ((d.ledInventory??[]).length>20||(d.ledInventory??[]).some(r=>!count(r.quantity,2000)||!Number.isInteger(r.maxRows)||!checkNum(r.maxRows,1,30)||!c.ledPanels?.some(t=>t.id===r.panelId&&t.w>0&&t.h>0&&t.type!=='floor'))) errors.push('Check LED cabinet models, quantities and maximum rows. Floor-only panels require manual layout.')
   if (d.focuses.length > 80 || d.focuses.some(f=>!f.name.trim() || !insideRoom(d,f.x,f.y) || !checkNum(f.z,0,d.height))) errors.push('Check focus names and coordinates; targets must be within the room.')
   if (!count(d.guests,600) || !count(d.tables,100)) errors.push('Check guest and table counts (maximum 600 guests, 100 tables).')
   if (!checkNum(d.voltage,100,277) || !checkNum(d.additionalWatts,0,1000000) || d.feeds.length>50 || d.feeds.some(f=>!f.name.trim() || !checkNum(f.amps,1,630) || !insideRoom(d,f.x,f.y))) errors.push('Check site power voltage, feed names, locations and ratings.')
@@ -155,6 +161,55 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
     targets.forEach((f,i)=>add('focus','focus-'+i,{...base(id('focus-'+i),f.name,'Lighting',v(f.x,f.y,Math.min(f.z,d.height))),kind:'focus'}))
     if(d.fixtures.some(r=>r.purpose==='audience')) add('focus','audience-focus',{...base(id('audience-focus'),'Audience','Lighting',v(0,(stageFront-d.depth/2)/2,1.2)),kind:'focus'})
   } else warnings.push(...(previous?.warnings??[]).filter(w=>w.startsWith('Inventory')||w.includes('rigging capacity')||w.includes('structure is a geometry')))
+  // LED: exact physical cabinet grids, each model gets its own separate stage bay.
+  // Creative variants are separate native walls, not unsupported floating tiles.
+  if(active('led')){
+    const rows=(d.ledInventory??[]).filter(r=>r.quantity>0)
+    const width=d.stageWidth-.6, bay=width/Math.max(1,rows.length)
+    const rear=stageFront+d.stageDepth-.45
+    const deckTop=existingDeck?existingDeck.pos.z+existingDeck.size.z/2:d.stageHeight
+    rows.forEach((r,i)=>{
+      const panel=catalog.ledPanels?.find(p=>p.id===r.panelId)
+      if(!panel)return
+      const x0=-width/2+bay*i, centre=x0+bay/2
+      const roofHeight=Math.min(d.height, ...p.objects.filter((o):o is TrussObj=>o.kind==='truss'&&Math.abs(o.rot.y)<.01&&Math.abs(o.pos.y-rear)<1).map(o=>o.pos.z-(catalog.trusses.find(t=>t.id===o.typeId)?.depth??.3)/2-.5))
+      const maxRows=Math.max(0,Math.min(r.maxRows,panel.stackMax??r.maxRows,Math.floor((roofHeight-deckTop-.15)/panel.h)))
+      let remaining=r.quantity
+      const createWall=(key:string,label:string,cx:number,cy:number,space:number,wanted:number,maxR:number,angle:number)=>{
+        const colsMax=Math.max(0,Math.floor((space-.08)/panel.w))
+        let best={cols:0,rows:0,count:0,score:0}
+        for(let nr=1;nr<=Math.min(maxRows,maxR);nr++)for(let nc=1;nc<=colsMax;nc++){
+          const n=nc*nr
+          if(n>wanted||n>remaining)continue
+          const score=n*100+Math.min(5,nr)*.01+nc*.0001
+          if(score>best.score)best={cols:nc,rows:nr,count:n,score}
+        }
+        if(!best.count)return
+        const w=best.cols*panel.w,h=best.rows*panel.h
+        const wall=box(id(key),label+' • '+panel.name,'Video',v(cx,cy,deckTop+h/2),v(w,.12,h),'#161b23','screen')
+        wall.rot.z=angle;wall.led={panelId:panel.id,panelW:panel.w,panelH:panel.h,processorId:r.processorId,mount:'ground',maxW:panel.maxW,avgW:panel.avgW,kg:panel.kg}
+        wall.notes='Preliminary native LED cabinet layout. Verify stage load, compatible ground stack frames, rear bracing, push/pull, processing and power.'
+        const rad=angle*Math.PI/180, corners=[[-w/2,-.06],[-w/2,.06],[w/2,-.06],[w/2,.06]].map(([x,y])=>v(cx+x*Math.cos(rad)-y*Math.sin(rad),cy+x*Math.sin(rad)+y*Math.cos(rad),deckTop))
+        if(corners.some(q=>!insideRoom(d,q.x,q.y)||Math.abs(q.x)>d.stageWidth/2||q.y<stageFront||q.y>stageFront+d.stageDepth))return
+        add('led',key,wall);remaining-=best.count
+      }
+      if(!d.creativeLed||bay<2*panel.w+.65){
+        createWall('led-'+i+'-0','Main LED '+(i+1),centre,rear,bay-.18,remaining,maxRows,0)
+        if(d.creativeLed)warnings.push(panel.name+': bay too narrow for split layout; retained one wall.')
+      }else{
+        const style=d.ledStyle??'portal'
+        const gap=Math.max(.38,panel.w*.65)
+        const left=style==='staggered'?(bay-gap)*.62:(bay-gap)/2,right=bay-gap-left
+        const first=style==='staggered'?Math.ceil(r.quantity*.65):Math.ceil(r.quantity/2)
+        const maxRight=style==='staggered'?Math.max(1,maxRows-1):maxRows
+        const wing=style==='wings'
+        createWall('led-'+i+'-0',style==='staggered'?'Offset LED A':'Left LED tower',x0+left/2,rear-(wing?.3:0),left,first,maxRows,wing?15:0)
+        createWall('led-'+i+'-1',style==='staggered'?'Offset LED B':'Right LED tower',x0+left+gap+right/2,rear-(style==='staggered'?.38:wing?.3:0),right,remaining,maxRight,wing?-15:0)
+      }
+      if(remaining)warnings.push(panel.name+': '+remaining+' of '+r.quantity+' cabinets not placed; available width, height and creative spacing limit the grid.')
+      warnings.push(panel.name+': cabinet geometry is not a certified ground-stack configuration. Verify rig hardware, stage capacity and placement; processing and mains are preliminary.')
+    })
+  }
   // Candidate stations share the native truss origin convention. Actual chord attachment is resolved by the native editor.
   if(active('lighting')) {
     const bars=p.objects.filter((o):o is TrussObj=>o.kind==='truss'&&!o.piece&&Math.abs(o.rot.x)<.01&&Math.abs(o.rot.y)<.01&&Math.abs(o.rot.z)<.01&&o.pos.z>d.stageHeight+.8)
@@ -244,6 +299,47 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
     if(d.feeds.length)warnings.push('Site outlets and distro locations are indicative. Verify source positions and supply independence.')
     if(!d.feeds.length)warnings.push('No site supply specified. All electrical loads are unassigned until verified feeds are entered.')
   }
+  const requestedLed = new Map<string,number>()
+  for(const row of d.ledInventory??[]) requestedLed.set(row.panelId,(requestedLed.get(row.panelId)??0)+row.quantity)
+  for(const [panelId,qty] of requestedLed){
+    const panel=catalog.ledPanels?.find(p=>p.id===panelId)
+    if(!panel)continue
+    const deployed = p.objects.reduce((n,o)=>n+(o.kind==='box'&&o.led?.panelId===panelId?Math.max(0,Math.round(o.size.x/(o.led.panelW??panel.w))*Math.round(o.size.z/(o.led.panelH??panel.h))-(o.led.hidden?.length??0)):0),0)
+    if(deployed>qty)warnings.push(panel.name+': retained or manually added LED walls exceed entered stock ('+deployed+' / '+qty+').')
+  }
   p.autoDesign={input:d,generated,warnings:[...new Set(warnings)]}
   return p
+}
+
+/** Optional fit pass. Use the native power allocation; omit only new, wholly unassigned
+ * generated devices and walls. Never silently remove an existing/locked project object. */
+export function fitGeneratedPower(p: Project, plan: (p: Project) => PowerPlan, originalIds: ReadonlySet<string> = new Set(), section?: Regenerate): PowerPlan {
+  let result=plan(p)
+  if(!p.autoDesign?.input.fitPower||!p.autoDesign.input.feeds.length)return result
+  const removed:string[]=[], reduced=new Map<string,number>()
+  for(let i=0;i<600;i++){
+    const unassigned=new Set(result.unassigned.filter(l=>!l.planOnly).map(l=>l.id))
+    const candidate=p.objects.find(o=>{
+      const info=p.autoDesign!.generated[o.id]
+      return unassigned.has(o.id)&&!originalIds.has(o.id)&&!o.locked&&info&&(!section||section===info.section)&&
+        (o.kind==='fixture'||o.kind==='speaker'||o.kind==='box'&&!!o.led)
+    })
+    if(!candidate)break
+    if(candidate.kind==='box'&&candidate.led?.panelW&&candidate.led.panelH&&!candidate.led.hidden?.length){
+      const pw=candidate.led.panelW,ph=candidate.led.panelH,cols=Math.round(candidate.size.x/pw),rows=Math.round(candidate.size.z/ph)
+      if(cols>1||rows>1){
+        if(cols>1&&(cols>=rows||rows===1)){candidate.size.x-=pw;reduced.set(candidate.name,(reduced.get(candidate.name)??0)+rows)}
+        else {candidate.size.z-=ph;candidate.pos.z-=ph/2;reduced.set(candidate.name,(reduced.get(candidate.name)??0)+cols)}
+        p.autoDesign.generated[candidate.id].signature=objectSignature(candidate)
+        result=plan(p);continue
+      }
+    }
+    removed.push(candidate.name)
+    p.objects=p.objects.filter(o=>o.id!==candidate.id)
+    delete p.autoDesign.generated[candidate.id]
+    result=plan(p)
+  }
+  if(reduced.size)p.autoDesign.warnings.push('Reduced LED cabinet grids to fit site power: '+[...reduced].map(([name,n])=>name+' (−'+n+' cabinets)').join(', ')+'.')
+  if(removed.length)p.autoDesign.warnings.push('Removed '+removed.length+' generated object(s) to fit the known site power budget: '+removed.join(', ')+'. Review reduced lighting / LED / audio coverage.')
+  return result
 }

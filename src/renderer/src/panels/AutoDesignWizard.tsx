@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { WandSparkles, Plus, Trash2, ChevronLeft, ChevronRight } from 'lucide-react'
-import { defaultDesign, generateDesign, objectSignature, type DesignInput, type Regenerate } from '../engine/autoDesign'
+import { defaultDesign, generateDesign, fitGeneratedPower, objectSignature, type DesignInput, type Regenerate } from '../engine/autoDesign'
 import { circuitNames, planPower, type SiteFeed } from '../engine/power'
 import { aimAngles } from '../engine/focusPalettes'
 import { syncChordMounts } from '../engine/trussChords'
@@ -14,17 +14,44 @@ import type { Project } from '../lib/types'
 import { GENERIC_FIXTURES, SPEAKER_TYPES, TRUSS_TYPES } from '../library/builtin'
 import { DB_FIXTURES } from '../library/db/fixtures'
 import { DISTRO_PROFILES } from '../library/db/powerEquipment'
+import { LED_PANELS } from '../library/power'
+import { LED_PROCESSORS } from '../library/db/led'
+import { ledBuild, elecOf } from '../engine/led'
 import { Field, Modal, Num } from './ui'
 const STEPS = ['Venue & stage','Structure','Equipment & focus','Audience','Site power','Review']
-const sections: {key:Regenerate; label:string; step:number}[] = [{key:'lighting',label:'Lighting',step:2},{key:'audio',label:'Audio',step:2},{key:'audience',label:'Audience',step:3},{key:'power',label:'Site power',step:4}]
+const sections: {key:Regenerate; label:string; step:number}[] = [{key:'lighting',label:'Lighting',step:2},{key:'audio',label:'Audio',step:2},{key:'led',label:'LED walls',step:2},{key:'audience',label:'Audience',step:3},{key:'power',label:'Site power',step:4}]
 const uniqueById = <T extends {id:string}>(rows:T[]) => [...new Map(rows.map(r=>[r.id,r])).values()]
 function Row({children,remove}:{children:ReactNode;remove:()=>void}) {
   return <div className="ad-row">{children}<button className="btn small ad-remove" aria-label="Remove row" onClick={remove}><Trash2 size={14}/></button></div>
 }
+function PlanPreview({project, input}:{project:Project;input:DesignInput}) {
+  const width=input.width, depth=input.depth, scale=Math.min(580/width,270/depth)
+  const sx=(x:number)=>320+x*scale, sy=(y:number)=>150-y*scale
+  const col={stage:'#8295ad',led:'#c06be2',truss:'#e0af56',fixture:'#56b5f0',speaker:'#5cc797',focus:'#f1d879',chair:'#9ba9b7'}
+  return <div className="ad-plan">
+    <svg viewBox="0 0 640 300" role="img" aria-label="Generated top-down production plot">
+      <rect x={sx(-width/2)} y={sy(depth/2)} width={width*scale} height={depth*scale} rx="2" fill="var(--panel)" stroke="var(--line-2)" strokeDasharray="4 3"/>
+      {input.roomShape==='L'&&<rect x={sx(width/2-input.notchWidth)} y={sy(-depth/2+input.notchDepth)} width={input.notchWidth*scale} height={input.notchDepth*scale} fill="var(--panel-2)" stroke="var(--line-2)"/>}
+      {project.objects.filter(o=>o.kind==='box'&&o.role==='deck').map(o=>o.kind==='box'&&<rect key={o.id} x={sx(o.pos.x-o.size.x/2)} y={sy(o.pos.y+o.size.y/2)} width={o.size.x*scale} height={o.size.y*scale} fill={col.stage} opacity=".55" stroke={col.stage}/>)}
+      {project.objects.map(o=>{
+        if(o.kind==='truss'){
+          const angle=o.rot.z*Math.PI/180,vertical=Math.abs(o.rot.y)>45
+          if(vertical)return <circle key={o.id} cx={sx(o.pos.x)} cy={sy(o.pos.y)} r="3" fill={col.truss}/>
+          return <line key={o.id} x1={sx(o.pos.x)} y1={sy(o.pos.y)} x2={sx(o.pos.x+o.length*Math.cos(angle))} y2={sy(o.pos.y+o.length*Math.sin(angle))} stroke={col.truss} strokeWidth="2.7"/>
+        }
+        if(o.kind==='box'&&o.led)return <g key={o.id} transform={`translate(${sx(o.pos.x)} ${sy(o.pos.y)}) rotate(${-o.rot.z})`}><rect x={-o.size.x*scale/2} y="-3" width={o.size.x*scale} height="6" rx="1" fill={col.led}/><title>{o.name}</title></g>
+        if(o.kind==='fixture'||o.kind==='speaker'||o.kind==='focus'||o.kind==='box'&&o.venueModel?.kind==='banquet-chair')return <circle key={o.id} cx={sx(o.pos.x)} cy={sy(o.pos.y)} r={o.kind==='speaker'?4:o.kind==='focus'?3:o.kind==='fixture'?2.5:1.5} fill={o.kind==='box'?col.chair:col[o.kind]}/>
+        return null
+      })}
+      <text x="320" y="292" textAnchor="middle" fill="var(--text-dim)" fontSize="10">Audience / front of house</text>
+    </svg>
+    <div className="ad-plan-key">{Object.entries(col).filter(([k])=>k!=='chair').map(([k,v])=><span key={k}><i style={{background:v}}/>{k==='led'?'LED wall':k}</span>)}</div>
+  </div>
+}
 function Add({children,onClick}:{children:ReactNode;onClick:()=>void}) {return <button className="btn small" onClick={onClick}><Plus size={13}/>{children}</button>}
 export function AutoDesignWizard({onClose}:{onClose:()=>void}) {
   const project=useStore(s=>s.project), library=useStore(s=>s.library)
-  const [d,setD]=useState<DesignInput>(()=>structuredClone(project.autoDesign?.input??defaultDesign()))
+  const [d,setD]=useState<DesignInput>(()=>structuredClone({...defaultDesign(),...project.autoDesign?.input}))
   const [step,setStep]=useState(0)
   const [mode,setMode]=useState<Regenerate|''>('')
   const [templates,setTemplates]=useState<VenueTemplate[]>([])
@@ -32,20 +59,20 @@ export function AutoDesignWizard({onClose}:{onClose:()=>void}) {
   const [draft,setDraft]=useState< {project:Project; source:Project; power:ReturnType<typeof planPower>; checks:string[]; sight:string} >()
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
-  const catalog=useMemo(()=>({trusses:TRUSS_TYPES,fixtures:uniqueById([...GENERIC_FIXTURES,...DB_FIXTURES,...library.gdtfFiles,...Object.values(project.fixtureTypes)]),speakers:uniqueById([...SPEAKER_TYPES,...library.userSpeakers]).filter(s=>s.kind!=='bumper')}),[library,project.fixtureTypes])
+  const catalog=useMemo(()=>({trusses:TRUSS_TYPES,fixtures:uniqueById([...GENERIC_FIXTURES,...DB_FIXTURES,...library.gdtfFiles,...Object.values(project.fixtureTypes)]),speakers:uniqueById([...SPEAKER_TYPES,...library.userSpeakers]).filter(s=>s.kind!=='bumper'),ledPanels:LED_PANELS.filter(p=>p.type!=='floor'&&p.type!=='flex')}),[library,project.fixtureTypes])
   useEffect(()=>{let alive=true;void window.api.libLoad('venue-templates').then(data=>{if(alive&&Array.isArray(data))setTemplates(data)}).catch(()=>{});return()=>{alive=false}},[])
   const set=(patch:Partial<DesignInput>)=>{setD(p=>({...p,...patch}));setDraft(undefined);setError('')}
   const num=(label:string,key:keyof DesignInput,min=0,max=250,unit='m')=><Field label={label}><Num value={d[key] as number} min={min} max={max} unit={unit} step={unit==='m'?.1:1} onChange={x=>set({[key]:x})}/></Field>
-  const inputRow=<K extends 'truss'|'existing'|'fixtures'|'speakers'|'focuses'|'feeds'>(key:K,i:number,patch:Partial<DesignInput[K][number]>)=>set({[key]:d[key].map((r,j)=>j===i?{...r,...patch}:r)})
-  const removeRow=(key:'truss'|'existing'|'fixtures'|'speakers'|'focuses'|'feeds',i:number)=>set({[key]:d[key].filter((_,j)=>j!==i)})
+  const inputRow=<K extends 'truss'|'existing'|'fixtures'|'speakers'|'focuses'|'feeds'|'ledInventory'>(key:K,i:number,patch:Partial<NonNullable<DesignInput[K]>[number]>)=>set({[key]:(d[key]??[]).map((r,j)=>j===i?{...r,...patch}:r)})
+  const removeRow=(key:'truss'|'existing'|'fixtures'|'speakers'|'focuses'|'feeds'|'ledInventory',i:number)=>set({[key]:(d[key]??[]).filter((_,j)=>j!==i)})
   const trussSelect=(value:string,change:(v:string)=>void)=><select value={value} onChange={e=>change(e.target.value)}>{catalog.trusses.map(t=><option key={t.id} value={t.id}>{t.maker} {t.model}</option>)}</select>
   const chooseTemplate=(value:string)=>{
     setTemplateId(value);const t=templates.find(t=>t.id===value)
-    if(t) set({venue:t.name,...t.designVenue,structure:'house'})
+    if(t) set({venue:t.name,...t.designVenue,structure:t.designVenue?.environment==='outdoor'?'ground-support':'house',feeds:structuredClone(t.siteFeeds??[]),voltage:t.voltage??d.voltage})
   }
   const switchMode=(value:Regenerate|'')=>{
     setMode(value);setStep(value?sections.find(s=>s.key===value)!.step:0);setDraft(undefined);setError('')
-    if(value&&project.autoDesign)setD(structuredClone(project.autoDesign.input))
+    if(value&&project.autoDesign)setD(structuredClone({...defaultDesign(),...project.autoDesign.input}))
   }
   const preview=()=>{
     setError('');setBusy(true)
@@ -61,7 +88,10 @@ export function AutoDesignWizard({onClose}:{onClose:()=>void}) {
         if(f.kind==='fixture'&&f.focusId){const focus=result.objects.find(o=>o.id===f.focusId);if(focus)Object.assign(f,aimAngles(f,focus.pos))}
         info.signature=objectSignature(f)
       }
-      const power=planPower(result), names=circuitNames(power)
+      const protectedIds=new Set(seed.objects.filter(o=>!mode||o.locked||!seed.autoDesign?.generated[o.id]||objectSignature(o)!==seed.autoDesign.generated[o.id].signature).map(o=>o.id))
+      const power=fitGeneratedPower(result,planPower,protectedIds,mode||undefined), names=circuitNames(power)
+      const ledWarnings=result.objects.flatMap(o=>o.kind==='box'&&o.led?ledBuild(o,elecOf(result.power))?.warnings??[]:[])
+      result.autoDesign!.warnings.push(...ledWarnings)
       for(const o of result.objects) if(o.kind==='fixture'||o.kind==='speaker')o.circuit=names[o.id]
       if(!mode) for(const distro of power.distros){
         const marker=result.objects.find(o=>o.id.startsWith('auto-design-feed-')&&o.name===distro.name)
@@ -101,19 +131,26 @@ export function AutoDesignWizard({onClose}:{onClose:()=>void}) {
     {step===1&&<div className="section"><h4>Structure configuration</h4><div className="ad-fields"><Field label="Build type"><select value={d.structure} onChange={e=>set({structure:e.target.value as DesignInput['structure']})}>{[['house','Existing house truss only'],['suspended','Suspended front/rear spans'],['goalpost','Goalpost'],['ground-support','Four-leg ground support'],['uprights','Individual uprights'],['roof','Roof frame concept']].filter(([v])=>d.environment==='indoor'||!['house','suspended'].includes(v)).map(([v,l])=><option value={v} key={v}>{l}</option>)}</select></Field>{num('Trim height','trim',.1)}{num('Span width','spanWidth',.1)}{num('Span depth','spanDepth',.1)}</div>
       <h4>Available truss sections</h4>{d.truss.map((r,i)=><Row key={i} remove={()=>removeRow('truss',i)}><Field label="Series">{trussSelect(r.typeId,x=>inputRow('truss',i,{typeId:x}))}</Field><Field label="Length"><Num value={r.length} min={.1} max={30} unit="m" onChange={length=>inputRow('truss',i,{length})}/></Field><Field label="Quantity"><Num value={r.quantity} min={0} max={100} onChange={quantity=>inputRow('truss',i,{quantity:Math.round(quantity)})}/></Field></Row>)}<Add onClick={()=>set({truss:[...d.truss,{typeId:catalog.trusses[0].id,length:2,quantity:4}]})}>Add stock row</Add>
       <h4>Permanent venue trusses</h4>{d.existing.map((r,i)=><Row key={i} remove={()=>removeRow('existing',i)}><Field label="Series">{trussSelect(r.typeId,x=>inputRow('existing',i,{typeId:x}))}</Field>{(['length','x','y','z'] as const).map(k=><Field key={k} label={k==='x'?'Start X':k.toUpperCase()}><Num value={r[k]} unit="m" onChange={x=>inputRow('existing',i,{[k]:x})}/></Field>)}</Row>)}<Add onClick={()=>set({existing:[...d.existing,{typeId:catalog.trusses[0].id,length:d.stageWidth,x:-d.stageWidth/2,y:d.depth/2-d.stageDepth,z:d.trim}]})}>Add existing truss</Add><p className="hint">Exact-length, same-series span proposals only. No structural, ballast or rigging certification is implied.</p></div>}
-    {step===2&&<div className="section">{mode!=='audio'&&<><h4>Lighting inventory</h4>{d.fixtures.map((r,i)=><Row key={i} remove={()=>removeRow('fixtures',i)}><Field label="Fixture model"><select value={r.typeId} onChange={e=>inputRow('fixtures',i,{typeId:e.target.value})}>{catalog.fixtures.map(f=><option key={f.id} value={f.id}>{f.manufacturer} {f.name}</option>)}</select></Field><Field label="Quantity"><Num value={r.quantity} min={0} max={500} onChange={quantity=>inputRow('fixtures',i,{quantity:Math.round(quantity)})}/></Field><Field label="Purpose"><select value={r.purpose} onChange={e=>inputRow('fixtures',i,{purpose:e.target.value as typeof r.purpose})}>{['front wash','special','backlight','audience'].map(x=><option key={x}>{x}</option>)}</select></Field><Field label="Watts override (0 = catalogue)"><Num value={r.watts??0} min={0} max={100000} onChange={watts=>inputRow('fixtures',i,{watts:watts||undefined})}/></Field></Row>)}<Add onClick={()=>set({fixtures:[...d.fixtures,{typeId:catalog.fixtures[0].id,quantity:6,purpose:'front wash'}]})}>Add fixtures</Add>
+    {step===2&&<div className="section">{mode!=='audio'&&mode!=='led'&&<><h4>Lighting inventory</h4>{d.fixtures.map((r,i)=><Row key={i} remove={()=>removeRow('fixtures',i)}><Field label="Fixture model"><select value={r.typeId} onChange={e=>inputRow('fixtures',i,{typeId:e.target.value})}>{catalog.fixtures.map(f=><option key={f.id} value={f.id}>{f.manufacturer} {f.name}</option>)}</select></Field><Field label="Quantity"><Num value={r.quantity} min={0} max={500} onChange={quantity=>inputRow('fixtures',i,{quantity:Math.round(quantity)})}/></Field><Field label="Purpose"><select value={r.purpose} onChange={e=>inputRow('fixtures',i,{purpose:e.target.value as typeof r.purpose})}>{['front wash','special','backlight','audience'].map(x=><option key={x}>{x}</option>)}</select></Field><Field label="Watts override (0 = catalogue)"><Num value={r.watts??0} min={0} max={100000} onChange={watts=>inputRow('fixtures',i,{watts:watts||undefined})}/></Field></Row>)}<Add onClick={()=>set({fixtures:[...d.fixtures,{typeId:catalog.fixtures[0].id,quantity:6,purpose:'front wash'}]})}>Add fixtures</Add>
       {!mode&&<><h4>Focus points (optional)</h4><p className="hint">Enter stage coordinates in metres; if blank, three stage focus points are generated.</p>{d.focuses.map((r,i)=><Row key={i} remove={()=>removeRow('focuses',i)}><Field label="Focus name"><input value={r.name} onChange={e=>inputRow('focuses',i,{name:e.target.value})}/></Field>{(['x','y','z'] as const).map(k=><Field key={k} label={k.toUpperCase()}><Num value={r[k]} unit="m" onChange={x=>inputRow('focuses',i,{[k]:x})}/></Field>)}</Row>)}<Add onClick={()=>set({focuses:[...d.focuses,{name:'Focus '+(d.focuses.length+1),x:0,y:d.depth/2-d.stageDepth/2-.5,z:d.stageHeight+1}]})}>Add focus</Add></>}</>}
-      {mode!=='lighting'&&<><h4>Audio inventory</h4>{d.speakers.map((r,i)=><Row key={i} remove={()=>removeRow('speakers',i)}><Field label="Speaker model"><select value={r.typeId} onChange={e=>inputRow('speakers',i,{typeId:e.target.value})}>{catalog.speakers.map(t=><option key={t.id} value={t.id}>{t.maker} {t.model}</option>)}</select></Field><Field label="Cabinets"><Num value={r.quantity} min={0} max={100} onChange={quantity=>inputRow('speakers',i,{quantity:Math.round(quantity)})}/></Field></Row>)}<Add onClick={()=>set({speakers:[...d.speakers,{typeId:catalog.speakers[0].id,quantity:2}]})}>Add speakers</Add><p className="hint">Preliminary ground placement only. Use native audio tools for flown arrays, exact coverage and amplifier mapping.</p></>}</div>}
+      {mode!=='lighting'&&mode!=='led'&&<><h4>Audio inventory</h4>{d.speakers.map((r,i)=><Row key={i} remove={()=>removeRow('speakers',i)}><Field label="Speaker model"><select value={r.typeId} onChange={e=>inputRow('speakers',i,{typeId:e.target.value})}>{catalog.speakers.map(t=><option key={t.id} value={t.id}>{t.maker} {t.model}</option>)}</select></Field><Field label="Cabinets"><Num value={r.quantity} min={0} max={100} onChange={quantity=>inputRow('speakers',i,{quantity:Math.round(quantity)})}/></Field></Row>)}<Add onClick={()=>set({speakers:[...d.speakers,{typeId:catalog.speakers[0].id,quantity:2}]})}>Add speakers</Add><p className="hint">Preliminary ground placement only. Use native audio tools for flown arrays, exact coverage and amplifier mapping.</p></>}
+      {(!mode||mode==='led')&&<><h4>LED wall inventory</h4><p className="hint">Select the actual cabinet model, available panels and maximum proposed rows. The wizard builds editable native LED walls, with cabinet counts, pixel dimensions and power from the local catalogue.</p>
+      {(d.ledInventory??[]).map((r,i)=><Row key={i} remove={()=>removeRow('ledInventory',i)}><Field label="Panel model"><select value={r.panelId} onChange={e=>inputRow('ledInventory',i,{panelId:e.target.value})}>{catalog.ledPanels.map(p=><option key={p.id} value={p.id}>{p.maker} {p.name} · {p.w} × {p.h} m</option>)}</select></Field><Field label="Cabinets"><Num value={r.quantity} min={0} max={2000} onChange={quantity=>inputRow('ledInventory',i,{quantity:Math.round(quantity)})}/></Field><Field label="Max rows"><Num value={r.maxRows} min={1} max={30} onChange={maxRows=>inputRow('ledInventory',i,{maxRows:Math.round(maxRows)})}/></Field><Field label="Processor"><select value={r.processorId??''} onChange={e=>inputRow('ledInventory',i,{processorId:e.target.value||undefined})}><option value="">Catalogue suggestion (verify)</option>{LED_PROCESSORS.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></Field></Row>)}
+      <Add onClick={()=>set({ledInventory:[...(d.ledInventory??[]),{panelId:catalog.ledPanels[0].id,quantity:32,maxRows:4}]})}>Add LED panels</Add>
+      <div className="ad-led-mode"><button className={'btn '+(!d.creativeLed?'primary':'')} onClick={()=>set({creativeLed:false})}>Conventional LED layout</button><button className={'btn '+(d.creativeLed?'primary':'')} onClick={()=>set({creativeLed:true})}><WandSparkles size={15}/>Creative LED Design</button></div>
+      {d.creativeLed&&<Field label="Creative arrangement"><select value={d.ledStyle??'portal'} onChange={e=>set({ledStyle:e.target.value as DesignInput['ledStyle']})}><option value="portal">Split portal • central negative space</option><option value="staggered">Asymmetric offset walls</option><option value="wings">Angled side wings</option></select></Field>}
+      <p className="hint">Creative options keep panels on the stage, use complete cabinet grids, and respect the selected size and inventory. Ground stack hardware, sightlines and actual installation still require review.</p></>}</div>}
     {step===3&&<div className="section"><h4>Audience & furniture</h4><div className="ad-fields"><Field label="Layout"><select value={d.layout} onChange={e=>set({layout:e.target.value as DesignInput['layout']})}>{['none','theatre','banquet','cocktail'].map(x=><option key={x}>{x}</option>)}</select></Field>{num('Guests','guests',0,600,'')}{d.layout!=='theatre'&&num('Tables','tables',0,100,'')}</div><label className="chk"><input type="checkbox" checked={d.people} onChange={e=>set({people:e.target.checked})}/> Add people as visual proxies</label></div>}
-    {step===4&&<div className="section"><h4>Available independent site supplies</h4><div className="ad-fields">{num('Phase-to-neutral voltage','voltage',100,277,'V')}{num('Other mains demand (amps, video, etc.)','additionalWatts',0,1000000,'W')}</div>
+    {step===4&&<div className="section"><h4>Available independent site supplies</h4><label className="chk"><input type="checkbox" checked={d.fitPower??true} onChange={e=>set({fitPower:e.target.checked})}/> Fit generated equipment to known site power (omit unassigned new fixtures, speakers or LED walls and report reductions)</label><div className="ad-fields">{num('Phase-to-neutral voltage','voltage',100,277,'V')}{num('Other mains demand (amps, video, etc.)','additionalWatts',0,1000000,'W')}</div>
       {d.feeds.map((r,i)=><Row key={i} remove={()=>removeRow('feeds',i)}><Field label="Feed name"><input value={r.name} onChange={e=>inputRow('feeds',i,{name:e.target.value})}/></Field><Field label="Amps / phase"><Num value={r.amps} unit="A" min={1} max={630} onChange={amps=>inputRow('feeds',i,{amps})}/></Field><Field label="Phase"><select value={r.phase} onChange={e=>inputRow('feeds',i,{phase:e.target.value as SiteFeed['phase']})}>{['L1','L2','L3','three'].map(ph=><option key={ph} value={ph}>{ph==='three'?'3-phase':ph}</option>)}</select></Field><Field label="Connector"><select value={r.connector} onChange={e=>inputRow('feeds',i,{connector:e.target.value as SiteFeed['connector']})}><option value="outlet">Direct outlet</option><option value="iec">IEC 3-phase</option><option value="powerlock">Powerlock</option><option value="other">Other / unverified</option></select></Field>{r.phase==='three'&&<Field label="Available distro"><select value={r.distroProfileId??''} onChange={e=>inputRow('feeds',i,{distroProfileId:(e.target.value||undefined) as SiteFeed['distroProfileId']})}><option value="">None / unverified</option>{DISTRO_PROFILES.filter(p=>p.amps===r.amps&&(p.id.startsWith('ce')?r.connector==='iec':r.connector==='powerlock')).map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></Field>}{(['x','y'] as const).map(k=><Field key={k} label={k.toUpperCase()}><Num value={r[k]} unit="m" onChange={x=>inputRow('feeds',i,{[k]:x})}/></Field>)}</Row>)}
       <Add onClick={()=>set({feeds:[...d.feeds,{name:'Feed '+(d.feeds.length+1),amps:32,phase:'three',connector:'iec',x:0,y:0}]})}>Add site socket</Add><p className="hint">Each row must be an independently verified supply; do not duplicate outlets sharing an upstream breaker. A 3-phase feed only supplies a matching selected distro. No overflow distros are invented. Electrical ratings and protection must be professionally checked.</p></div>}
     {step===5&&<div className="section"><h4>Design review</h4>{!draft?<p>Generate a preview to see inventory shortfalls, power allocation and native checks before opening the editor.</p>:<>
-      <div className="ad-stats">{[['Objects',draft.project.objects.length],['Distros',draft.power.distros.length],['Unpowered loads',draft.power.unassigned.length],['Unknown demand',draft.power.unknown.length]].map(([l,n])=><div key={l}><b>{n}</b><span>{l}</span></div>)}</div>
+      <PlanPreview project={draft.project} input={draft.project.autoDesign!.input}/><div className="ad-stats">{[['Objects',draft.project.objects.length],['Distros',draft.power.distros.length],['Unpowered loads',draft.power.unassigned.length],['Unknown demand',draft.power.unknown.length],['LED cabinets',draft.project.objects.reduce((n,o)=>n+(o.kind==='box'&&o.led?(ledBuild(o,elecOf(draft.project.power))?.n??0):0),0)]].map(([l,n])=><div key={l}><b>{n}</b><span>{l}</span></div>)}</div>
       <p>{Math.round(draft.power.totals.watts).toLocaleString()} W estimated known demand · {draft.sight}</p>
       {draft.power.distros.map(d=><p key={d.name}>{d.name}: {(['L1','L2','L3'] as const).map(ph=>ph+' '+d.phaseA[ph].toFixed(1)+' A').join(' / ')} · {d.capA.toFixed(1)} A planning limit per phase</p>)}
       {draft.power.unassigned.length>0&&<details><summary>Equipment without power allocation</summary><ul className="ad-warnings">{draft.power.unassigned.map((l,i)=><li key={i}>{l.name} · {l.amps.toFixed(1)} A estimated</li>)}</ul></details>}
       {draft.power.unassigned.length>0&&<p className="ad-alert">Power capacity is insufficient. Unassigned equipment remains unpowered in the draft. Reduce equipment demand or revise verified supplies before installation.</p>}
+      {d.creativeLed&&<button className="btn" onClick={()=>{setDraft(undefined);setStep(2)}}><WandSparkles size={14}/>Try another creative LED arrangement</button>}
       <h4>Review items (not a safety approval)</h4><ul className="ad-warnings">{[...draft.project.autoDesign!.warnings,...draft.power.warnings,...draft.checks].map((w,i)=><li key={i}>{w}</li>)}</ul>
       <p className="hint">All generated objects are native, editable objects. Locked and manually changed generated objects are retained on selective regeneration. Open the normal plot, power, cable, focus, structural and paperwork tools for detailed review.</p></>}</div>}
     {error&&<p role="alert" className="ad-alert">{error}</p>}

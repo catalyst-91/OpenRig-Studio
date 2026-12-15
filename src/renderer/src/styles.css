@@ -790,3 +790,11 @@ table.keys td:first-child { width: 150px; }
 [data-theme="light"] .btn.primary:hover { background:#1f6098; }
 [data-theme="light"] .li,[data-theme="light"] .grid-table td { border-color:var(--line); }
 [data-theme="light"] ::-webkit-scrollbar-thumb { background:#afbac8; }
+.ad-led-mode { display:flex; gap:8px; flex-wrap:wrap; margin:14px 0; }
+.ad-led-mode .btn { padding:9px 12px; display:inline-flex; align-items:center; gap:6px; }
+.ad-stats { grid-template-columns:repeat(auto-fit,minmax(115px,1fr)); }
+.ad-plan { background:var(--panel-2); border:1px solid var(--line); border-radius:7px; margin-bottom:12px; padding:7px; }
+.ad-plan svg { display:block; width:100%; max-height:280px; }
+.ad-plan-key { display:flex; gap:13px; justify-content:center; flex-wrap:wrap; color:var(--text-dim); font-size:11px; }
+.ad-plan-key span { display:flex; align-items:center; gap:5px; text-transform:capitalize; }
+.ad-plan-key i { width:9px; height:9px; border-radius:2px; }
