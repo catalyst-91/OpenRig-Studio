@@ -1,0 +1,27 @@
+name: Smart production desktop test
+on:
+  push:
+    branches: ['feature/offline-auto-design-wizard']
+  workflow_dispatch:
+jobs:
+  desktop-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Exercise real Electron desktop UI
+        run: xvfb-run -a --server-args="-screen 0 1920x1080x24" node scripts/desktop-smart-smoke.cjs
+      - name: Save screenshots and desktop logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openrig-smart-desktop-smoke
+          path: desktop-smoke/
+          if-no-files-found: warn
+          retention-days: 14
