@@ -12,6 +12,8 @@ export interface FixtureRow extends InventoryRow { purpose: 'front wash' | 'spec
 export interface LedInventory { panelId: string; quantity: number; maxRows: number; processorId?: string }
 export type LedCreativeStyle = 'portal' | 'staggered' | 'wings'
 export interface FocusTarget { name: string; x: number; y: number; z: number }
+export interface InfrastructureDevice { id:string; name:string; kind:'switch'|'node'|'stagebox'|'amp'|'processor'|'console'; watts:number; x:number; y:number; ports:string; channels:number }
+export interface InfrastructureLink { id:string; from:string; to:string; kind:'Network'|'Fibre'|'DMX'|'Audio'; output:string; input:string; backup:boolean }
 export interface DesignInput {
   name: string; venue: string; environment: 'indoor' | 'outdoor'; width: number; depth: number; height: number
   roomShape: 'rectangle' | 'L'; notchWidth: number; notchDepth: number
@@ -23,7 +25,7 @@ export interface DesignInput {
   layout: 'none' | 'theatre' | 'banquet' | 'cocktail' | 'standing' | 'classroom'; guests: number; tables: number; people: boolean
   ledInventory?: LedInventory[]; creativeLed?: boolean; ledStyle?: LedCreativeStyle; fitPower?: boolean
   voltage: number; feeds: SiteFeed[]; additionalWatts: number
-  smart?: SmartOptions; scenic?: {name:string; width:number; depth:number; height:number; quantity:number}[]
+  smart?: SmartOptions; devices?: InfrastructureDevice[]; signals?: InfrastructureLink[]; scenic?: {name:string; width:number; depth:number; height:number; quantity:number}[]
 }
 export interface AutoDesignRecord { input: DesignInput; generated: Record<string, { section: DesignSection; signature: string }>; warnings: string[] }
 export interface DesignCatalog { trusses: TrussType[]; fixtures: FixtureType[]; speakers: SpeakerType[]; ledPanels?: LedPanel[] }
@@ -63,7 +65,31 @@ export function validateDesign(d: DesignInput, c: DesignCatalog): string[] {
   if (!checkNum(d.voltage,100,277) || !checkNum(d.additionalWatts,0,1000000) || d.feeds.length>50 || d.feeds.some(f=>!f.name.trim() || !checkNum(f.amps,1,630) || !insideRoom(d,f.x,f.y))) errors.push('Check site power voltage, feed names, locations and ratings.')
   if (new Set(d.feeds.map(f=>f.name)).size !== d.feeds.length) errors.push('Power feed names must be unique.')
   if ((d.scenic??[]).some(r=>!r.name.trim()||!count(r.quantity,40)||![r.width,r.depth,r.height].every(v=>checkNum(v,.1,20)))||(d.scenic??[]).reduce((n,r)=>n+r.quantity,0)>80)errors.push('Check scenic inventory sizes and quantities.')
+  errors.push(...validateInfrastructure(d.devices??[],d.signals??[],d))
   return errors
+}
+export function validateInfrastructure(devices:InfrastructureDevice[],links:InfrastructureLink[],d?:DesignInput){
+  const errors:string[]=[]
+  if(devices.length>80||new Set(devices.map(o=>o.id)).size!==devices.length||devices.some(o=>!o.name.trim()||!o.id||(!Number.isFinite(o.x)||!Number.isFinite(o.y)||!!d&&!insideRoom(d,o.x,o.y,.3))||!checkNum(o.watts,0,100000)||!count(o.channels,128)))errors.push('Check infrastructure device names, coordinates and ratings.')
+  if(links.length>160||new Set(links.map(l=>l.id)).size!==links.length||links.some(l=>l.from===l.to||!devices.some(o=>o.id===l.from&&o.ports.split(';').map(x=>x.trim()).includes(l.output))||!devices.some(o=>o.id===l.to&&o.ports.split(';').map(x=>x.trim()).includes(l.input))||!l.output.trim()||!l.input.trim()))errors.push('Signal links must reference existing devices and explicitly entered port labels.')
+  const usedPorts=links.flatMap(l=>[JSON.stringify([l.from,l.output]),JSON.stringify([l.to,l.input])])
+  if(new Set(usedPorts).size!==usedPorts.length)errors.push('Each signal connection must use a separate port on its device.')
+  return errors
+}
+export function infrastructureDraft(devices:InfrastructureDevice[],links:InfrastructureLink[],d?:DesignInput){
+  const errors=validateInfrastructure(devices,links,d);if(errors.length)throw Error(errors.join(' '))
+  const objects=devices.map(dev=>{
+      const key='auto-design-device-'+dev.id
+      const role=dev.kind==='stagebox'||dev.kind==='amp'?'Audio':dev.kind==='processor'?'Video':'Lighting'
+      const obj=box(key,dev.name,role,v(dev.x,dev.y,.2),v(.5,.5,.4),'#69798c')
+      obj.patchEquipment={kind:'node',preset:'smart-'+dev.kind,ports:dev.ports.split(';').map(x=>x.trim()).filter(Boolean).map(label=>({label,kind:dev.kind==='amp'?'audio':dev.kind==='node'&&/dmx/i.test(label)?'dmx':'data',connector:'User specified / verify'}))}
+      if(dev.kind==='stagebox')obj.stageIo={modelId:'custom',outputs:dev.channels}
+      if(dev.kind==='amp')obj.ampRack={channels:dev.channels}
+      obj.powerW=dev.watts>0?dev.watts:undefined
+      obj.notes='Equipment and port labels supplied by designer. Verify physical size, mounting, connectors and power protection.'
+      return obj
+  })
+  return {objects,signals:links.map(l=>({...l,id:'auto-design-signal-'+l.id,from:'auto-design-device-'+l.from,to:'auto-design-device-'+l.to}))}
 }
 /** Exact, bounded subset sum (centimetres), one truss family per span. Never creates an unlisted part. */
 export function takeSpan(rows: TrussRow[], length: number, requiredType?: string): TrussRow[] | undefined {
@@ -106,7 +132,7 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
   if(regenerate) {
     p.objects=p.objects.filter(o=>{
       const info=generated[o.id]
-      if(!info || info.section!==regenerate || isLocked(p,o) || objectSignature(o)!==info.signature) return true
+      if(!info || info.section!==regenerate || o.id.startsWith('auto-design-device-') || isLocked(p,o) || objectSignature(o)!==info.signature) return true
       delete generated[o.id]; return false
     })
   }
@@ -177,7 +203,7 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
       const stageTop=existingDeck?existingDeck.pos.z+existingDeck.size.z/2:d.stageHeight
       let placed=false
       if(stageTop+h<=Math.min(d.height,d.trim-.3)&&w<=d.stageWidth&&dep<=d.stageDepth*.65){
-        for(let yy=stageFront+dep/2+.35;yy+dep/2<stageFront+d.stageDepth-.8&&!placed;yy+=dep+.25){
+        for(let yy=stageFront+dep/2+.35;yy+dep/2<stageFront+d.stageDepth-1.5&&!placed;yy+=dep+.25){
           for(let xx=-d.stageWidth/2+w/2+.15;xx+w/2<d.stageWidth/2&&!placed;xx+=w+.25){
             const px=d.smart?.style==='asymmetric'?-xx:xx
             if(!insideRoom(d,px,yy,Math.max(w,dep)/2)||p.objects.some(o=>o.kind==='box'&&o.id.startsWith(id('scenic-'))&&Math.abs(o.pos.x-px)<(o.size.x+w)/2+.15&&Math.abs(o.pos.y-yy)<(o.size.y+dep)/2+.15))continue
@@ -194,6 +220,11 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
     targets.forEach((f,i)=>add('focus','focus-'+i,{...base(id('focus-'+i),f.name,'Lighting',v(f.x,f.y,Math.min(f.z,d.height))),kind:'focus'}))
     if(d.fixtures.some(r=>r.purpose==='audience')) add('focus','audience-focus',{...base(id('audience-focus'),'Audience','Lighting',v(0,(stageFront-d.depth/2)/2,1.2)),kind:'focus'})
   } else warnings.push(...(previous?.warnings??[]).filter(w=>w.startsWith('Inventory')||w.includes('rigging capacity')||w.includes('structure is a geometry')))
+  if(!regenerate){
+    const infrastructure=infrastructureDraft(d.devices??[],d.signals??[],d)
+    for(const obj of infrastructure.objects)add('power',obj.id,obj)
+    if(infrastructure.signals.length)p.preview={...p.preview,signals:[...(p.preview?.signals??[]),...infrastructure.signals]}
+  }
   // LED: exact physical cabinet grids, each model gets its own separate stage bay.
   // Creative variants are separate native walls, not unsupported floating tiles.
   if(active('led')){
@@ -360,7 +391,7 @@ export function fitGeneratedPower(p: Project, plan: (p: Project) => PowerPlan, o
     const unassigned=new Set(result.unassigned.filter(l=>!l.planOnly).map(l=>l.id))
     const candidate=p.objects.find(o=>{
       const info=p.autoDesign!.generated[o.id]
-      return unassigned.has(o.id)&&!originalIds.has(o.id)&&!o.locked&&info&&(!section||section===info.section)&&
+      return unassigned.has(o.id)&&!originalIds.has(o.id)&&!isLocked(p,o)&&info&&(!section||section===info.section)&&
         (o.kind==='fixture'||o.kind==='speaker'||o.kind==='box'&&!!o.led)
     })
     if(!candidate)break

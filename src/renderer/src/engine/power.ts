@@ -129,6 +129,7 @@ function collect(p: Project, s: PowerSettings) {
     if (o.kind === 'focus' || o.kind === 'truss' || (o.kind === 'fixture' && o.effectFixtureFor)) continue
     const w = objectWatts(p, o, s.ledBasis)
     if (w == null) {
+      if (o.kind === 'box' && o.patchEquipment?.preset.startsWith('smart-')) unknown.push({id:o.id,name:o.name+' (infrastructure mains demand)'})
       if (o.kind === 'fixture') unknown.push({ id: o.id, name: `${o.fid} ${o.name}` })
       continue
     }

@@ -111,6 +111,9 @@ export function pickList(project: Project, user: SpeakerType[]) {
         if (o.bumperExt && frame.rig?.extName) add('PA hardware', frame.rig.extName)
       }
     }
+    if (o.kind === 'box' && o.patchEquipment?.preset.startsWith('smart-')) add('Infrastructure', o.name)
+    if (o.kind === 'box' && o.venueModel && o.venueModel.kind !== 'presenter') add('Furniture', o.venueModel.kind)
+    if (o.kind === 'box' && o.id.startsWith('auto-design-scenic-')) add('Scenery', o.name.replace(/ \d+$/, ''))
     if (o.kind === 'box' && o.effectId) add('Special FX', o.name)
     if (o.kind === 'box' && o.led) {
       const b = ledBuild(o, elecOf(project.power))

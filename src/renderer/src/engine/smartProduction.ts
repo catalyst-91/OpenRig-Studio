@@ -7,7 +7,10 @@ import { chordPosition, fixtureMountRotation } from './trussChords'
 import { blockedFixture } from './fixtureClearance'
 import { autoPopulate } from './patchcheck'
 import { autoSplay, defaultAudio, delayFor } from './acoustics'
-import { findSpeaker } from '../library/builtin'
+import { findSpeaker, SPEAKER_TYPES, GENERIC_FIXTURES } from '../library/builtin'
+import { DB_FIXTURES } from '../library/db/fixtures'
+import type { SplBand } from './splBands'
+import { preflight } from './preflight'
 import { ledCanvas, ledCanvasIndex, ledSections, sharedLedTiming } from './ledCanvas'
 import { ledBuild, elecOf } from './led'
 import { cableDraft, audioSources } from './autoCable'
@@ -18,7 +21,7 @@ export type DesignStyle = 'technical' | 'balanced' | 'asymmetric' | 'festival' |
 export interface SmartOptions {
   style: DesignStyle
   lighting: boolean; audio: boolean; video: boolean; infrastructure: boolean; presentation: boolean
-  delays: boolean; processorCount: number; patch: boolean; power: boolean
+  delays: boolean; splBand?: SplBand; subModel?: 'retain'|'omni'|'cardioid'; processorCount: number; patch: boolean; power: boolean
   dmxSource: string; dmxUniverse: number; audioSource: string; slackM: number
 }
 export const smartDefaults = (): SmartOptions => ({ style:'technical',lighting:true,audio:true,video:false,infrastructure:false,presentation:true,delays:false,processorCount:1,patch:true,power:true,dmxSource:'',dmxUniverse:1,audioSource:'',slackM:2 })
@@ -81,16 +84,19 @@ export function refineProduction(source: Project, options: SmartOptions, user: S
     const au=p.settings.audio??defaultAudio()
     const room=p.autoDesign?.input
     // Derive a listening area from entered venue dimensions, not an arbitrary room.
-    if(room&&deck){au.audience={x0:-room.width/2,x1:room.width/2,y0:-room.depth/2,y1:deck.pos.y-deck.size.y/2-1}}
+    if(room&&deck&&!p.settings.audio){au.audience={x0:-room.width/2,x1:room.width/2,y0:-room.depth/2,y1:deck.pos.y-deck.size.y/2-1}}
     else if(deck&&!p.settings.audio){au.audience={x0:centre.x-deck.size.x,x1:centre.x+deck.size.x,y0:centre.y-deck.size.y*4,y1:centre.y-deck.size.y/2-1}}
-    au.showSpl=true;p.settings.audio=au
+    au.showSpl=true;if(options.splBand)au.splFreq=options.splBand;p.settings.audio=au
     const arrays=p.objects.filter((o):o is SpeakerArrayObj=>o.kind==='speaker')
     for(const a of arrays.filter(chosen)){
       const t=findSpeaker(a.typeId,user)
-      if(t.kind==='sub'||a.role==='sub')continue
+      if(t.kind==='sub'||a.role==='sub'){
+        if(options.subModel&&options.subModel!=='retain'){a.subPattern=options.subModel;warnings.push(a.name+': simulated '+options.subModel+' directivity only. This does not configure physical sub polarity, spacing or DSP.')}
+        continue
+      }
       const left=(au.audience.x0+au.audience.x1)/2
       const far=Math.max(1,Math.abs(a.pos.y-au.audience.y0)),near=Math.max(1,Math.abs(a.pos.y-au.audience.y1))
-      if(a.stack&&!a.trussMount&&!a.directMount)a.rot.z=Math.atan2(left-a.pos.x,a.pos.y-(au.audience.y0+au.audience.y1)/2)*180/Math.PI
+      if(a.stack&&!a.trussMount&&!a.directMount&&(!a.role||a.role==='main'||a.role==='delay'))a.rot.z=Math.atan2(left-a.pos.x,a.pos.y-(au.audience.y0+au.audience.y1)/2)*180/Math.PI
       if(!a.stack&&a.count>1&&t.kind==='line-array'){
         const angles=autoSplay(a,user,near,far,au.listenZ);a.siteAngle=angles.siteAngle;a.splays=angles.splays
       }
@@ -129,10 +135,10 @@ export function refineProduction(source: Project, options: SmartOptions, user: S
     const patch=fixtures.filter(f=>chosen(f)&&!f.address&&p.fixtureTypes[f.typeId]?.modes.some(m=>m.name===f.mode&&m.footprint>0&&m.footprint<=512))
     if(options.patch&&patch.length)autoPopulate(p,patch.map(f=>f.id),{universe:1,address:1,order:'position',newUniversePerType:false,gap:0,keepExisting:true})
     const power=planPower(p),names=circuitNames(power)
-    if(options.power){
+    if(options.power&&p.power?.siteFeeds!==undefined){
       for(const o of p.objects)if(chosen(o)&&(o.kind==='fixture'||o.kind==='speaker')&&!o.circuit&&names[o.id])o.circuit=names[o.id]
       warnings.push(...power.warnings)
-    }
+    }else if(options.power)warnings.push('No verified site feed list in this project. Enter available supplies and distro hardware before allocating circuits automatically.')
     const route=(mode:Parameters<typeof cableDraft>[1]['mode'],sourceId:string,distro='')=>{
       try{
         const draft=cableDraft(p,{mode,sourceId,distro,trussId:'',universe:options.dmxUniverse,side:'all',firstOut:1,slackM:options.slackM,limitM:0},uid)
@@ -147,7 +153,7 @@ export function refineProduction(source: Project, options: SmartOptions, user: S
     if(p.preview?.signals?.length)route('signals','')
     if(options.dmxSource)route('universe',options.dmxSource)
     if(options.audioSource&&audioSources(p).some(o=>o.id===options.audioSource))route('amp-side',options.audioSource)
-    if(options.power)for(const d of power.distros){
+    if(options.power&&p.power?.siteFeeds!==undefined)for(const d of power.distros){
       const marker=p.objects.find(o=>o.id.startsWith('auto-design-feed-')&&o.name===d.name)
       if(marker)route('power',marker.id,d.name)
     }
@@ -161,6 +167,7 @@ export function refineProduction(source: Project, options: SmartOptions, user: S
     const old=p.preview?.shots??[]
     p.preview={...p.preview,shots:[...old,...shots.filter(s=>!old.some(o=>o.name===s.name)).map(s=>({...s,id:uid(),target,focalMm:28,sensorMm:36,seconds:4}))]}
   }
+  warnings.push(...preflight(p,user).filter(f=>f.level!=='info').map(f=>f.text))
   const changed=p.objects.filter((o,i)=>JSON.stringify(o)!==JSON.stringify(source.objects[i])).map(o=>o.id)
   return {project:p,warnings:[...new Set(warnings)],changed}
 }
@@ -197,7 +204,18 @@ export function reserveStock(inv:CompanyInventory,p:Project,user:SpeakerType[],k
 }
 export function shortageAlternatives(p:Project,user:SpeakerType[],inv:CompanyInventory,key:string){
   const stock=stockFor(inv,key),lines=pickList({...p,production:{...p.production,stock}},user)
-  return lines.filter(l=>!!l.shortage).map(line=>({line,candidates:Object.entries(stock).filter(([id,item])=>id!==line.id&&id.startsWith(line.group+':')&&(item.available??0)>=(line.shortage??0)&&!['Truss','Rigging hardware','Motors & blocks','PA hardware','Power','LED hardware'].includes(line.group)).map(([id,item])=>({name:id.slice(line.group.length+1),available:item.available})).slice(0,8)}))
+  const fx=[...Object.values(p.fixtureTypes),...GENERIC_FIXTURES,...DB_FIXTURES], sp=[...user,...SPEAKER_TYPES]
+  const fixture=(id:string)=>fx.find(f=>'Lighting:'+f.manufacturer+' '+f.name===id)
+  const speaker=(id:string)=>sp.find(f=>'Speakers:'+f.maker+' '+f.model===id)
+  const plausible=(a:string,b:string)=>{
+    const f=fixture(a),g=fixture(b)
+    if(f&&g)return f.cls===g.cls&&g.weightKg<=f.weightKg&&g.dims.w<=f.dims.w*1.1&&g.dims.h<=f.dims.h*1.1&&g.dims.d<=f.dims.d*1.1
+    const s=speaker(a),t=speaker(b)
+    if(s&&t)return s.kind!=='line-array'&&s.kind===t.kind&&!!s.active===!!t.active&&t.weightKg<=s.weightKg&&t.dims.w<=s.dims.w*1.1&&t.dims.h<=s.dims.h*1.1&&t.dims.d<=s.dims.d*1.1
+    return false
+  }
+  const needed=Object.fromEntries(lines.map(l=>[l.id,l.total]))
+  return lines.filter(l=>!!l.shortage).map(line=>({line,candidates:Object.entries(stock).filter(([id,item])=>id!==line.id&&plausible(line.id,id)&&(item.available??0)-(needed[id]??0)>=(line.shortage??0)).map(([id,item])=>({name:id.slice(line.group.length+1),available:(item.available??0)-(needed[id]??0)})).slice(0,8)}))
 }
 export function comparison(p:Project,user:SpeakerType[]){
   const rows=pickList(p,user),power=planPower(p)

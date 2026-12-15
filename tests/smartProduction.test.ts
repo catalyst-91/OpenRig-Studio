@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { newProject, makeBox } from '../src/renderer/src/lib/store'
-import { generateDesign, defaultDesign } from '../src/renderer/src/engine/autoDesign'
+import { generateDesign, defaultDesign, infrastructureDraft } from '../src/renderer/src/engine/autoDesign'
 import { addDesignAlternatives, emptyInventory, importStockCsv, interpretRefinement, refineProduction, reserveStock, smartDefaults, stockFor } from '../src/renderer/src/engine/smartProduction'
 import { GENERIC_FIXTURES, SPEAKER_TYPES, TRUSS_TYPES } from '../src/renderer/src/library/builtin'
 import { LED_PANELS } from '../src/renderer/src/library/power'
@@ -70,5 +70,27 @@ describe('offline smart production',()=>{
     expect(r.production?.routes?.[0].type).toBe('fibre')
     const again=refineProduction(r,opts,[],id).project
     expect(again.production?.routes).toHaveLength(1)
+  })
+  it('creates only explicitly supplied infrastructure and validates physical port reuse',()=>{
+    const a={id:'a',name:'FOH switch',kind:'switch' as const,watts:25,x:0,y:-8,ports:'SFP 1; RJ45 1',channels:0}
+    const b={id:'b',name:'Stage switch',kind:'switch' as const,watts:0,x:2,y:8,ports:'SFP 1; RJ45 1',channels:0}
+    const l={id:'l',kind:'Fibre' as const,from:'a',to:'b',output:'SFP 1',input:'SFP 1',backup:false}
+    expect(()=>infrastructureDraft([a,b],[l,{...l,id:'l2'}])).toThrow()
+    expect(()=>infrastructureDraft([a,b],[{...l,input:'nonexistent'}])).toThrow()
+    const p=generateDesign(newProject(),{...defaultDesign(),structure:'house',devices:[a,b],signals:[l]},catalog)
+    expect(p.objects.filter(o=>o.kind==='box'&&o.patchEquipment?.preset.startsWith('smart-'))).toHaveLength(2)
+    const r=refineProduction(p,{...smartDefaults(),infrastructure:true},[],id).project
+    expect(r.production?.routes?.filter(o=>o.type==='fibre')).toHaveLength(1)
+    expect(pickList(r,[]).filter(l=>l.group==='Infrastructure')).toHaveLength(2)
+  })
+  it('plans a delayed pair only from supplied speaker stock and preserves physical cabinet count',()=>{
+    const speaker=SPEAKER_TYPES.find(s=>s.kind==='point-source')!
+    const d={...defaultDesign(),structure:'house' as const,width:30,depth:40,speakers:[{typeId:speaker.id,quantity:4}],smart:{...smartDefaults(),delays:true}}
+    const p=generateDesign(newProject(),d,catalog)
+    const r=refineProduction(p,d.smart,[],id).project
+    const speakers=r.objects.filter(o=>o.kind==='speaker')
+    expect(speakers.reduce((n,o)=>n+o.count,0)).toBe(4)
+    expect(speakers.filter(o=>o.role==='delay')).toHaveLength(2)
+    expect(speakers.filter(o=>o.role==='delay').every(o=>!!o.delayRefId&&Number.isFinite(o.delayMs))).toBe(true)
   })
 })
