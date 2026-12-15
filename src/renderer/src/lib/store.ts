@@ -189,6 +189,7 @@ interface State {
   buildMinute?: number
   showTools: 'preflight' | 'revisions' | 'handover' | 'cables' | 'pick' | 'variants' | 'crew' | 'loadin' | 'field' | 'preview' | 'signals' | 'readings' | 'impact' | 'failure' | 'assemblies' | 'merge' | 'drafting' | 'drawings' | 'worksheets' | 'resources' | 'references' | 'finder' | 'survey' | 'restore' | 'issue' | 'substitute' | 'align' | 'scale' | 'crew-planning' | 'spec-review' | 'structural-data' | 'linked-layout' | 'roof-options' | 'problem-snapshots' | 'show-day' | 'audio-patch' | 'venue-drawing' | 'sightlines' | 'timeline' | 'focus' | 'console-link' | 'generator' | 'tracking' | 'cameras' | 'forecast' | 'tech-spec' | 'sfx-safety' | 'egress' | 'field-viewer' | 'walkthrough' | 'load-cells' | 'motor-cues' | 'kinetics' | 'seat-kills' | 'noise' | 'seating-sections' | 'carbon' | 'pixel-map' | 'scripts' | 'engineer' | 'rig-changes' | null
   showVenueTemplates: boolean
+  showSmartLed: boolean
   showConsoleCompare: boolean
   cableRoute: string | null
   drawingCable: boolean
@@ -276,6 +277,7 @@ export const useStore = create<State>((set, get) => ({
   showExport: false,
   showTools: null,
   showVenueTemplates: false,
+  showSmartLed: false,
   showConsoleCompare: false,
   cableRoute: null,
   drawingCable: false,

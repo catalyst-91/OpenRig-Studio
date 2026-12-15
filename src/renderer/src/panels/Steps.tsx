@@ -1030,6 +1030,8 @@ function LedSide() {
   }
   return (
     <>
+    <div className="btns"><button className="btn primary" onClick={() => set({showSmartLed:true})}>Smart LED Creation</button></div>
+    <p className="hint">Automatically design conventional or creative wall layouts from your cabinet inventory.</p>
     <div className="btns"><button className="btn primary" onClick={() => addWall('flown')}>Add flown wall</button>
       <button className="btn" onClick={() => addWall('ground')}>Add ground wall</button></div>
     <div className="list" style={{ padding: 6 }}>

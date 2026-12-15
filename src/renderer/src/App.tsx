@@ -37,6 +37,7 @@ import { useMeasure } from './views/Viewport3D'
 import { CAT, Glyph, type Cat } from './panels/icons'
 import { Splash } from './panels/Splash'
 import { AutoDesignWizard } from './panels/AutoDesignWizard'
+import { SmartLedModal } from './panels/SmartLed'
 import { ShowTimelineDock, useTimelineUi } from './panels/ShowTimeline'
 import { Box, Cable, Calculator, ChevronRight, Cloud, Copy, FilePlus2, FileText, FolderOpen, Grid3x3, HelpCircle, Info, Import, Keyboard, LayoutTemplate, Lightbulb, Move3d, Projector, Redo2, RotateCw, Ruler, Save, Scan, Search, Send, Settings, ShieldCheck, SlidersHorizontal, Sun, Trash2, Undo2, BoxSelect, Wrench } from 'lucide-react'
 
@@ -513,6 +514,7 @@ export function App() {
       {s.showTools && <ShowTools />}
       {s.showExport && <PdfExportModal analysis={analysis} />}
       {s.showUnderlay && <UnderlayImportModal />}
+      {s.showSmartLed && <SmartLedModal />}
       {s.ledSetup && <LedSetupModal />}
       {s.ledSupportWall && <LedSupportModal key={s.ledSupportWall} wallId={s.ledSupportWall} />}
       {s.showHousePoints && <HousePointsModal />}

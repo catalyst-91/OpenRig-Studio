@@ -178,6 +178,7 @@ export function CommandPalette({ actions }: { actions: { save: (as?: boolean) =>
       { id: 'pdf', group: 'File', label: 'Export PDF set…', run: () => set({ step: 'plot', showExport: true }) },
       { id: 'console', group: 'File', label: 'Export to lighting console…', run: () => set({ step: 'export' }) },
       { id: 'assist', group: 'Tools', label: 'Layout Assistant', run: () => set({ showAssistant: true }) },
+      { id: 'smart-led', group: 'Tools', label: 'Smart LED Creation / Creative LED Design', run: () => set({ step: 'led', showSmartLed: true }) },
       { id: 'led', group: 'Tools', label: 'LED setup (data & power cabling, rigging)', run: () => set({ ledSetup: useStore.getState().project.objects.find((o) => o.kind === 'box' && o.role === 'screen' && !o.projection)?.id ?? 'none' }) },
       { id: 'calc', group: 'Tools', label: 'Rigging Calculator (bridles, slings, spans, steel)', run: () => set({ showRigCalc: true }) },
       { id: 'measure', group: 'Tools', label: 'Measure distance', hint: 'M', run: () => set({ measure: true, step: st().step, status: 'Measure: click two points' }) },
