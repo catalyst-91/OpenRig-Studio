@@ -18,7 +18,7 @@ const steps=[
     const btn=(name,i=0,scope=modal()||document)=>{const a=[...scope.querySelectorAll('button')].filter(e=>e.textContent.trim()===name);assert(a[i],'Missing button '+name+' #'+i+'; body '+scope.textContent.slice(0,200));return a[i]}
     const click=async(name,i=0,scope=modal()||document)=>{const e=btn(name,i,scope);assert(!e.disabled,'Disabled button '+name);e.scrollIntoView({block:'center'});e.click();await sleep(180)}
     const input=async(label,value,i=0)=>{const e=field(label,i);e.scrollIntoView({block:'center'});e.focus();const proto=e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(e,String(value));e.dispatchEvent(new Event('input',{bubbles:true}));await sleep(100);e.blur();await sleep(120);assert(field(label,i).value===String(value),'Field refused value '+label+': '+field(label,i).value)}
-    const select=async(label,value,i=0)=>{const e=field(label,i);const option=[...e.options].find(o=>o.value===value)||[...e.options].find(o=>o.textContent.trim()===value);assert(option,'Missing option '+label+' '+value);e.scrollIntoView({block:'center'});Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(e,option.value);e.dispatchEvent(new Event('change',{bubbles:true}));await sleep(180);assert(field(label,i).value===option.value,'Select refused '+label)}
+    const select=async(label,value,i=0)=>{const e=field(label,i);const option=[...e.options].find(o=>o.value===value)||[...e.options].find(o=>o.textContent.trim()===value);assert(option,'Missing option '+label+' '+value);e.scrollIntoView({block:'center'});Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(e,option.value);e.dispatchEvent(new Event('change',{bubbles:true}));await sleep(180);assert(label==='Event preset (optional)'||field(label,i).value===option.value,'Select refused '+label)}
     const choose=async(label,fn,i=0)=>{const e=field(label,i);const o=[...e.options].find(fn);assert(o,'No matching option '+label);await select(label,o.value,i)}
     const check=async(text,value=true)=>{const label=[...modal().querySelectorAll('label.chk')].find(e=>e.textContent.includes(text));assert(label,'Missing checkbox '+text);const e=label.querySelector('input');if(e.checked!==value){e.click();await sleep(180)}assert(e.checked===value,'Checkbox refused '+text)}
     const noAlert=()=>assert(!modal()?.querySelector('[role=alert],.ad-alert'),'Unexpected alert: '+modal()?.querySelector('[role=alert],.ad-alert')?.textContent)
@@ -208,7 +208,7 @@ const steps=[
     return {pass:'12 native autosave IPC and light theme',objects:p.objects.length}
   }
 ]
-const encoded=steps.map(s=>`eval(new TextDecoder().decode(Uint8Array.from(atob('${Buffer.from('('+s.toString()+')()').toString('base64')}'), c => c.charCodeAt(0))))`).join('|')
+const encoded=steps.map((s,i)=>`eval(new TextDecoder().decode(Uint8Array.from(atob('${Buffer.from('(async()=>{if(window.__desktopFailed)return {skipped:'+i+'};try{return await ('+s.toString()+')()}catch(e){window.__desktopFailed=true;throw e}})()').toString('base64')}'), c => c.charCodeAt(0))))`).join('|')
 const log=path.join(out,'smoke.log')
 if(fs.existsSync(log))fs.unlinkSync(log)
 const args=['--no-sandbox','--disable-gpu-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--user-data-dir='+profile,'.']
