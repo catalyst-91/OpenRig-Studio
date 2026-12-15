@@ -479,6 +479,7 @@ export interface Project {
   show?: import('../engine/showTimeline').ShowData
   paperwork?: import('../lib/paperwork').PaperworkAttachment[]
   venueReference?: import('../engine/venueTemplates').VenueReference
+  autoDesign?: import('../engine/autoDesign').AutoDesignRecord
   settings: {
     safetyFactorTruss: number
     deflectionLimit: number // span / N

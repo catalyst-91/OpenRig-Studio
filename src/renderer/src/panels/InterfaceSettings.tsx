@@ -33,6 +33,12 @@ export function InterfaceSettings() {
     <div className="cols2">
       <div>
         <div className="section">
+          <h4>Appearance</h4>
+          <label className="row" style={{ gap: 8 }}>Theme
+            <select value={ui.theme} onChange={e => setUi({ theme: e.target.value as typeof ui.theme })}>
+              <option value="system">System default</option><option value="light">Light</option><option value="dark">Dark</option>
+            </select>
+          </label>
           <h4>Panels</h4>
           <label className="chk"><input type="checkbox" checked={ui.swapPanels} onChange={(e) => setUi({ swapPanels: e.target.checked })} /> Inspector on the left, step panel on the right</label>
           <label className="chk"><input type="checkbox" checked={!ui.leftCollapsed} onChange={(e) => setUi({ leftCollapsed: !e.target.checked })} /> Show step panel ( [ )</label>

@@ -1,0 +1,13 @@
+# Auto Design Wizard (development)
+
+Start from Auto Design Wizard on the welcome screen, top toolbar or command search. The existing Layout Assistant is unchanged. Select a saved venue or enter rectangular/L-shaped site dimensions, stage size, available truss sections, fixed house trusses, lighting and focus points, audio inventory, audience layout, and available independent electrical feeds. Generate a review, then open in the normal editor and save an ordinary .orig project. Site feed limits live with the project. The wizard does not need an online model.
+
+## Review before installation
+
+This is preliminary planning. It uses exact inventory spans, heuristic fixture placement and aiming, ground-positioned speaker cabinets, approximate room grids, and native analysis and sightline tools. Missing spans/fixtures/seats are reported rather than substituted. Verify actual truss joints, supports, mounting hardware, structural loads, wind, ballast, anchorage, electrical protection and upstream supply independence, accessibility and egress. A generic clamp or distro profile is not an approval. Unknown demand is not zero demand. Unassigned equipment is listed and left without a power allocation.
+
+Lighting, audio, audience and power can be regenerated separately. Locked and manually modified generated objects are retained. Review retained connections and cable routes; for major changes to the stage or support structure, start a new design. Power planning is bounded by entered feeds: a 3-phase feed requires a matching selected distro profile; no overflow feed is invented. Cable routes from generated distro positions are indicative estimates only. Existing native power, cable, structural, focus, plot, paperwork and audio tools remain available.
+
+Settings → Interface → Appearance supports system, light and dark palettes. Some specialised visualisation surfaces intentionally remain dark.
+
+Future expansion: manufacturer-approved roof system presets, arbitrary polygon/site boundaries, validated clamp catalogue and moving-light envelope optimisation, flown PA, LED layout, more event presets, alternative designs and full route/coverage optimisation.

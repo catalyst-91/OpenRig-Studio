@@ -1,4 +1,4 @@
-import type { BoxObj, Project, Underlay } from '../lib/types'
+import type { BoxObj, Project, TrussObj, Underlay } from '../lib/types'
 import type { HouseCircuit } from './power'
 
 export interface VenueReference {
@@ -12,6 +12,8 @@ export interface VenueTemplate extends VenueReference {
   format: 'openrig-venue'
   underlays: Underlay[]
   stage: BoxObj[]
+  houseTruss?: TrussObj[]
+  designVenue?: Pick<import('./autoDesign').DesignInput, 'width' | 'depth' | 'height' | 'environment' | 'roomShape' | 'notchWidth' | 'notchDepth'>
   house: HouseCircuit[]
   houseOn: boolean
   voltage?: number
@@ -30,6 +32,8 @@ export function captureVenue(project: Project, review: VenueReference): VenueTem
     ...review, format: 'openrig-venue',
     underlays: project.underlays,
     stage: stage.map(({ media: _media, ...o }) => o),
+    houseTruss: project.objects.filter((o): o is TrussObj => o.kind === 'truss' && o.locked === true),
+    designVenue: project.autoDesign && (({width,depth,height,environment,roomShape,notchWidth,notchDepth}) => ({width,depth,height,environment,roomShape,notchWidth,notchDepth}))(project.autoDesign.input),
     house: project.power?.house ?? [], houseOn: project.power?.houseOn === true,
     voltage: project.power?.voltage,
     datum: project.fieldWork?.datum, zones: project.fieldWork?.zones,
@@ -54,6 +58,7 @@ export function applyVenue(project: Project, template: VenueTemplate, id: () => 
     const sheet = o.venueMarker && sheets.get(o.venueMarker.underlayId)
     return { ...o, id: id(), venueMarker: o.venueMarker && sheet ? { ...o.venueMarker, underlayId: sheet } : undefined }
   }))
+  project.objects.push(...(venue.houseTruss ?? []).map(o => ({ ...o, id: id(), locked: true, trussMount: undefined })))
   project.layers.push(...venue.layers.filter((layer) => !project.layers.some((l) => l.name === layer.name)))
   if (house) project.power = { ...project.power, house: venue.house, houseOn: venue.houseOn,
     voltage: venue.voltage ?? project.power?.voltage }

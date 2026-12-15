@@ -28,8 +28,9 @@ export function PowerSide() {
     <>
       <div className="section">
         <h4>Supply</h4>
-        <label className="chk"><input type="checkbox" checked={s.houseOn} onChange={(e) => setP({ houseOn: e.target.checked })} /> House power (venue circuits)</label>
-        <label className="chk"><input type="checkbox" checked={s.distroOn} onChange={(e) => setP({ distroOn: e.target.checked })} /> 3-phase distro{s.houseOn ? ' for overflow' : ''}</label>
+        {s.siteFeeds !== undefined && <p className="hint">Auto Design site supply limit: {s.siteFeeds.length} physical feed(s). Edit feeds in Auto Design → Regenerate Site power. No automatic overflow supply.</p>}
+        <label className="chk"><input type="checkbox" disabled={s.siteFeeds !== undefined} checked={s.houseOn} onChange={(e) => setP({ houseOn: e.target.checked })} /> House power (venue circuits)</label>
+        <label className="chk"><input type="checkbox" disabled={s.siteFeeds !== undefined} checked={s.distroOn} onChange={(e) => setP({ distroOn: e.target.checked })} /> 3-phase distro{s.houseOn ? ' for overflow' : ''}</label>
         <Field label="Voltage"><select value={s.voltage} onChange={(e) => setP({ voltage: Number(e.target.value) })}><option value={230}>230 V (400 V 3-phase)</option><option value={240}>240 V (415 V 3-phase)</option><option value={120}>120 V (208 V 3-phase)</option></select></Field>
         <Field label="Circuit breaker"><select value={s.circuitA} onChange={(e) => setP({ circuitA: Number(e.target.value) })}>{[10, 13, 15, 16, 20, 32].map((a) => <option key={a} value={a}>{a} A</option>)}</select></Field>
         <Field label="LED walls at"><div className="seg"><button className={s.ledBasis === 'max' ? 'on' : ''} onClick={() => setP({ ledBasis: 'max' })}>Max</button><button className={s.ledBasis === 'avg' ? 'on' : ''} onClick={() => setP({ ledBasis: 'avg' })}>Average</button></div></Field>
@@ -37,7 +38,7 @@ export function PowerSide() {
         <Field label="Load factor"><Num value={Math.round(s.derate * 100)} unit="%" min={50} max={100} onChange={(v) => setP({ derate: v / 100 })} /></Field>
         <Field label="Power factor"><Num value={s.pf} step={0.01} min={0.5} max={1} onChange={(pf) => setP({ pf })} /></Field>
       </div>
-      {s.distroOn && (
+      {s.distroOn && s.siteFeeds === undefined && (
         <div className="section">
           <h4>Distro</h4>
           <Field label="Name"><Txt value={s.distroName} onChange={(distroName) => setP({ distroName })} /></Field>
@@ -65,7 +66,7 @@ export function PowerSide() {
           <p className="hint">Profiles start with editable planning capacities. Verify the actual outlet mix and available incoming supply. Outgoing circuit limits still apply.</p>
         </div>
       )}
-      {s.houseOn && (
+      {s.houseOn && s.siteFeeds === undefined && (
         <div className="section">
           <h4>House circuits</h4>
           {s.house.map((h, i) => (

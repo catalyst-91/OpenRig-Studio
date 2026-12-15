@@ -1,0 +1,249 @@
+// Local, deterministic preliminary design. No network, AI service, or invented inventory.
+import type { BoxObj, FixtureObj, FixtureType, Project, SceneObj, SpeakerArrayObj, SpeakerType, TrussObj, TrussType, Vec3 } from '../lib/types'
+import type { SiteFeed } from './power'
+export type DesignSection = 'venue' | 'rigging' | 'focus' | 'lighting' | 'audio' | 'audience' | 'power'
+export type Regenerate = 'lighting' | 'audio' | 'audience' | 'power'
+export interface InventoryRow { typeId: string; quantity: number }
+export interface TrussRow extends InventoryRow { length: number }
+export interface FixtureRow extends InventoryRow { purpose: 'front wash' | 'special' | 'backlight' | 'audience'; watts?: number }
+export interface FocusTarget { name: string; x: number; y: number; z: number }
+export interface DesignInput {
+  name: string; venue: string; environment: 'indoor' | 'outdoor'; width: number; depth: number; height: number
+  roomShape: 'rectangle' | 'L'; notchWidth: number; notchDepth: number
+  stageWidth: number; stageDepth: number; stageHeight: number
+  structure: 'house' | 'suspended' | 'goalpost' | 'ground-support' | 'uprights' | 'roof'
+  trim: number; spanWidth: number; spanDepth: number
+  truss: TrussRow[]; existing: { typeId: string; length: number; x: number; y: number; z: number }[]
+  fixtures: FixtureRow[]; speakers: InventoryRow[]; focuses: FocusTarget[]
+  layout: 'none' | 'theatre' | 'banquet' | 'cocktail'; guests: number; tables: number; people: boolean
+  voltage: number; feeds: SiteFeed[]; additionalWatts: number
+}
+export interface AutoDesignRecord { input: DesignInput; generated: Record<string, { section: DesignSection; signature: string }>; warnings: string[] }
+export interface DesignCatalog { trusses: TrussType[]; fixtures: FixtureType[]; speakers: SpeakerType[] }
+export const defaultDesign = (): DesignInput => ({
+  name: 'Untitled Show', venue: '', environment: 'indoor', width: 20, depth: 30, height: 6,
+  roomShape: 'rectangle', notchWidth: 4, notchDepth: 5,
+  stageWidth: 8, stageDepth: 6, stageHeight: 1, structure: 'suspended', trim: 4.5, spanWidth: 8, spanDepth: 6,
+  truss: [], existing: [], fixtures: [], speakers: [], focuses: [], layout: 'none', guests: 0, tables: 0, people: false,
+  voltage: 230, feeds: [], additionalWatts: 0
+})
+const v = (x: number, y: number, z: number): Vec3 => ({ x, y, z })
+const base = (id: string, name: string, layer: string, pos: Vec3) => ({ id, name, layer, pos, rot: v(0,0,0) })
+const box = (id: string, name: string, layer: string, pos: Vec3, size: Vec3, color: string, role: BoxObj['role'] = 'set'): BoxObj =>
+  ({ ...base(id, name, layer, pos), kind: 'box', size, color, role, weightKg: 0 })
+const checkNum = (n: number, min: number, max: number) => Number.isFinite(n) && n >= min && n <= max
+const count = (n: number, max = 500) => Number.isInteger(n) && checkNum(n, 0, max)
+export function insideRoom(d: DesignInput, x: number, y: number, margin = 0) {
+  if (Math.abs(x) + margin > d.width / 2 + 1e-6 || Math.abs(y) + margin > d.depth / 2 + 1e-6) return false
+  return !(d.roomShape === 'L' && x + margin > d.width / 2 - d.notchWidth && y - margin < -d.depth / 2 + d.notchDepth)
+}
+export function validateDesign(d: DesignInput, c: DesignCatalog): string[] {
+  const errors: string[] = []
+  if (![d.width,d.depth,d.height,d.stageWidth,d.stageDepth,d.trim,d.spanWidth,d.spanDepth].every(n => checkNum(n,.1,250)) || !checkNum(d.stageHeight,0,20)) errors.push('Enter positive room, stage and structure dimensions (maximum 250 m).')
+  if (d.stageWidth > d.width || d.stageDepth + 1 > d.depth || d.stageHeight >= d.height) errors.push('Stage must fit inside the venue, with room in front.')
+  if (d.trim > d.height || d.trim <= d.stageHeight && d.structure !== 'house' || d.spanWidth > d.width || d.spanDepth > d.depth) errors.push('Structure must fit within the venue and above the stage.')
+  if (!insideRoom(d,d.stageWidth/2,d.depth/2-d.stageDepth-.5)||!insideRoom(d,-d.stageWidth/2,d.depth/2-.5)) errors.push('Stage footprint intersects the room boundary.')
+  if (d.roomShape === 'L' && (!checkNum(d.notchWidth,.1,d.width-.1) || !checkNum(d.notchDepth,.1,d.depth-.1))) errors.push('Notch must fit inside the room.')
+  if (d.environment === 'outdoor' && ['house','suspended'].includes(d.structure)) errors.push('Choose an outdoor support structure.')
+  if (d.truss.length > 80 || d.truss.some(r => !count(r.quantity,100) || !checkNum(r.length,.1,30) || !c.trusses.some(t => t.id === r.typeId))) errors.push('Check truss types, quantities and lengths.')
+  if (d.existing.length > 80 || d.existing.some(t => !c.trusses.some(s => s.id === t.typeId) || !checkNum(t.length,.1,30) || !checkNum(t.z,.1,d.height) || !insideRoom(d,t.x,t.y) || !insideRoom(d,t.x+t.length,t.y))) errors.push('Existing bars must fit within the room (X is the start of the span).')
+  if (d.fixtures.some(r => !count(r.quantity) || !c.fixtures.some(f => f.id === r.typeId) || r.watts !== undefined && !checkNum(r.watts,1,100000)) || d.fixtures.reduce((n,r)=>n+r.quantity,0)>500) errors.push('Check fixture models, quantities (maximum 500 total) and watts.')
+  if (d.speakers.some(r => !count(r.quantity,100) || !c.speakers.some(t=>t.id===r.typeId && t.kind!=='bumper')) || d.speakers.reduce((n,r)=>n+r.quantity,0)>100) errors.push('Check speaker models and cabinet quantities (maximum 100 total).')
+  if (d.focuses.length > 80 || d.focuses.some(f=>!f.name.trim() || !insideRoom(d,f.x,f.y) || !checkNum(f.z,0,d.height))) errors.push('Check focus names and coordinates; targets must be within the room.')
+  if (!count(d.guests,600) || !count(d.tables,100)) errors.push('Check guest and table counts (maximum 600 guests, 100 tables).')
+  if (!checkNum(d.voltage,100,277) || !checkNum(d.additionalWatts,0,1000000) || d.feeds.length>50 || d.feeds.some(f=>!f.name.trim() || !checkNum(f.amps,1,630) || !insideRoom(d,f.x,f.y))) errors.push('Check site power voltage, feed names, locations and ratings.')
+  if (new Set(d.feeds.map(f=>f.name)).size !== d.feeds.length) errors.push('Power feed names must be unique.')
+  return errors
+}
+/** Exact, bounded subset sum (centimetres), one truss family per span. Never creates an unlisted part. */
+export function takeSpan(rows: TrussRow[], length: number, requiredType?: string): TrussRow[] | undefined {
+  const goal = Math.round(length * 100)
+  if (goal <= 0 || goal > 25000) return
+  const families = [...new Set(rows.filter(r=>r.quantity>0 && (!requiredType || r.typeId===requiredType)).map(r=>r.typeId))]
+  for (const typeId of families) {
+    const dp = new Map<number, number[]>([[0,[]]])
+    for (const [i,r] of rows.entries()) {
+      if (r.typeId !== typeId) continue
+      const unit = Math.round(r.length*100)
+      for (let item=0;item<Math.min(r.quantity,Math.floor(goal/unit));item++) {
+        for (const [sum,parts] of [...dp.entries()].sort((a,b)=>b[0]-a[0])) {
+          if (sum+unit>goal) continue
+          if (!dp.has(sum+unit) || dp.get(sum+unit)!.length>parts.length+1) dp.set(sum+unit,[...parts,i])
+        }
+      }
+    }
+    const chosen=dp.get(goal)
+    if (chosen) {
+      const pieces=chosen.map(i=>({...rows[i],quantity:1}))
+      if (Math.abs(pieces.reduce((n,r)=>n+r.length,0)-length)>.005) continue
+      for(const i of chosen) rows[i].quantity--
+      return pieces
+    }
+  }
+}
+export function objectSignature(o: SceneObj) {
+  // Ignore metadata pinned by normal native loading; keep designer changes to geometry, target, hardware, names and patch.
+  const { equipmentSpec: _spec, locked: _locked, circuit: _circuit, ...editable } = o
+  return JSON.stringify(editable)
+}
+export function generateDesign(seed: Project, input: DesignInput, catalog: DesignCatalog, regenerate?: Regenerate): Project {
+  const d=structuredClone(input)
+  const errors=validateDesign(d,catalog); if(errors.length) throw new Error(errors.join(' '))
+  const p=structuredClone(seed), previous=p.autoDesign
+  const warnings: string[] = []
+  const generated: AutoDesignRecord['generated']={...(previous?.generated??{})}
+  const active=(section: DesignSection)=>!regenerate||regenerate===section
+  if(regenerate) {
+    p.objects=p.objects.filter(o=>{
+      const info=generated[o.id]
+      if(!info || info.section!==regenerate || o.locked || p.layers.find(l=>l.name===o.layer)?.locked || objectSignature(o)!==info.signature) return true
+      delete generated[o.id]; return false
+    })
+  }
+  const add=(section: DesignSection,key:string,o:SceneObj)=>{
+    if(!active(section)) return
+    if(p.objects.some(x=>x.id===o.id)) return
+    p.objects.push(o); generated[o.id]={section,signature:objectSignature(o)}
+  }
+  const id=(key:string)=>'auto-design-'+key
+  const existingDeck=p.objects.find((o):o is BoxObj=>o.kind==='box'&&o.role==='deck')
+  const stageY=existingDeck?.pos.y??d.depth/2-d.stageDepth/2-.5, stageFront=stageY-d.stageDepth/2
+  if(!regenerate) {
+    p.name=d.name.trim()||'Untitled Show'; p.venue=d.venue; p.titleBlock.values.venue=d.venue
+    const floor=box(id('room'),'Venue boundary – '+d.environment,'Venue',v(0,0,-.035),v(d.width,d.depth,.07),'#65717d')
+    if(d.roomShape==='L') { floor.shape='outline'; floor.outline=[{x:-.5,y:-.5},{x:.5-d.notchWidth/d.width,y:-.5},{x:.5-d.notchWidth/d.width,y:-.5+d.notchDepth/d.depth},{x:.5,y:-.5+d.notchDepth/d.depth},{x:.5,y:.5},{x:-.5,y:.5}] }
+    floor.notes='Venue height '+d.height+' m. Boundary only; verify clearances and approved infrastructure.'
+    add('venue','room',floor)
+    const stage=box(id('stage'),'Stage','Stage',v(0,stageY,d.stageHeight/2),v(d.stageWidth,d.stageDepth,Math.max(.02,d.stageHeight)),'#363c45','deck')
+    if(!p.objects.some(o=>o.kind==='box'&&o.role==='deck')) add('venue','stage',stage)
+    else warnings.push('Existing venue deck retained. Check entered stage dimensions against the actual deck.')
+    d.existing.forEach((t,i)=>{
+      const obj:TrussObj={...base(id('house-'+i),'House truss '+(i+1),'Truss',v(t.x,t.y,t.z)),kind:'truss',typeId:t.typeId,length:t.length,locked:true,notes:'Existing infrastructure: capacity and permitted mounting points must be verified.'}
+      add('rigging','house-'+i,obj)
+    })
+    const inventory=structuredClone(d.truss), rows: {name:string;x:number;y:number;z:number;length:number;axis:'x'|'y'|'z'}[]=[]
+    const x=-d.spanWidth/2, y=stageY-d.spanDepth/2
+    const front={name:'Front LX',x,y,z:d.trim,length:d.spanWidth,axis:'x' as const}
+    const rear={...front,name:'Rear LX',y:y+d.spanDepth}
+    if(d.structure==='suspended') rows.push(front,rear)
+    if(d.structure==='goalpost') rows.push(front)
+    if(d.structure==='ground-support'||d.structure==='roof') rows.push(front,rear,{...front,name:'Left span',length:d.spanDepth,axis:'y'},{...front,name:'Right span',x:-x,length:d.spanDepth,axis:'y'})
+    if(['goalpost','ground-support','roof','uprights'].includes(d.structure)) {
+      const corners=d.structure==='goalpost'||d.structure==='uprights'?[[x,y],[-x,y]]:[[x,y],[-x,y],[x,y+d.spanDepth],[-x,y+d.spanDepth]]
+      corners.forEach(([cx,cy],i)=>rows.push({name:'Upright '+(i+1),x:cx,y:cy,z:0,length:d.trim,axis:'z'}))
+      warnings.push('Outdoor structure is a geometry proposal only. Base plates, corners, approved connections, bracing, anchoring, ballast, roof skin and wind engineering are NOT specified.')
+    }
+    // Allocate complete spans of one family. A missing span stays missing; no hidden substitutions.
+    let family: string|undefined
+    rows.forEach((r,i)=>{
+      const end=v(r.x+(r.axis==='x'?r.length:0),r.y+(r.axis==='y'?r.length:0),r.z+(r.axis==='z'?r.length:0))
+      if(!insideRoom(d,r.x,r.y)||!insideRoom(d,end.x,end.y)){warnings.push(r.name+' exceeds room boundary.');return}
+      const parts=takeSpan(inventory,r.length,family)
+      if(!parts){warnings.push('Inventory shortfall: '+r.name+' requires a compatible '+r.length+' m span.');return}
+      family??=parts[0].typeId
+      let offset=0
+      parts.forEach((t,j)=>{
+        const pos=v(r.x+(r.axis==='x'?offset:0),r.y+(r.axis==='y'?offset:0),r.z+(r.axis==='z'?offset:0))
+        const tr:TrussObj={...base(id('truss-'+i+'-'+j),r.name+' / '+(j+1),'Truss',pos),kind:'truss',typeId:t.typeId,length:t.length,notes:'Preliminary geometry – confirm joints, support and rated load data.'}
+        if(r.axis==='y') tr.rot.z=90
+        if(r.axis==='z') tr.rot.y=-90
+        add('rigging','truss-'+i+'-'+j,tr); offset+=t.length
+      })
+    })
+    if(rows.length||d.existing.length) warnings.push('All suspension and rigging capacity must be verified before installation. No hoist or clamp rating has been assumed.')
+    const targets=d.focuses.length?d.focuses:[{name:'Stage left',x:-d.stageWidth/3,y:stageY,z:d.stageHeight+1},{name:'Centre stage',x:0,y:stageY,z:d.stageHeight+1},{name:'Stage right',x:d.stageWidth/3,y:stageY,z:d.stageHeight+1}]
+    targets.forEach((f,i)=>add('focus','focus-'+i,{...base(id('focus-'+i),f.name,'Lighting',v(f.x,f.y,Math.min(f.z,d.height))),kind:'focus'}))
+    if(d.fixtures.some(r=>r.purpose==='audience')) add('focus','audience-focus',{...base(id('audience-focus'),'Audience','Lighting',v(0,(stageFront-d.depth/2)/2,1.2)),kind:'focus'})
+  } else warnings.push(...(previous?.warnings??[]).filter(w=>w.startsWith('Inventory')||w.includes('rigging capacity')||w.includes('structure is a geometry')))
+  // Candidate stations share the native truss origin convention. Actual chord attachment is resolved by the native editor.
+  if(active('lighting')) {
+    const bars=p.objects.filter((o):o is TrussObj=>o.kind==='truss'&&!o.piece&&Math.abs(o.rot.x)<.01&&Math.abs(o.rot.y)<.01&&Math.abs(o.rot.z)<.01&&o.pos.z>d.stageHeight+.8)
+    const occupied=p.objects.filter((o):o is FixtureObj=>o.kind==='fixture')
+    let fid=Math.max(100,...occupied.map(o=>o.fid)), universe=1,address=1
+    const targets=p.objects.filter(o=>o.kind==='focus')
+    d.fixtures.forEach((r,i)=>{
+      const ft=catalog.fixtures.find(t=>t.id===r.typeId)!;p.fixtureTypes[ft.id]=ft
+      if(/pixel\s*(tube|stick)|led\s*(tube|stick|strip)|\btube\b|astera|titan|helios|neon\s*flex/i.test(ft.name)){warnings.push(ft.name+': mounting accessories must be selected manually; skipped automatic hanging.');return}
+      const span=Math.max(.65,ft.dims.w||.65,ft.dims.d||.65,ft.dims.h||.65)+.15
+      const ordered=[...bars].sort((a,b)=>r.purpose==='backlight'?b.pos.y-a.pos.y:a.pos.y-b.pos.y)
+      for(let j=0;j<r.quantity;j++){
+        const key='fixture-'+i+'-'+j
+        if(p.objects.some(o=>o.id===id(key))) continue
+        const focus=(r.purpose==='audience'?targets.find(o=>o.id===id('audience-focus')):undefined)??targets.filter(o=>o.id!==id('audience-focus'))[j%Math.max(1,targets.filter(o=>o.id!==id('audience-focus')).length)]
+        const candidates=ordered.flatMap(t=>Array.from({length:Math.max(0,Math.floor(t.length/span))},(_,k)=>({t,station:(k+.5)*span})))
+          .filter(({t,station})=>insideRoom(d,t.pos.x+station,t.pos.y,span/2)&&t.pos.z-ft.dims.h>d.stageHeight&&occupied.every(o=>Math.hypot(o.pos.x-t.pos.x-station,o.pos.y-t.pos.y,o.pos.z-t.pos.z)>Math.max(span,(p.fixtureTypes[o.typeId]?.dims.w??.5)+.15)))
+        candidates.sort((a,b)=>{
+          const score=({t,station}:typeof a)=>Math.abs(t.pos.y-(ordered[0]?.pos.y??0))*3+Math.abs(t.pos.x+station-(focus?.pos.x??0))
+          return score(a)-score(b)
+        })
+        const candidate=candidates[0]
+        if(!candidate){warnings.push('Fixture shortfall: '+ft.name+' '+(j+1)+' has no clear horizontal hanging position.');continue}
+        const {t,station}=candidate, tt=catalog.trusses.find(x=>x.id===t.typeId)!
+        const chord=tt.shape==='pole'?'pole':tt.shape==='ladder'?'bottom':tt.fifthChord?'bottom-centre':'bottom-near'
+        const pos=v(t.pos.x+station,t.pos.y,t.pos.z-tt.depth/2)
+        const target=focus?.pos??v(0,stageY,d.stageHeight+1)
+        const delta=v(target.x-pos.x,target.y-pos.y,target.z-pos.z)
+        const footprint=ft.modes[0]?.footprint??0
+        while(footprint>0&&footprint<=512&&occupied.some(o=>o.universe===universe&&o.address>0&&address<o.address+(p.fixtureTypes[o.typeId]?.modes.find(m=>m.name===o.mode)?.footprint??1)&&address+footprint>o.address)){address++;if(address+footprint>513){universe++;address=1}}
+        if(address+footprint>513){universe++;address=1}
+        const f:FixtureObj={...base(id(key),ft.name+' '+(j+1),'Lighting',pos),kind:'fixture',typeId:ft.id,fid:++fid,unit:1,universe,address:footprint>0&&footprint<=512?address:0,mode:ft.modes[0]?.name??'Default',intensity:1,beamColor:'#ffffff',pan:Math.atan2(-delta.x,delta.y)*180/Math.PI,tilt:Math.atan2(Math.hypot(delta.x,delta.y),-delta.z)*180/Math.PI,zoom:ft.beamAngle??20,focusId:focus?.id,purpose:r.purpose,position:t.name,clampKg:.9,clampType:'half-coupler',trussMount:{trussId:t.id,chord,station,side:'under',fixing:'clamp',followAngle:false},powerW:r.watts,notes:'Suggested clamp category only; verify approved hardware, chord diameter, fixture travel and secondary safety.'}
+        add('lighting',key,f); occupied.push(f); address+=Math.max(1,footprint)
+      }
+    })
+  }
+  if(active('audio')) {
+    d.speakers.forEach((r,i)=>{
+      const t=catalog.speakers.find(s=>s.id===r.typeId)!
+      // Ground stacks/cabinets only: no invented flying points or bumpers.
+      for(let j=0;j<r.quantity;j++){
+        const key='speaker-'+i+'-'+j, side=j%2===0?-1:1, index=Math.floor(j/2)
+        const x=side*(d.stageWidth/2+t.dims.w/2+.25),y=stageFront-index*(t.dims.d+.3)-.3
+        if(!insideRoom(d,x,y,Math.max(t.dims.w,t.dims.d)/2)||p.objects.some(o=>o.kind==='speaker'&&o.id!==id(key)&&Math.hypot(o.pos.x-x,o.pos.y-y)<Math.max(t.dims.w,t.dims.d)+.1)){warnings.push('Speaker shortfall: '+t.model+' has no clear floor space.');continue}
+        const a:SpeakerArrayObj={...base(id(key),t.model+' '+(j+1),'Audio',v(x,y,0)),kind:'speaker',typeId:t.id,count:1,splays:[],siteAngle:0,bumperKg:0,pickMode:'single',pickSpacing:0,frontPickFrac:.5,stack:true,role:t.kind==='sub'?'sub':'main',powerW:t.active?t.powerW:undefined,notes:'Ground placement concept only. Check approved configuration and coverage; passive speaker amplifier demand must be entered.'}
+        add('audio',key,a)
+      }
+    })
+    if(d.speakers.some(r=>!catalog.speakers.find(t=>t.id===r.typeId)?.active)&&!d.additionalWatts) warnings.push('Passive PA amplifier mains load is not entered.')
+  }
+  if(active('audience')&&d.layout!=='none') {
+    let seated=0,tableNo=0
+    const pitch=d.layout==='theatre'?.85:d.layout==='banquet'?3.5:2.2
+    for(let y=stageFront-2;y>-d.depth/2+1&&seated<d.guests;y-=pitch){
+      for(let x=-d.width/2+pitch/2;x<d.width/2-pitch/2&&seated<d.guests;x+=pitch){
+        if(Math.abs(x)<1||!insideRoom(d,x,y,pitch/2)||p.objects.some(o=>o.kind==='speaker'&&Math.hypot(o.pos.x-x,o.pos.y-y)<pitch/2+.45))continue
+        if(d.layout==='theatre'){
+          const chair=box(id('chair-'+seated),'Chair '+(seated+1),'Venue',v(x,y,.465),v(.44,.5,.93),'#333942')
+          chair.venueModel={kind:'banquet-chair',frame:'chrome'};chair.rot.z=180;add('audience','chair-'+seated,chair)
+          if(d.people){const person=box(id('person-'+seated),'Guest '+(seated+1),'Venue',v(x,y,1),v(.45,.35,1.2),'#768ca0');person.venueModel={kind:'presenter'};person.notes='Indicative seated guest proxy.';add('audience','person-'+seated,person)}
+          seated++
+        }else if(tableNo<d.tables){
+          const n=tableNo++, table=box(id('table-'+n),'Table '+(n+1),'Venue',v(x,y,.375),v(d.layout==='banquet'?1.8:.7,d.layout==='banquet'?1.8:.7,.75),'#d9d8cd')
+          table.venueModel={kind:d.layout==='banquet'?'round-table':'cocktail-table'};add('audience','table-'+n,table)
+          const places=Math.min(d.layout==='banquet'?8:4,d.guests-seated)
+          for(let k=0;k<places;k++){
+            const angle=2*Math.PI*k/places,radius=d.layout==='banquet'?1.22:.75,px=x+Math.cos(angle)*radius,py=y+Math.sin(angle)*radius
+            if(d.layout==='banquet'){const ch=box(id('chair-'+seated),'Chair '+(seated+1),'Venue',v(px,py,.465),v(.44,.5,.93),'#333942');ch.venueModel={kind:'banquet-chair'};ch.seatsAt=table.id;ch.rot.z=angle*180/Math.PI+270;add('audience','chair-'+seated,ch)}
+            if(d.people){const person=box(id('person-'+seated),'Guest '+(seated+1),'Venue',v(px,py,.85),v(.45,.35,1.7),'#768ca0');person.venueModel={kind:'presenter'};add('audience','person-'+seated,person)}
+            seated++
+          }
+        }
+      }
+    }
+    if(seated<d.guests)warnings.push('Audience shortfall: '+seated+' of '+d.guests+' requested places fit the preliminary grid.')
+    if(tableNo<d.tables&&d.layout!=='theatre')warnings.push('Furniture shortfall: '+tableNo+' of '+d.tables+' requested tables placed.')
+    warnings.push('Seating is indicative only. Verify sightlines, occupancy, emergency egress and accessible routes.')
+  }
+  if(!regenerate||regenerate==='power'){
+    d.feeds.forEach((feed,i)=>{
+      const key='feed-'+i
+      const marker=box(id(key),feed.name,'Venue',v(feed.x,feed.y,.12),v(.32,.25,.24),'#e4a63a')
+      marker.notes='Site supply marker: '+feed.amps+' A per phase, '+feed.phase+'; '+feed.connector+'. Verify upstream protection and independent supply.'
+      add('power',key,marker)
+    })
+    p.power={...p.power,voltage:d.voltage,siteFeeds:d.feeds,houseOn:false,distroOn:false,house:[],extraLoads:[...(p.power?.extraLoads??[]).filter(x=>x.id!=='auto-design-extra'),...(d.additionalWatts?[{id:'auto-design-extra',name:'Additional mains demand',group:'Other',quantity:1,watts:d.additionalWatts}]:[])]}
+    if(d.feeds.length)warnings.push('Site outlets and distro locations are indicative. Verify source positions and supply independence.')
+    if(!d.feeds.length)warnings.push('No site supply specified. All electrical loads are unassigned until verified feeds are entered.')
+  }
+  p.autoDesign={input:d,generated,warnings:[...new Set(warnings)]}
+  return p
+}

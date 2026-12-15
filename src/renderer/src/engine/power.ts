@@ -20,7 +20,13 @@ export interface ExtraPowerLoad {
   watts?: number
   amps?: number
 }
+/** A physical, independent site supply. Only a matching, user-confirmed distro profile is allocated. */
+export interface SiteFeed {
+  name: string; amps: number; phase: Phase | 'three'; connector: 'outlet' | 'iec' | 'powerlock' | 'other'
+  x: number; y: number; distroProfileId?: DistroProfileId
+}
 export interface PowerSettings {
+  siteFeeds?: SiteFeed[] // when present, even empty, never invent more supplies
   houseOn: boolean
   distroOn: boolean
   voltage: number // phase-to-neutral, V (230 / 120)
@@ -179,6 +185,13 @@ function packCircuits(loads: Load[], capA: number) {
 
 export function planPower(p: Project): PowerPlan {
   const s = { ...defaultPower(), ...(p.power ?? {}) }
+  const fixed = s.siteFeeds !== undefined
+  if (fixed) {
+    s.houseOn = true
+    s.house = (s.siteFeeds ?? []).filter(f => f.phase !== 'three' && f.connector === 'outlet' && Number.isFinite(f.amps) && f.amps > 0)
+      .map(f => ({ name: f.name, amps: f.amps, phase: f.phase as Phase }))
+    s.distroOn = true
+  }
   const { loads, unknown, presetAmplifiers } = collect(p, s)
   const warnings: string[] = []
   const totalW = loads.reduce((a, l) => a + l.watts, 0)
@@ -216,12 +229,39 @@ export function planPower(p: Project): PowerPlan {
       .filter((phase) => distro.circuits.filter((circuit) => circuit.phase === phase).length < physical.get(distro)![phase].length &&
         distro.phaseA[phase] + loadA <= distro.capA + 1e-9)
       .sort((a, b) => distro.phaseA[a] - distro.phaseA[b] || overall[a] - overall[b])[0]
+    if (fixed) {
+      const names = new Set<string>()
+      for (const f of s.siteFeeds ?? []) {
+        if (f.phase !== 'three') {
+          if (f.connector !== 'outlet') warnings.push(f.name + ': single-phase connector is not confirmed as a direct outlet.')
+          continue
+        }
+        const profile = DISTRO_PROFILES.find(entry => entry.id === f.distroProfileId)
+        const compatible = profile && profile.amps === f.amps && (profile.id.startsWith('ce') ? f.connector === 'iec' : f.connector === 'powerlock')
+        if (!compatible || !profile || names.has(f.name)) {
+          warnings.push(f.name + ': no matching confirmed distro profile; supply not allocated.')
+          continue
+        }
+        names.add(f.name)
+        const distro: Distro = { name: f.name, supplyA: f.amps, profile: profile.label,
+          phaseA: { L1: 0, L2: 0, L3: 0 }, capA: f.amps * s.derate, ways: profile.ways, circuits: [], outlets: [] }
+        const numbers: Record<Phase, number[]> = { L1: [], L2: [], L3: [] }
+        let number = 1
+        PHASES.forEach((phase, i) => { for (let way = 0; way < outletCount(profile.ways, i); way++) numbers[phase].push(number++) })
+        physical.set(distro, numbers)
+        distros.push(distro)
+      }
+    }
     for (const block of [...rest].sort((x, y) => y.amps - x.amps)) {
       if (block.amps > capCircuit + 1e-9) {
         unassigned.push(...block.loads)
         continue
       }
       let distro = distros.find((candidate) => pick(candidate, block.amps))
+      if (!distro && fixed) {
+        unassigned.push(...block.loads)
+        continue
+      }
       if (!distro) {
         const upgraded = overflow && (baseCount >= after || block.amps > s.distroA * s.derate) ? overflow : undefined
         const supplyA = upgraded?.amps ?? s.distroA
@@ -266,7 +306,7 @@ export function planPower(p: Project): PowerPlan {
 
   if (unassigned.length) {
     const need = packCircuits(unassigned, capCircuit).length
-    warnings.push(`${unassigned.length} load${unassigned.length > 1 ? 's' : ''} not powered – needs about ${need} more ${s.circuitA} A circuit${need > 1 ? 's' : ''}${s.distroOn ? '' : '. Turn on the 3-phase distro or add house circuits.'}`)
+    warnings.push(`${unassigned.length} load${unassigned.length > 1 ? 's' : ''} not powered – needs about ${need} more ${s.circuitA} A circuit${need > 1 ? 's' : ''}${fixed ? '. Site supplies are limited; reduce demand or verify additional independent supplies.' : s.distroOn ? '' : '. Turn on the 3-phase distro or add house circuits.'}`)
   }
   if (unknown.length) warnings.push(`${unknown.length} items have no mains power figure. Enter it in the object properties or power equipment list.`)
   if (presetAmplifiers.size) warnings.push(`Amplifier mains figures use the listed manufacturer conditions for ${[...presetAmplifiers].join(', ')}. Verify circuit sizing for the actual operating load.`)

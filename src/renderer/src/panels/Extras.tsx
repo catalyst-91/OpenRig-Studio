@@ -150,7 +150,7 @@ export function ResizePrompt() {
 // ---------- command palette ----------
 interface Cmd { id: string; label: string; group: string; hint?: string; run: () => void }
 
-export function CommandPalette({ actions }: { actions: { save: (as?: boolean) => void; open: () => void; importMvr: () => void; newProject: () => void } }) {
+export function CommandPalette({ actions }: { actions: { save: (as?: boolean) => void; open: () => void; importMvr: () => void; newProject: () => void; autoDesign: () => void } }) {
   const show = useStore((s) => s.showPalette)
   const p = useStore((s) => s.project)
   const [q, setQ] = useState('')
@@ -169,6 +169,7 @@ export function CommandPalette({ actions }: { actions: { save: (as?: boolean) =>
     const list: Cmd[] = [
       ...WORKFLOW.map((w, n) => ({ id: 'step-' + w.id, group: 'Go to step', label: `${n + 1}. ${w.label}`, run: () => set({ step: w.id, placing: undefined }) })),
       { id: 'new', group: 'File', label: 'New project', run: actions.newProject },
+      { id: 'auto-design', group: 'File', label: 'Auto Design Wizard', run: actions.autoDesign },
       { id: 'open', group: 'File', label: 'Open project…', hint: '⌘O', run: actions.open },
       { id: 'save', group: 'File', label: 'Save', hint: '⌘S', run: () => actions.save(false) },
       { id: 'saveas', group: 'File', label: 'Save as…', hint: '⇧⌘S', run: () => actions.save(true) },
@@ -311,7 +312,7 @@ export function ShortcutsModal() {
 }
 
 // ---------- welcome ----------
-export function Welcome({ open, importMvr }: { open: () => void; importMvr: () => void }) {
+export function Welcome({ open, importMvr, autoDesign }: { open: () => void; importMvr: () => void; autoDesign: () => void }) {
   const p = useStore((s) => s.project)
   const filePath = useStore((s) => s.filePath)
   const set = useStore((s) => s.set)
@@ -324,6 +325,7 @@ export function Welcome({ open, importMvr }: { open: () => void; importMvr: () =
         <RigArt />
         <h2>Start a rig</h2>
         <div className="wc-grid">
+          <button className="wc-tile primary" onClick={autoDesign}><b><LayoutTemplate size={15}/>Auto Design Wizard</b><span>Build an editable show from venue, equipment, focus and available power. Works offline.</span></button>
           <button className="wc-tile primary" style={{ ['--c' as string]: CAT.export }} onClick={() => set({ showAssistant: true })}><b><LayoutTemplate size={15} />Layout Assistant</b><span>Answer a few questions – stage, truss, hoists, lights and PA are built for you.</span></button>
           <button className="wc-tile" style={{ ['--c' as string]: CAT.venue }} onClick={() => { setHidden(true); set({ step: 'venue' }) }}><b><Plus size={15} />Blank project</b><span>Work through the steps along the top, left to right.</span></button>
           <button className="wc-tile" style={{ ['--c' as string]: CAT.plot }} onClick={open}><b><FolderOpen size={15} />Open project…</b><span>An .orig file saved from OpenRig Studio.</span></button>
