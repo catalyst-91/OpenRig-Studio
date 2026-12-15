@@ -18,6 +18,9 @@ import { LED_PANELS } from '../library/power'
 import { LED_PROCESSORS } from '../library/db/led'
 import { ledBuild, elecOf } from '../engine/led'
 import { Field, Modal, Num } from './ui'
+import { addDesignAlternatives, refineProduction, stockFor, styleNames, type DesignStyle, type CompanyInventory } from '../engine/smartProduction'
+import { SmartProductionControls, InventoryPanel, DesignComparison, preferredOptions, readStock, recordPreference } from './SmartProduction'
+import { isLocked } from '../engine/classes'
 const STEPS = ['Venue & stage','Structure','Equipment & focus','Audience','Site power','Review']
 const sections: {key:Regenerate; label:string; step:number}[] = [{key:'lighting',label:'Lighting',step:2},{key:'audio',label:'Audio',step:2},{key:'led',label:'LED walls',step:2},{key:'audience',label:'Audience',step:3},{key:'power',label:'Site power',step:4}]
 const uniqueById = <T extends {id:string}>(rows:T[]) => [...new Map(rows.map(r=>[r.id,r])).values()]
@@ -51,17 +54,23 @@ function PlanPreview({project, input}:{project:Project;input:DesignInput}) {
 function Add({children,onClick}:{children:ReactNode;onClick:()=>void}) {return <button className="btn small" onClick={onClick}><Plus size={13}/>{children}</button>}
 export function AutoDesignWizard({onClose}:{onClose:()=>void}) {
   const project=useStore(s=>s.project), library=useStore(s=>s.library)
-  const [d,setD]=useState<DesignInput>(()=>structuredClone({...defaultDesign(),...project.autoDesign?.input}))
+  const [d,setD]=useState<DesignInput>(()=>structuredClone({...defaultDesign(),smart:preferredOptions(),...project.autoDesign?.input}))
   const [step,setStep]=useState(0)
   const [mode,setMode]=useState<Regenerate|''>('')
   const [templates,setTemplates]=useState<VenueTemplate[]>([])
   const [templateId,setTemplateId]=useState('')
   const [draft,setDraft]=useState< {project:Project; source:Project; power:ReturnType<typeof planPower>; checks:string[]; sight:string} >()
   const [error,setError]=useState('')
+  const [inventory,setInventory]=useState<CompanyInventory>(readStock)
+  const [reservation,setReservation]=useState(project.name)
+  const [withStock,setWithStock]=useState(false)
+  const [compare,setCompare]=useState(true)
+  const [alternatives,setAlternatives]=useState<NonNullable<typeof draft>[]>([])
+  const [candidate,setCandidate]=useState(0)
   const [busy,setBusy]=useState(false)
   const catalog=useMemo(()=>({trusses:TRUSS_TYPES,fixtures:uniqueById([...GENERIC_FIXTURES,...DB_FIXTURES,...library.gdtfFiles,...Object.values(project.fixtureTypes)]),speakers:uniqueById([...SPEAKER_TYPES,...library.userSpeakers]).filter(s=>s.kind!=='bumper'),ledPanels:LED_PANELS.filter(p=>p.type!=='floor'&&p.type!=='flex')}),[library,project.fixtureTypes])
   useEffect(()=>{let alive=true;void window.api.libLoad('venue-templates').then(data=>{if(alive&&Array.isArray(data))setTemplates(data)}).catch(()=>{});return()=>{alive=false}},[])
-  const set=(patch:Partial<DesignInput>)=>{setD(p=>({...p,...patch}));setDraft(undefined);setError('')}
+  const set=(patch:Partial<DesignInput>)=>{setD(p=>({...p,...patch}));setDraft(undefined);setAlternatives([]);setError('')}
   const num=(label:string,key:keyof DesignInput,min=0,max=250,unit='m')=><Field label={label}><Num value={d[key] as number} min={min} max={max} unit={unit} step={unit==='m'?.1:1} onChange={x=>set({[key]:x})}/></Field>
   const inputRow=<K extends 'truss'|'existing'|'fixtures'|'speakers'|'focuses'|'feeds'|'ledInventory'>(key:K,i:number,patch:Partial<NonNullable<DesignInput[K]>[number]>)=>set({[key]:(d[key]??[]).map((r,j)=>j===i?{...r,...patch}:r)})
   const removeRow=(key:'truss'|'existing'|'fixtures'|'speakers'|'focuses'|'feeds'|'ledInventory',i:number)=>set({[key]:(d[key]??[]).filter((_,j)=>j!==i)})
@@ -77,32 +86,48 @@ export function AutoDesignWizard({onClose}:{onClose:()=>void}) {
   const preview=()=>{
     setError('');setBusy(true)
     try{
+      const build=(input:DesignInput)=>{
       let seed=mode?project:newProject()
       if(!mode){const t=templates.find(t=>t.id===templateId);if(t)applyVenue(seed,t,uid,false)}
-      const result=generateDesign(seed,d,catalog,mode||undefined)
+      let result=generateDesign(seed,input,catalog,mode||undefined)
       const before=new Set(seed.objects.map(o=>o.id))
       syncChordMounts(result)
       for(const f of result.objects){
         const info=result.autoDesign?.generated[f.id]
-        if(!info||mode&&info.section!==mode||mode&&before.has(f.id)&&seed.objects.some(o=>o.id===f.id && (o.locked||objectSignature(o)!==seed.autoDesign?.generated[o.id]?.signature)))continue
+        if(!info||mode&&info.section!==mode||mode&&before.has(f.id)&&seed.objects.some(o=>o.id===f.id && (isLocked(seed,o)||objectSignature(o)!==seed.autoDesign?.generated[o.id]?.signature)))continue
         if(f.kind==='fixture'&&f.focusId){const focus=result.objects.find(o=>o.id===f.focusId);if(focus)Object.assign(f,aimAngles(f,focus.pos))}
         info.signature=objectSignature(f)
       }
-      const protectedIds=new Set(seed.objects.filter(o=>!mode||o.locked||!seed.autoDesign?.generated[o.id]||objectSignature(o)!==seed.autoDesign.generated[o.id].signature).map(o=>o.id))
-      const power=fitGeneratedPower(result,planPower,protectedIds,mode||undefined), names=circuitNames(power)
+      const protectedIds=new Set(seed.objects.filter(o=>!mode||isLocked(seed,o)||!seed.autoDesign?.generated[o.id]||objectSignature(o)!==seed.autoDesign.generated[o.id].signature).map(o=>o.id))
+      const fitted=fitGeneratedPower(result,planPower,protectedIds,mode||undefined), names=circuitNames(fitted)
+      for(const o of result.objects)if(!protectedIds.has(o.id)&&!isLocked(result,o)&&(o.kind==='fixture'||o.kind==='speaker'))o.circuit=names[o.id]
+      if(!mode){
+        const options=input.smart??preferredOptions()
+        const ids=result.objects.filter(o=>!before.has(o.id)).map(o=>o.id)
+        const refined=refineProduction(result,options,library.userSpeakers,uid,ids)
+        result=refined.project;result.autoDesign!.warnings.push(...refined.warnings)
+        for(const o of result.objects)if(result.autoDesign!.generated[o.id])result.autoDesign!.generated[o.id].signature=objectSignature(o)
+        if(withStock)result.production={...result.production,stock:stockFor(inventory,reservation),currency:inventory.currency}
+      }
+      const power=planPower(result)
       const ledWarnings=result.objects.flatMap(o=>o.kind==='box'&&o.led?ledBuild(o,elecOf(result.power))?.warnings??[]:[])
       result.autoDesign!.warnings.push(...ledWarnings)
-      for(const o of result.objects) if(o.kind==='fixture'||o.kind==='speaker')o.circuit=names[o.id]
       if(!mode) for(const distro of power.distros){
         const marker=result.objects.find(o=>o.id.startsWith('auto-design-feed-')&&o.name===distro.name)
         if(!marker||!distro.circuits.length)continue
-        const cables=cableDraft(result,{mode:'power',sourceId:marker.id,distro:distro.name,trussId:'',universe:1,side:'all',firstOut:1,slackM:2,limitM:0},uid)
-        result.production={...result.production,routes:[...(result.production?.routes??[]),...cables.routes]}
+        const cables=cableDraft(result,{mode:'power',sourceId:marker.id,distro:distro.name,trussId:'',universe:1,side:'all',firstOut:1,slackM:input.smart?.slackM??2,limitM:0},uid)
+        const old=result.production?.routes??[]
+        result.production={...result.production,routes:[...old,...cables.routes.filter(r=>!old.some(o=>o.id===r.id||o.autoCable?.key===r.autoCable?.key))]}
         result.autoDesign!.warnings.push(...cables.warnings,'Power cable paths are preliminary length estimates; confirm safe routes, circuit protection and real distribution hardware.')
       }
       const checks=[...new Set([...analyse(result,library.userSpeakers).warnings,...detectConflicts(result)].filter(w=>w.level!=='info').map(w=>w.text))]
       const sight=seatSightlines(result,[],undefined,library.userSpeakers).seats
-      setDraft({project:result,source:project,power,checks,sight:sight.length? `${sight.filter(s=>s.state==='clear').length} / ${sight.length} seats with clear preliminary sightlines`:'No seat sightline result'})
+      return {project:result,source:project,power,checks,sight:sight.length? `${sight.filter(s=>s.state==='clear').length} / ${sight.length} seats with clear preliminary sightlines`:'No seat sightline result'}
+      }
+      const smart=d.smart??preferredOptions()
+      const styles:DesignStyle[]=[smart.style,...(['technical','balanced','asymmetric','festival','corporate'] as DesignStyle[]).filter(s=>s!==smart.style).slice(0,2)]
+      const results=!mode&&compare?styles.map(style=>build({...d,smart:{...smart,style}})): [build(d)]
+      setAlternatives(results);setCandidate(0);setDraft(results[0])
       setStep(5)
     }catch(e){setError(e instanceof Error?e.message:String(e))}finally{setBusy(false)}
   }
@@ -112,7 +137,9 @@ export function AutoDesignWizard({onClose}:{onClose:()=>void}) {
     if(st.project!==draft.source){setDraft(undefined);setError('The project changed during review. Generate a new preview.');return}
     if(!mode&&st.dirty&&!confirm('Replace the current unsaved project with this new design?'))return
     if(mode)st.commit(p=>Object.assign(p,structuredClone(draft.project)))
-    else {st.loadProject(structuredClone(draft.project));useStore.setState({dirty:true,step:'venue',view:'3d'})}
+    else {const result=structuredClone(draft.project)
+      if(alternatives.length>1)addDesignAlternatives(result,alternatives.filter((_,i)=>i!==candidate).map(a=>({name:styleNames[a.project.autoDesign?.input.smart?.style??'technical'],project:a.project})),uid)
+      st.loadProject(result);recordPreference(result.autoDesign?.input.smart?.style??'technical');useStore.setState({dirty:true,step:'venue',view:'3d'})}
     useStore.setState({status:'Preliminary auto design — review all warnings and verify before installation.'})
     onClose()
   }
@@ -134,8 +161,9 @@ export function AutoDesignWizard({onClose}:{onClose:()=>void}) {
       <Field label="Room shape"><select value={d.roomShape} onChange={e=>set({roomShape:e.target.value as DesignInput['roomShape']})}><option value="rectangle">Rectangle</option><option value="L">L-shape (front right notch)</option></select></Field>{d.roomShape==='L'&&<>{num('Notch width','notchWidth',.1)}{num('Notch depth','notchDepth',.1)}</>}
       {num('Stage width','stageWidth',.1)}{num('Stage depth','stageDepth',.1)}{num('Stage height','stageHeight',0,20)}</div><p className="hint">Stage is centred near the back of the room. Existing templates keep their native stage, drawings and locked house truss. Confirm their actual measurements.</p>
     </div>}
+    {step===0&&<><SmartProductionControls options={d.smart??preferredOptions()} onChange={smart=>set({smart})} project={project} quick/><label className="chk"><input type="checkbox" checked={compare} onChange={e=>{setCompare(e.target.checked);setDraft(undefined);setAlternatives([])}}/> Generate three design alternatives for comparison</label></>}
     {step===1&&<div className="section"><h4>Structure configuration</h4><div className="ad-fields"><Field label="Build type"><select value={d.structure} onChange={e=>set({structure:e.target.value as DesignInput['structure']})}>{[['house','Existing house truss only'],['suspended','Suspended front/rear spans'],['goalpost','Goalpost'],['ground-support','Four-leg ground support'],['uprights','Individual uprights'],['roof','Roof frame concept']].filter(([v])=>d.environment==='indoor'||!['house','suspended'].includes(v)).map(([v,l])=><option value={v} key={v}>{l}</option>)}</select></Field>{num('Trim height','trim',.1)}{num('Span width','spanWidth',.1)}{num('Span depth','spanDepth',.1)}</div>
-      <h4>Available truss sections</h4>{d.truss.map((r,i)=><Row key={i} remove={()=>removeRow('truss',i)}><Field label="Series">{trussSelect(r.typeId,x=>inputRow('truss',i,{typeId:x}))}</Field><Field label="Length"><Num value={r.length} min={.1} max={30} unit="m" onChange={length=>inputRow('truss',i,{length})}/></Field><Field label="Quantity"><Num value={r.quantity} min={0} max={100} onChange={quantity=>inputRow('truss',i,{quantity:Math.round(quantity)})}/></Field></Row>)}<Add onClick={()=>set({truss:[...d.truss,{typeId:catalog.trusses[0].id,length:2,quantity:4}]})}>Add stock row</Add>
+      <h4>Decorative scenic inventory (optional)</h4>{(d.scenic??[]).map((r,i)=><Row key={i} remove={()=>set({scenic:(d.scenic??[]).filter((_,j)=>j!==i)})}><Field label="Scenic item"><input value={r.name} onChange={e=>set({scenic:(d.scenic??[]).map((v,j)=>j===i?{...v,name:e.target.value}:v)})}/></Field>{(['width','depth','height','quantity'] as const).map(k=><Field key={k} label={k}><Num value={r[k]} min={k==='quantity'?0:.1} max={k==='quantity'?40:20} unit={k==='quantity'?'':'m'} onChange={n=>set({scenic:(d.scenic??[]).map((v,j)=>j===i?{...v,[k]:k==='quantity'?Math.round(n):n}:v)})}/></Field>)}</Row>)}<Add onClick={()=>set({scenic:[...(d.scenic??[]),{name:'Scenic piece',width:1,depth:.5,height:2,quantity:2}]})}>Add scenic item</Add><p className="hint">Decorative volumes only; actual stage loading, construction, stability and support require verification.</p><h4>Available truss sections</h4>{d.truss.map((r,i)=><Row key={i} remove={()=>removeRow('truss',i)}><Field label="Series">{trussSelect(r.typeId,x=>inputRow('truss',i,{typeId:x}))}</Field><Field label="Length"><Num value={r.length} min={.1} max={30} unit="m" onChange={length=>inputRow('truss',i,{length})}/></Field><Field label="Quantity"><Num value={r.quantity} min={0} max={100} onChange={quantity=>inputRow('truss',i,{quantity:Math.round(quantity)})}/></Field></Row>)}<Add onClick={()=>set({truss:[...d.truss,{typeId:catalog.trusses[0].id,length:2,quantity:4}]})}>Add stock row</Add>
       <h4>Permanent venue trusses</h4>{d.existing.map((r,i)=><Row key={i} remove={()=>removeRow('existing',i)}><Field label="Series">{trussSelect(r.typeId,x=>inputRow('existing',i,{typeId:x}))}</Field>{(['length','x','y','z'] as const).map(k=><Field key={k} label={k==='x'?'Start X':k.toUpperCase()}><Num value={r[k]} unit="m" onChange={x=>inputRow('existing',i,{[k]:x})}/></Field>)}</Row>)}<Add onClick={()=>set({existing:[...d.existing,{typeId:catalog.trusses[0].id,length:d.stageWidth,x:-d.stageWidth/2,y:d.depth/2-d.stageDepth,z:d.trim}]})}>Add existing truss</Add><p className="hint">Exact-length, same-series span proposals only. No structural, ballast or rigging certification is implied.</p></div>}
     {step===2&&<div className="section">{mode!=='audio'&&mode!=='led'&&<><h4>Lighting inventory</h4>{d.fixtures.map((r,i)=><Row key={i} remove={()=>removeRow('fixtures',i)}><Field label="Fixture model"><select value={r.typeId} onChange={e=>inputRow('fixtures',i,{typeId:e.target.value})}>{catalog.fixtures.map(f=><option key={f.id} value={f.id}>{f.manufacturer} {f.name}</option>)}</select></Field><Field label="Quantity"><Num value={r.quantity} min={0} max={500} onChange={quantity=>inputRow('fixtures',i,{quantity:Math.round(quantity)})}/></Field><Field label="Purpose"><select value={r.purpose} onChange={e=>inputRow('fixtures',i,{purpose:e.target.value as typeof r.purpose})}>{['front wash','special','backlight','audience'].map(x=><option key={x}>{x}</option>)}</select></Field><Field label="Watts override (0 = catalogue)"><Num value={r.watts??0} min={0} max={100000} onChange={watts=>inputRow('fixtures',i,{watts:watts||undefined})}/></Field></Row>)}<Add onClick={()=>set({fixtures:[...d.fixtures,{typeId:catalog.fixtures[0].id,quantity:6,purpose:'front wash'}]})}>Add fixtures</Add>
       {!mode&&<><h4>Focus points (optional)</h4><p className="hint">Enter stage coordinates in metres; if blank, three stage focus points are generated.</p>{d.focuses.map((r,i)=><Row key={i} remove={()=>removeRow('focuses',i)}><Field label="Focus name"><input value={r.name} onChange={e=>inputRow('focuses',i,{name:e.target.value})}/></Field>{(['x','y','z'] as const).map(k=><Field key={k} label={k.toUpperCase()}><Num value={r[k]} unit="m" onChange={x=>inputRow('focuses',i,{[k]:x})}/></Field>)}</Row>)}<Add onClick={()=>set({focuses:[...d.focuses,{name:'Focus '+(d.focuses.length+1),x:0,y:d.depth/2-d.stageDepth/2-.5,z:d.stageHeight+1}]})}>Add focus</Add></>}</>}
@@ -150,7 +178,10 @@ export function AutoDesignWizard({onClose}:{onClose:()=>void}) {
     {step===4&&<div className="section"><h4>Available independent site supplies</h4><label className="chk"><input type="checkbox" checked={d.fitPower??true} onChange={e=>set({fitPower:e.target.checked})}/> Fit generated equipment to known site power (omit unassigned new fixtures, speakers or LED walls and report reductions)</label><div className="ad-fields">{num('Phase-to-neutral voltage','voltage',100,277,'V')}{num('Other mains demand (amps, video, etc.)','additionalWatts',0,1000000,'W')}</div>
       {d.feeds.map((r,i)=><Row key={i} remove={()=>removeRow('feeds',i)}><Field label="Feed name"><input value={r.name} onChange={e=>inputRow('feeds',i,{name:e.target.value})}/></Field><Field label="Amps / phase"><Num value={r.amps} unit="A" min={1} max={630} onChange={amps=>inputRow('feeds',i,{amps})}/></Field><Field label="Phase"><select value={r.phase} onChange={e=>inputRow('feeds',i,{phase:e.target.value as SiteFeed['phase']})}>{['L1','L2','L3','three'].map(ph=><option key={ph} value={ph}>{ph==='three'?'3-phase':ph}</option>)}</select></Field><Field label="Connector"><select value={r.connector} onChange={e=>inputRow('feeds',i,{connector:e.target.value as SiteFeed['connector']})}><option value="outlet">Direct outlet</option><option value="iec">IEC 3-phase</option><option value="powerlock">Powerlock</option><option value="other">Other / unverified</option></select></Field>{r.phase==='three'&&<Field label="Available distro"><select value={r.distroProfileId??''} onChange={e=>inputRow('feeds',i,{distroProfileId:(e.target.value||undefined) as SiteFeed['distroProfileId']})}><option value="">None / unverified</option>{DISTRO_PROFILES.filter(p=>p.amps===r.amps&&(p.id.startsWith('ce')?r.connector==='iec':r.connector==='powerlock')).map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></Field>}{(['x','y'] as const).map(k=><Field key={k} label={k.toUpperCase()}><Num value={r[k]} unit="m" onChange={x=>inputRow('feeds',i,{[k]:x})}/></Field>)}</Row>)}
       <Add onClick={()=>set({feeds:[...d.feeds,{name:'Feed '+(d.feeds.length+1),amps:32,phase:'three',connector:'iec',x:0,y:0}]})}>Add site socket</Add><p className="hint">Each row must be an independently verified supply; do not duplicate outlets sharing an upstream breaker. A 3-phase feed only supplies a matching selected distro. No overflow distros are invented. Electrical ratings and protection must be professionally checked.</p></div>}
+    {step===4&&!mode&&<><label className="chk"><input type="checkbox" checked={withStock} onChange={e=>{setWithStock(e.target.checked);setDraft(undefined);setAlternatives([])}}/> Compare generated equipment with company stock and reservations</label>{withStock&&<InventoryPanel project={project} user={library.userSpeakers} inventory={inventory} onChange={i=>{setInventory(i);setDraft(undefined);setAlternatives([])}} reservation={reservation} onReservation={s=>{setReservation(s);setDraft(undefined);setAlternatives([])}}/>}</>}
     {step===5&&<div className="section"><h4>Design review</h4>{!draft?<p>Generate a preview to see inventory shortfalls, power allocation and native checks before opening the editor.</p>:<>
+      {alternatives.length>1&&<DesignComparison candidates={alternatives.map(a=>({name:styleNames[a.project.autoDesign?.input.smart?.style??'technical'],project:a.project}))} user={library.userSpeakers} active={candidate} onSelect={i=>{setCandidate(i);setDraft(alternatives[i])}}/>}
+      {withStock&&!mode&&<InventoryPanel project={draft.project} user={library.userSpeakers} inventory={inventory} onChange={i=>{setInventory(i);setDraft(undefined);setAlternatives([])}} reservation={reservation} onReservation={s=>{setReservation(s);setDraft(undefined);setAlternatives([])}}/>}
       <PlanPreview project={draft.project} input={draft.project.autoDesign!.input}/><div className="ad-stats">{[['Objects',draft.project.objects.length],['Distros',draft.power.distros.length],['Unpowered loads',draft.power.unassigned.length],['Unknown demand',draft.power.unknown.length],['LED cabinets',draft.project.objects.reduce((n,o)=>n+(o.kind==='box'&&o.led?(ledBuild(o,elecOf(draft.project.power))?.n??0):0),0)]].map(([l,n])=><div key={l}><b>{n}</b><span>{l}</span></div>)}</div>
       <p>{Math.round(draft.power.totals.watts).toLocaleString()} W estimated known demand · {draft.sight}</p>
       {draft.power.distros.map(d=><p key={d.name}>{d.name}: {(['L1','L2','L3'] as const).map(ph=>ph+' '+d.phaseA[ph].toFixed(1)+' A').join(' / ')} · {d.capA.toFixed(1)} A planning limit per phase</p>)}

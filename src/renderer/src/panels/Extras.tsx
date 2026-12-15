@@ -170,6 +170,7 @@ export function CommandPalette({ actions }: { actions: { save: (as?: boolean) =>
       ...WORKFLOW.map((w, n) => ({ id: 'step-' + w.id, group: 'Go to step', label: `${n + 1}. ${w.label}`, run: () => set({ step: w.id, placing: undefined }) })),
       { id: 'new', group: 'File', label: 'New project', run: actions.newProject },
       { id: 'auto-design', group: 'File', label: 'Auto Design Wizard', run: actions.autoDesign },
+      { id: 'smart-production', group: 'Tools', label: 'Smart Production Design • compare / inventory / cables', run: () => set({showSmartProduction:true}) },
       { id: 'open', group: 'File', label: 'Open project…', hint: '⌘O', run: actions.open },
       { id: 'save', group: 'File', label: 'Save', hint: '⌘S', run: () => actions.save(false) },
       { id: 'saveas', group: 'File', label: 'Save as…', hint: '⇧⌘S', run: () => actions.save(true) },

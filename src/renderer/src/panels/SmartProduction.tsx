@@ -1,0 +1,110 @@
+import { useState } from 'react'
+import { WandSparkles } from 'lucide-react'
+import type { Project, SpeakerType } from '../lib/types'
+import { uid, useStore } from '../lib/store'
+import { addDesignAlternatives, comparison, emptyInventory, importStockCsv, interpretRefinement, refineProduction, reserveStock, shortageAlternatives, smartDefaults, stockFor, styleNames, type CompanyInventory, type DesignStyle, type SmartOptions } from '../engine/smartProduction'
+import { pickList } from '../engine/production'
+import { pickListCsv } from '../export/productionReports'
+import { clientPreview } from '../export/clientPreview'
+import { audioSources } from '../engine/autoCable'
+import { Field, Modal, Num } from './ui'
+
+const STOCK_KEY='openrig-company-stock-v1', PREF_KEY='openrig-smart-preferences-v1'
+export function readStock():CompanyInventory {
+  try {const d=JSON.parse(localStorage.getItem(STOCK_KEY)??'null');return d?.items&&d?.reservations?d:emptyInventory()}catch{return emptyInventory()}
+}
+const putStock=(d:CompanyInventory)=>localStorage.setItem(STOCK_KEY,JSON.stringify(d))
+function readPrefs():{enabled:boolean; styles:Partial<Record<DesignStyle,number>>} {
+  try{return JSON.parse(localStorage.getItem(PREF_KEY)??'null')??{enabled:false,styles:{}}}catch{return {enabled:false,styles:{}}}
+}
+export function preferredOptions():SmartOptions{
+  const pref=readPrefs(),style=pref.enabled?Object.entries(pref.styles).sort((a,b)=>b[1]-a[1])[0]?.[0] as DesignStyle|undefined:undefined
+  return {...smartDefaults(),style:style??'technical'}
+}
+export function recordPreference(style:DesignStyle){
+  const p=readPrefs();if(p.enabled)localStorage.setItem(PREF_KEY,JSON.stringify({...p,styles:{...p.styles,[style]:(p.styles[style]??0)+1}}))
+}
+export function SmartProductionControls({options,onChange,project,quick=false}:{options:SmartOptions;onChange:(o:SmartOptions)=>void;project:Project;quick?:boolean}){
+  const [prompt,setPrompt]=useState(''),[message,setMessage]=useState(''),[prefs,setPrefs]=useState(readPrefs)
+  const update=(v:Partial<SmartOptions>)=>onChange({...options,...v})
+  const check=(key:'lighting'|'audio'|'video'|'infrastructure'|'presentation'|'delays'|'power'|'patch',label:string)=><label className="chk"><input type="checkbox" checked={options[key]} onChange={e=>update({[key]:e.target.checked})}/>{label}</label>
+  return <div className="section">
+    <h4>Smart production design</h4>
+    <Field label="Design direction"><select value={options.style} onChange={e=>update({style:e.target.value as DesignStyle})}>{Object.entries(styleNames).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></Field>
+    <p className="hint">Technical prioritises existing focus positions. Creative modes vary fixture spacing and new suspended-bar geometry, without changing locked or established structural hardware.</p>
+    <div className="ad-fields">{check('lighting','Distribute and aim lighting')}{check('audio','Aim PA / calculate array splays')}{check('video','Coordinate unmapped LED sections')}{check('presentation','Create client camera views')}{check('infrastructure','Plan infrastructure and cable routes')}{options.audio&&check('delays',quick?'Allocate spare PA cabinets as delays where the room allows':'Align existing delay speakers')}</div>
+    {options.video&&<Field label="Verified processors per shared canvas"><Num value={options.processorCount} min={1} max={32} step={1} onChange={n=>update({processorCount:Math.round(n)})}/></Field>}
+    {options.infrastructure&&<><div className="ad-fields">{check('patch','Patch unaddressed fixtures only')}{check('power','Plan circuits from existing supplies')}{!quick&&<><Field label="Existing DMX source (optional)"><select value={options.dmxSource} onChange={e=>update({dmxSource:e.target.value})}><option value="">No new DMX source</option>{project.objects.filter(o=>o.kind==='box').map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>{options.dmxSource&&<Field label="DMX universe"><Num value={options.dmxUniverse} min={1} max={64000} step={1} onChange={n=>update({dmxUniverse:Math.round(n)})}/></Field>}<Field label="Stagebox audio output source"><select value={options.audioSource} onChange={e=>update({audioSource:e.target.value})}><option value="">No automatic amp patch</option>{audioSources(project).map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field></>}<Field label="Cable allowance"><Num value={options.slackM} min={0} max={100} unit="m" onChange={n=>update({slackM:n})}/></Field></div><p className="hint">Existing documented signal links become network, fibre, audio and DMX cable lengths. No hardware, ports or upstream feeds are invented. Add real devices in the native editor.</p></>}
+    <Field label="Offline design instruction"><input placeholder="Make it asymmetrical, align the delays…" value={prompt} onChange={e=>setPrompt(e.target.value)}/></Field>
+    <button className="btn small" disabled={!prompt.trim()} onClick={()=>{const v=interpretRefinement(prompt);if(v){update(v);setMessage('Instruction recognised; generate a preview to review changes.')}else setMessage('Not recognised. Try “spread lights”, “make it corporate”, “align the delays”, “link LED walls” or “create client views”.')}}>Interpret instruction</button>{message&&<p className="hint">{message}</p>}
+    <label className="chk"><input type="checkbox" checked={prefs.enabled} onChange={e=>{const p={...prefs,enabled:e.target.checked};localStorage.setItem(PREF_KEY,JSON.stringify(p));setPrefs(p)}}/> Remember styles I apply on this device</label><button className="btn small" onClick={()=>{const p={enabled:prefs.enabled,styles:{}};localStorage.setItem(PREF_KEY,JSON.stringify(p));setPrefs(p)}}>Clear learned preferences</button>
+  </div>
+}
+export function InventoryPanel({project,user,inventory,onChange,reservation,onReservation,allowReserve=false}:{project:Project;user:SpeakerType[];inventory:CompanyInventory;onChange:(i:CompanyInventory)=>void;reservation:string;onReservation:(s:string)=>void;allowReserve?:boolean}){
+  const [csv,setCsv]=useState(''),[status,setStatus]=useState('')
+  const stock=stockFor(inventory,reservation)
+  const p={...project,production:{...project.production,stock,currency:inventory.currency}}
+  const lines=pickList(p,user),short=shortageAlternatives(p,user,inventory,reservation),known=lines.reduce((sum,l)=>sum+(l.unitCost??0)*l.total,0)
+  const save=(i:CompanyInventory)=>{putStock(i);onChange(i)}
+  const run=(f:()=>void)=>{try{f();setStatus('Saved local inventory.')}catch(e){setStatus(String(e))}}
+  const quote=(v:string)=>'"'+v.replaceAll('"','""')+'"'
+  return <div className="section">
+    <h4>Company inventory & hire planning</h4><p className="hint">Local to this workstation. Reserve equipment for active jobs, then release it when returned. Unknown stock is not treated as available; reservations are not shared across devices.</p>
+    <div className="ad-fields"><Field label="Production reservation name"><input value={reservation} onChange={e=>onReservation(e.target.value)}/></Field><Field label="Currency"><input maxLength={3} value={inventory.currency} onChange={e=>save({...inventory,currency:e.target.value.toUpperCase()})}/></Field></div>
+    <Field label="Import company stock (spreadsheet saved as CSV)"><textarea rows={4} value={csv} placeholder={'group,name,available,spare,unitCost\nLighting,"Fixture model",16,2,25'} onChange={e=>setCsv(e.target.value)}/></Field>
+    <div className="btns"><label className="btn small">Open CSV<input type="file" accept=".csv,text/csv" style={{display:'none'}} onChange={e=>{const f=e.target.files?.[0];if(f)void f.text().then(setCsv)}}/></label><button className="btn small" disabled={!csv.trim()} onClick={()=>run(()=>save({...inventory,items:{...inventory.items,...importStockCsv(csv)}}))}>Import / merge stock</button><button className="btn small" disabled={!lines.length} onClick={()=>setCsv('id,available,spare,unitCost\n'+lines.map(l=>[quote(l.id),inventory.items[l.id]?.available??'',inventory.items[l.id]?.spare??'',inventory.items[l.id]?.unitCost??''].join(',')).join('\n'))}>Build template from plot</button></div>
+    <p>{Object.keys(inventory.items).length} stock records · {Object.keys(inventory.reservations).length} active reservations</p>
+    {lines.length>0&&<><div className="ad-stats"><div><b>{short.length}</b><span>Short stock lines</span></div><div><b>{lines.filter(l=>l.available===undefined).length}</b><span>Unknown stock</span></div><div><b>{known.toLocaleString(undefined,{maximumFractionDigits:2})}</b><span>{inventory.currency} known equipment cost</span></div></div><div style={{maxHeight:260,overflow:'auto'}}><table className="sp-table"><thead><tr><th>Equipment</th><th>Need</th><th>Free</th><th>Hire</th><th>Unit cost</th></tr></thead><tbody>{lines.map(l=><tr key={l.id}><td>{l.name}</td><td>{l.total}</td><td>{l.available??'Unknown'}</td><td>{l.shortage??'—'}</td><td>{l.unitCost??'—'}</td></tr>)}</tbody></table></div></>}
+    {short.map(({line,candidates})=><p className="hint" key={line.id}>{line.name}: hire {line.shortage}. {candidates.length?'Other in-stock items in the same group (compatibility not established): '+candidates.map(c=>c.name+' ×'+c.available).join(', '):'No alternate stock line identified.'}</p>)}
+    {allowReserve&&<div className="btns"><button className="btn" disabled={!lines.length} onClick={()=>run(()=>save(reserveStock(inventory,p,user,reservation)))}>Reserve current design</button><button className="btn" disabled={!inventory.reservations[reservation]} onClick={()=>run(()=>{const reservations={...inventory.reservations};delete reservations[reservation];save({...inventory,reservations})})}>Release reservation</button></div>}
+    {Object.keys(inventory.reservations).length>0&&<Field label="Existing reservations"><select value="" onChange={e=>onReservation(e.target.value)}><option value="">Choose reservation</option>{Object.keys(inventory.reservations).map(k=><option key={k}>{k}</option>)}</select></Field>}
+    <div className="btns"><button className="btn small" disabled={!lines.length} onClick={()=>void window.api.saveFile(project.name+'-pick-list.csv',[{name:'CSV',extensions:['csv']}],pickListCsv(lines,false))}>Export pick list</button><button className="btn small" disabled={!lines.length} onClick={()=>void window.api.saveFile(project.name+'-hire-list.csv',[{name:'CSV',extensions:['csv']}],pickListCsv(lines,true))}>Export hire list</button></div>{status&&<p className="hint">{status}</p>}
+  </div>
+}
+
+function MiniPlan({p}:{p:Project}){
+  const pts=p.objects.filter(o=>o.kind!=='box'||o.role==='deck'||o.led)
+  const x=Math.max(2,...pts.map(o=>Math.abs(o.pos.x)+(o.kind==='truss'?o.length:o.kind==='box'?o.size.x/2:0)))
+  const y=Math.max(2,...pts.map(o=>Math.abs(o.pos.y)+(o.kind==='box'?o.size.y/2:0)))
+  const s=Math.min(140/x,85/y),px=(n:number)=>150+n*s,py=(n:number)=>95-n*s
+  return <svg viewBox="0 0 300 190" style={{width:'100%',background:'var(--panel)',borderRadius:4}} role="img" aria-label={p.name+' preview plan'}>{pts.map(o=>{
+    if(o.kind==='truss'){const r=o.rot.z*Math.PI/180,l=Math.abs(o.rot.y)>45?0:o.length;return <line key={o.id} x1={px(o.pos.x)} y1={py(o.pos.y)} x2={px(o.pos.x+l*Math.cos(r))} y2={py(o.pos.y+l*Math.sin(r))} stroke="#dcb45f" strokeWidth="2"/>}
+    if(o.kind==='box')return <rect key={o.id} x={px(o.pos.x)-o.size.x*s/2} y={py(o.pos.y)-Math.max(3,o.size.y*s)/2} width={o.size.x*s} height={Math.max(3,o.size.y*s)} fill={o.led?'#aa6dd7':'#647589'} transform={'rotate('+(-o.rot.z)+' '+px(o.pos.x)+' '+py(o.pos.y)+')'}/>
+    return <circle key={o.id} cx={px(o.pos.x)} cy={py(o.pos.y)} r={o.kind==='speaker'?4:2.5} fill={o.kind==='speaker'?'#52c69b':o.kind==='fixture'?'#62b8ef':'#dfa96c'}/>
+  })}</svg>
+}
+export function DesignComparison({candidates,user,active,onSelect}:{candidates:{name:string;project:Project;warnings?:string[]}[];user:SpeakerType[];active:number;onSelect:(i:number)=>void}){
+  return <div className="sp-compare">{candidates.map((c,i)=>{const m=comparison(c.project,user);return <button className={'sp-option '+(i===active?'active':'')} onClick={()=>onSelect(i)} key={i}><b>{c.name}</b><MiniPlan p={c.project}/><span>{m.objects} objects · {m.fixtures} fixtures</span><span>{m.powerKW.toFixed(2)} kW known · {m.unpowered} unassigned · {m.unknownPower} unknown</span><span>{m.knownCost.toFixed(2)} known cost · {m.unpriced} unpriced</span><span>{m.shortage} stock short · {m.unknownStock} unknown stock lines</span><span>{m.routes} cable routes · {m.patchErrors} patch errors</span></button>})}</div>
+}
+export function SmartProductionModal({onWizard}:{onWizard:()=>void}){
+  const project=useStore(s=>s.project),selection=useStore(s=>s.selection),user=useStore(s=>s.library.userSpeakers)
+  const [options,setOptions]=useState(preferredOptions),[only,setOnly]=useState(selection.length>0),[tab,setTab]=useState('design'),[inventory,setInventory]=useState(readStock),[reservation,setReservation]=useState(project.name)
+  const [withStock,setWithStock]=useState(false),[error,setError]=useState(''),[active,setActive]=useState(0)
+  const [draft,setDraft]=useState<{source:Project;candidates:{name:string;project:Project;warnings:string[]}[]}>()
+  const close=()=>useStore.getState().set({showSmartProduction:false})
+  const change=(o:SmartOptions)=>{setOptions(o);setDraft(undefined)}
+  const preview=()=>{
+    try{
+      const base=structuredClone(project)
+      if(withStock)base.production={...base.production,stock:stockFor(inventory,reservation),currency:inventory.currency}
+      const styles:DesignStyle[]=[options.style,...(['technical','balanced','asymmetric','festival','corporate'] as DesignStyle[]).filter(s=>s!==options.style).slice(0,2)]
+      const candidates=styles.map(style=>({name:styleNames[style],...refineProduction(base,{...options,style},user,uid,only?selection:undefined)}))
+      setDraft({source:project,candidates});setActive(0);setError('')
+    }catch(e){setError(String(e))}
+  }
+  const apply=(alternatives:boolean)=>{
+    const st=useStore.getState();if(!draft||draft.source!==st.project){setError('Project changed. Refresh the preview.');return}
+    if(alternatives)st.commit(p=>addDesignAlternatives(p,draft.candidates,uid),'Save smart design alternatives')
+    else {st.commit(p=>Object.assign(p,structuredClone(draft.candidates[active].project)),'Apply smart production design');recordPreference(options.style)}
+    st.set({status:alternatives?'Smart design alternatives saved in native design variants.':'Smart production draft applied. Review planning and safety checks.'});close()
+  }
+  const openTool=(tool:NonNullable<ReturnType<typeof useStore.getState>['showTools']>)=>{close();useStore.getState().set({showTools:tool})}
+  return <Modal wide title="Smart Production Design" onClose={close} footer={<><span className="ad-offline">Offline · editable · preliminary</span><div className="spacer"/><button className="btn" onClick={close}>Close</button>{tab==='design'&&<><button className="btn" disabled={!project.objects.length} onClick={preview}>Generate alternatives</button><button className="btn" disabled={!draft} onClick={()=>apply(true)}>Save alternatives</button><button className="btn primary" disabled={!draft} onClick={()=>apply(false)}>Apply selected</button></>}</>}>
+    <div className="ad-intro"><WandSparkles size={25}/><div><h2>Refine an existing production</h2><p>Compare native designs before applying one. For a new stage or structure from inventory, use the full wizard.</p></div></div>
+    <nav className="ad-steps">{[['design','Design & compare'],['stock','Inventory & hire'],['tools','Technical & presentation']].map(([id,label])=><button key={id} className={tab===id?'on':''} onClick={()=>setTab(id)}>{label}</button>)}</nav>
+    {tab==='design'&&<><div className="btns"><button className="btn" onClick={()=>{close();onWizard()}}>Full Quick Start Wizard…</button><button className="btn" onClick={()=>{close();useStore.getState().set({showSmartLed:true})}}>Smart LED Creation…</button></div><label className="chk"><input type="checkbox" disabled={!selection.length} checked={only} onChange={e=>{setOnly(e.target.checked);setDraft(undefined)}}/> Refine selected objects only ({selection.length}) — global cable and presentation options still work at project level</label><label className="chk"><input type="checkbox" checked={withStock} onChange={e=>{setWithStock(e.target.checked);setDraft(undefined)}}/> Use company stock and availability for this design</label><SmartProductionControls options={options} onChange={change} project={project}/>{draft&&<><DesignComparison candidates={draft.candidates} user={user} active={active} onSelect={setActive}/><ul className="ad-warnings">{draft.candidates[active].warnings.map((w,i)=><li key={i}>{w}</li>)}</ul></>}</>}
+    {tab==='stock'&&<><InventoryPanel project={project} user={user} inventory={inventory} onChange={i=>{setInventory(i);setDraft(undefined)}} reservation={reservation} onReservation={s=>{setReservation(s);setDraft(undefined)}} allowReserve/><button className="btn primary" onClick={()=>{useStore.getState().commit(p=>{p.production={...p.production,stock:stockFor(inventory,reservation),currency:inventory.currency}});setError('Availability and costs copied into the native project.')}}>Apply stock to project</button></>}
+    {tab==='tools'&&<div className="section"><h4>Native tools</h4><div className="ad-fields">{([['audio-patch','Stagebox & amplifier patch'],['signals','Signal topology / network & fibre'],['cables','Detailed cable routes'],['roof-options','Roof & truss alternatives'],['structural-data','Source-backed structural data'],['sightlines','Audience sightlines'],['seating-sections','Furniture and seating'],['variants','Saved design alternatives'],['preview','Client visualisation & storyboard'],['walkthrough','Interactive walkthrough / 3D export'],['drawings','Drawing sheets & documentation'],['preflight','Production preflight']] as const).map(([tool,label])=><button className="btn" key={tool} onClick={()=>openTool(tool)}>{label}…</button>)}</div><button className="btn" onClick={()=>void window.api.saveFile(project.name+'-client-review.html',[{name:'Offline client review',extensions:['html']}],clientPreview(project))}>Export offline client review</button><p className="hint">Use the Audio step for frequency-dependent SPL and subwoofer patterns, LED for mapping/controller review, and Patch & Power for verified source constraints.</p></div>}
+    {error&&<p className="ad-alert">{error}</p>}
+  </Modal>
+}

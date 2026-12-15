@@ -56,6 +56,7 @@ export function StepPanel({ analysis }: { analysis: Analysis }) {
       <div className="ph">{stepTitle(step)}</div>
       <div className="pb">
         <p className="hint">{hintFor[step]}</p>
+        <button className="btn" onClick={()=>useStore.getState().set({showSmartProduction:true})}>Smart Production Design…</button>
         {step === 'venue' && <VenueStep />}
         {step === 'rigging' && <RiggingStep />}
         {step === 'truss' && <TrussStep />}

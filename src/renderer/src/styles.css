@@ -806,3 +806,12 @@ table.keys td:first-child { width: 150px; }
 .ad-led-mode .btn { height:auto; min-height:35px; }
 [data-theme="light"] .splash-tag,[data-theme="light"] .splash-copy,[data-theme="light"] .splash-more { color:var(--text-dim); }
 [data-theme="light"] .placing-hint { color:#fff; }
+
+/* Shared offline smart design workflow */
+.sp-compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; margin:12px 0; }
+.sp-option { display:flex; flex-direction:column; gap:5px; padding:10px; border:1px solid var(--line-2); background:var(--panel-2); color:var(--text); border-radius:7px; text-align:left; cursor:pointer; }
+.sp-option.active { border-color:var(--accent,#67a5f4); box-shadow:0 0 0 1px var(--accent,#67a5f4); }
+.sp-option span { font-size:11px; color:var(--text-dim); }
+.sp-table { width:100%; border-collapse:collapse; font-size:12px; }
+.sp-table th,.sp-table td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line-2); }
+.sp-table th { position:sticky; top:0; background:var(--panel-2); }

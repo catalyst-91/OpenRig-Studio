@@ -38,6 +38,7 @@ import { CAT, Glyph, type Cat } from './panels/icons'
 import { Splash } from './panels/Splash'
 import { AutoDesignWizard } from './panels/AutoDesignWizard'
 import { SmartLedModal } from './panels/SmartLed'
+import { SmartProductionModal } from './panels/SmartProduction'
 import { ShowTimelineDock, useTimelineUi } from './panels/ShowTimeline'
 import { Box, Cable, Calculator, ChevronRight, Cloud, Copy, FilePlus2, FileText, FolderOpen, Grid3x3, HelpCircle, Info, Import, Keyboard, LayoutTemplate, Lightbulb, Move3d, Projector, Redo2, RotateCw, Ruler, Save, Scan, Search, Send, Settings, ShieldCheck, SlidersHorizontal, Sun, Trash2, Undo2, BoxSelect, Wrench } from 'lucide-react'
 
@@ -323,6 +324,7 @@ export function App() {
         <button className="tbtn" disabled={!s.future.length} onClick={s.redo} title="Redo (Cmd/Ctrl+Shift+Z)"><Redo2 {...I} /><span className="tl">Redo</span></button>
         <div className="tb-sep" />
         <button className="tbtn keep" title="Offline Auto Design Wizard" onClick={() => setAutoDesignOpen(true)}><LayoutTemplate {...I} /><span className="tl">Auto Design</span></button>
+        <button className="tbtn keep" title="Smart Production Design" onClick={()=>s.set({showSmartProduction:true})}><LayoutTemplate {...I}/><span className="tl">Smart Design</span></button>
         <button className="tbtn keep" title="Layout Assistant – build a rig step by step" onClick={() => s.set({ showAssistant: true })}><LayoutTemplate {...I} /><span className="tl">Layout Assistant</span></button>
         <button className="tbtn keep" title="Rigging Calculator – bridles, slings, spans, steel" onClick={() => s.set({ showRigCalc: true })}><Calculator {...I} /><span className="tl">Rigging Calculator</span></button>
         <button className="tbtn keep" title="Planning tools – seating, sightlines, motors, power, cameras, noise and more" onClick={() => s.set({ showTools: 'seating-sections' })}><Wrench {...I} /><span className="tl">Tools</span></button>
@@ -515,6 +517,7 @@ export function App() {
       {s.showExport && <PdfExportModal analysis={analysis} />}
       {s.showUnderlay && <UnderlayImportModal />}
       {s.showSmartLed && <SmartLedModal />}
+      {s.showSmartProduction && <SmartProductionModal onWizard={()=>setAutoDesignOpen(true)}/>}
       {s.ledSetup && <LedSetupModal />}
       {s.ledSupportWall && <LedSupportModal key={s.ledSupportWall} wallId={s.ledSupportWall} />}
       {s.showHousePoints && <HousePointsModal />}

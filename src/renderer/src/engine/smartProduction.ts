@@ -1,0 +1,211 @@
+// Offline production design, shared by the wizard and the main editor.
+// Never assumes equipment stock, new connection hardware, or engineering approval.
+import type { BoxObj, FixtureObj, Project, SceneObj, SpeakerArrayObj, SpeakerType, TrussObj } from '../lib/types'
+import { isLocked } from './classes'
+import { aimAngles } from './focusPalettes'
+import { chordPosition, fixtureMountRotation } from './trussChords'
+import { blockedFixture } from './fixtureClearance'
+import { autoPopulate } from './patchcheck'
+import { autoSplay, defaultAudio, delayFor } from './acoustics'
+import { findSpeaker } from '../library/builtin'
+import { ledCanvas, ledCanvasIndex, ledSections, sharedLedTiming } from './ledCanvas'
+import { ledBuild, elecOf } from './led'
+import { cableDraft, audioSources } from './autoCable'
+import { circuitNames, planPower } from './power'
+import { captureDesign, pickList, variantMetrics, type StockItem } from './production'
+
+export type DesignStyle = 'technical' | 'balanced' | 'asymmetric' | 'festival' | 'corporate'
+export interface SmartOptions {
+  style: DesignStyle
+  lighting: boolean; audio: boolean; video: boolean; infrastructure: boolean; presentation: boolean
+  delays: boolean; processorCount: number; patch: boolean; power: boolean
+  dmxSource: string; dmxUniverse: number; audioSource: string; slackM: number
+}
+export const smartDefaults = (): SmartOptions => ({ style:'technical',lighting:true,audio:true,video:false,infrastructure:false,presentation:true,delays:false,processorCount:1,patch:true,power:true,dmxSource:'',dmxUniverse:1,audioSource:'',slackM:2 })
+export const styleNames: Record<DesignStyle,string> = {technical:'Technical / focused',balanced:'Creative / balanced',asymmetric:'Creative / asymmetric',festival:'Festival / wide',corporate:'Corporate / clean'}
+export function interpretRefinement(text: string): Partial<SmartOptions> | undefined {
+  const s=text.trim().toLowerCase().replace(/[.!?]+$/,'')
+  if (/^(make (it|the design) )?(more )?(symmetrical|symmetric|balanced|spread (the )?lights)$/.test(s)) return {style:'balanced',lighting:true}
+  if (/^(make (it|the design) )?(more )?(asymmetric|asymmetrical|offset)$/.test(s)) return {style:'asymmetric',lighting:true}
+  if (/^(make (it|the design) )?(more )?(technical|focused|conventional)$/.test(s)) return {style:'technical',lighting:true}
+  if (/^(make (it|the design) )?(more )?(festival|wide|festival style)$/.test(s)) return {style:'festival',lighting:true}
+  if (/^(make (it|the design) )?(more )?(corporate|clean|corporate style)$/.test(s)) return {style:'corporate',lighting:true}
+  if (/^(align (the )?(audio|delays)|aim (the )?(pa|speakers))$/.test(s)) return {audio:true,delays:true}
+  if (/^(link (the )?led walls|create (a )?(shared )?led canvas)$/.test(s)) return {video:true}
+  if (/^(create (the )?(camera )?shots|create client views)$/.test(s)) return {presentation:true}
+  return undefined
+}
+const dist=(a:SceneObj['pos'],b:SceneObj['pos'])=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
+const clamp=(n:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,n))
+const deckFor=(p:Project)=>p.objects.find((o):o is BoxObj=>o.kind==='box'&&o.role==='deck')
+export function refineProduction(source: Project, options: SmartOptions, user: SpeakerType[], uid: () => string, ids?: string[]) {
+  const p=structuredClone(source), warnings:string[]=[]
+  const chosen=(o:SceneObj)=>!isLocked(p,o)&&(!ids||ids.includes(o.id))
+  const fixtures=p.objects.filter((o):o is FixtureObj=>o.kind==='fixture')
+  const deck=deckFor(p), centre=deck?.pos??{x:0,y:0,z:0}
+  if(options.lighting){
+    const groups=new Map<string,FixtureObj[]>()
+    for(const f of fixtures.filter(f=>chosen(f)&&!f.effectFixtureFor)) if(f.trussMount) groups.set(f.trussMount.trussId,[...(groups.get(f.trussMount.trussId)??[]),f])
+    for(const [trussId,list] of groups){
+      const truss=p.objects.find((o):o is TrussObj=>o.kind==='truss'&&o.id===trussId)
+      if(!truss||truss.piece||Math.abs(truss.rot.y)>1||Math.abs(truss.rot.x)>1)continue
+      // Keep the existing truss, mounting chord, fixing, and focus assignments. Only adjust stations.
+      if(options.style==='technical')continue
+      const order=[...list].sort((a,b)=>a.trussMount!.station-b.trussMount!.station)
+      const margin=Math.max(.35,...order.map(f=>Math.max(p.fixtureTypes[f.typeId]?.dims.w??.5,p.fixtureTypes[f.typeId]?.dims.d??.5)/2+.1))
+      if(truss.length<=margin*2)continue
+      const span=truss.length-margin*2
+      const proposed=order.map((f,i)=>{
+        let fraction=(i+1)/(order.length+1)
+        if(options.style==='asymmetric')fraction=Math.pow(fraction,1.55)
+        if(options.style==='festival')fraction=order.length===1?.5:i/(order.length-1)
+        if(options.style==='corporate')fraction=.15+.7*fraction
+        const mount={...f.trussMount!,station:margin+span*fraction}
+        const pos=chordPosition(truss,mount,f)??f.pos
+        return {...f,trussMount:mount,pos,rot:mount.followAngle?fixtureMountRotation(truss,mount):f.rot}
+      })
+      const others=p.objects.filter(o=>!list.some(f=>f.id===o.id))
+      const test={...p,objects:[...others,...proposed]}
+      if(proposed.some(f=>blockedFixture(test,f)||proposed.some(g=>g.id!==f.id&&dist(g.pos,f.pos)<margin*2)||others.some(o=>o.id!==truss.id&&o.trussMount?.trussId===truss.id&&dist(o.pos,f.pos)<margin*2))){
+        warnings.push(truss.name+': retained original fixture positions because the proposed distribution has tight clearances.');continue
+      }
+      for(const f of proposed){const original=fixtures.find(o=>o.id===f.id)!;Object.assign(original,f)}
+    }
+    for(const f of fixtures.filter(f=>chosen(f)&&!f.effectFixtureFor)){
+      const target=p.objects.find(o=>o.id===f.focusId&&o.kind==='focus')
+      if(target)Object.assign(f,aimAngles(f,target.pos))
+    }
+    if(groups.size&&options.style!=='technical')warnings.push('Fixture distribution is preliminary; confirm chord loading, clamps, safety bonds, service access and fixture travel.')
+  }
+  if(options.audio){
+    const au=p.settings.audio??defaultAudio()
+    const room=p.autoDesign?.input
+    // Derive a listening area from entered venue dimensions, not an arbitrary room.
+    if(room&&deck){au.audience={x0:-room.width/2,x1:room.width/2,y0:-room.depth/2,y1:deck.pos.y-deck.size.y/2-1}}
+    else if(deck&&!p.settings.audio){au.audience={x0:centre.x-deck.size.x,x1:centre.x+deck.size.x,y0:centre.y-deck.size.y*4,y1:centre.y-deck.size.y/2-1}}
+    au.showSpl=true;p.settings.audio=au
+    const arrays=p.objects.filter((o):o is SpeakerArrayObj=>o.kind==='speaker')
+    for(const a of arrays.filter(chosen)){
+      const t=findSpeaker(a.typeId,user)
+      if(t.kind==='sub'||a.role==='sub')continue
+      const left=(au.audience.x0+au.audience.x1)/2
+      const far=Math.max(1,Math.abs(a.pos.y-au.audience.y0)),near=Math.max(1,Math.abs(a.pos.y-au.audience.y1))
+      if(a.stack&&!a.trussMount&&!a.directMount)a.rot.z=Math.atan2(left-a.pos.x,a.pos.y-(au.audience.y0+au.audience.y1)/2)*180/Math.PI
+      if(!a.stack&&a.count>1&&t.kind==='line-array'){
+        const angles=autoSplay(a,user,near,far,au.listenZ);a.siteAngle=angles.siteAngle;a.splays=angles.splays
+      }
+      if(options.delays&&a.role==='delay'){
+        const mains=arrays.filter(m=>m.id!==a.id&&(!m.role||m.role==='main')&&findSpeaker(m.typeId,user).kind!=='sub').sort((x,y)=>dist(a.pos,x.pos)-dist(a.pos,y.pos))
+        if(!mains.length){warnings.push(a.name+': no main array available for delay reference.');continue}
+        a.delayRefId=mains[0].id
+        const delay=delayFor(p,a,user)
+        if(delay?.negative)warnings.push(a.name+': negative alignment result; verify reference location and timing.')
+        if(delay)a.delayMs=Math.round(delay.ms*100)/100
+      }
+    }
+    if(arrays.length)warnings.push('SPL and delay results are approximate free-field predictions. Verify manufacturer array limits, sub phase/polarity, system processing, venue acoustics and alignment on site.')
+  }
+  if(options.video){
+    const linked=ledCanvasIndex(p)
+    const eligible=ledSections(p).filter(o=>chosen(o)&&!linked.has(o.id)&&!o.led!.canvasLeader&&!o.led!.portRoutes&&!o.led!.extenders?.length&&!o.led!.receiverOrigin)
+    const groups=new Map<string,BoxObj[]>()
+    for(const o of eligible){const k=JSON.stringify(sharedLedTiming(o));groups.set(k,[...(groups.get(k)??[]),o])}
+    for(const walls of groups.values()){
+      if(walls.length<2)continue
+      walls.sort((a,b)=>a.pos.x-b.pos.x||a.pos.y-b.pos.y)
+      const leader=walls[0],count=clamp(Math.round(options.processorCount)||1,1,32)
+      let x=0
+      for(const wall of walls){
+        const b=ledBuild(wall,elecOf(p.power));if(!b)continue
+        const rot=wall.led!.receiverRotation
+        wall.led={...wall.led!,canvasLeader:wall.id===leader.id?undefined:leader.id,receiverOrigin:{x,y:0}}
+        if(wall.id===leader.id)wall.led.canvasProcessorCount=count
+        x+=rot===90||rot===270?b.resH:b.resW
+      }
+      warnings.push(...(ledCanvas(p,leader.id)?.warnings??[]),'Shared LED raster is a logical side-by-side mapping. Verify content layout and processing in the controller; existing manually mapped canvases are retained.')
+    }
+  }
+  if(options.infrastructure){
+    const patch=fixtures.filter(f=>chosen(f)&&!f.address&&p.fixtureTypes[f.typeId]?.modes.some(m=>m.name===f.mode&&m.footprint>0&&m.footprint<=512))
+    if(options.patch&&patch.length)autoPopulate(p,patch.map(f=>f.id),{universe:1,address:1,order:'position',newUniversePerType:false,gap:0,keepExisting:true})
+    const power=planPower(p),names=circuitNames(power)
+    if(options.power){
+      for(const o of p.objects)if(chosen(o)&&(o.kind==='fixture'||o.kind==='speaker')&&!o.circuit&&names[o.id])o.circuit=names[o.id]
+      warnings.push(...power.warnings)
+    }
+    const route=(mode:Parameters<typeof cableDraft>[1]['mode'],sourceId:string,distro='')=>{
+      try{
+        const draft=cableDraft(p,{mode,sourceId,distro,trussId:'',universe:options.dmxUniverse,side:'all',firstOut:1,slackM:options.slackM,limitM:0},uid)
+        // Only add new routes. Never replace manual or previously generated routes on refinement.
+        const old=p.production?.routes??[]
+        const accepted=draft.routes.filter(r=>!old.some(o=>o.id===r.id||o.autoCable?.key===r.autoCable?.key))
+        p.production={...p.production,routes:[...old,...accepted],...(draft.audioOuts?{audioOuts:[...(p.production?.audioOuts??[]),...draft.audioOuts.filter(r=>!(p.production?.audioOuts??[]).some(o=>o.sourceId===r.sourceId&&o.out===r.out||o.rackId===r.rackId&&o.channel===r.channel))]}:{})}
+        warnings.push(...draft.warnings)
+      }catch(e){warnings.push(String(e))}
+    }
+    // Explicit existing ports/endpoints only; no guessed switches, sockets or racks.
+    if(p.preview?.signals?.length)route('signals','')
+    if(options.dmxSource)route('universe',options.dmxSource)
+    if(options.audioSource&&audioSources(p).some(o=>o.id===options.audioSource))route('amp-side',options.audioSource)
+    if(options.power)for(const d of power.distros){
+      const marker=p.objects.find(o=>o.id.startsWith('auto-design-feed-')&&o.name===d.name)
+      if(marker)route('power',marker.id,d.name)
+    }
+    warnings.push('Cable lengths are estimates from drawn endpoints. Confirm routing, port compatibility and verified available power. Unconnected devices require explicit endpoints.')
+  }
+  if(options.presentation&&deck){
+    const au=p.settings.audio??defaultAudio()
+    const y=Math.min(centre.y-deck.size.y/2-1,au.audience.y0+(au.audience.y1-au.audience.y0)*.3)
+    const x=centre.x, target={x,y:centre.y,z:centre.z+deck.size.z/2+1}
+    const shots=[{name:'Smart design – front overview',eye:{x,y,z:1.65}},{name:'Smart design – audience left',eye:{x:x-deck.size.x*.6,y:y+1,z:1.65}},{name:'Smart design – audience right',eye:{x:x+deck.size.x*.6,y:y+1,z:1.65}}]
+    const old=p.preview?.shots??[]
+    p.preview={...p.preview,shots:[...old,...shots.filter(s=>!old.some(o=>o.name===s.name)).map(s=>({...s,id:uid(),target,focalMm:28,sensorMm:36,seconds:4}))]}
+  }
+  const changed=p.objects.filter((o,i)=>JSON.stringify(o)!==JSON.stringify(source.objects[i])).map(o=>o.id)
+  return {project:p,warnings:[...new Set(warnings)],changed}
+}
+
+export interface CompanyInventory { items:Record<string,StockItem>; reservations:Record<string,Record<string,number>>; currency:string }
+export const emptyInventory=():CompanyInventory=>({items:{},reservations:{},currency:'AUD'})
+// RFC-style quoted CSV, including spreadsheet commas, CRLF and escaped quotes.
+export function importStockCsv(csv:string):Record<string,StockItem>{
+  const rows:string[][]=[];let row:string[]=[],field='',quoted=false
+  for(let i=0;i<csv.length;i++){const c=csv[i];if(c==='"'){if(quoted&&csv[i+1]==='"'){field+='"';i++}else quoted=!quoted}else if(!quoted&&c===','){row.push(field.trim());field=''}else if(!quoted&&(c==='\n'||c==='\r')){if(c==='\r'&&csv[i+1]==='\n')i++;row.push(field.trim());if(row.some(Boolean))rows.push(row);row=[];field=''}else field+=c}
+  if(quoted)throw Error('Unclosed CSV quote.')
+  row.push(field.trim());if(row.some(Boolean))rows.push(row)
+  const head=rows.shift()?.map(s=>s.replace(/^\uFEFF/,'').toLowerCase())??[]
+  if(!head.includes('available')||!head.includes('id')&&!(head.includes('group')&&head.includes('name')))throw Error('CSV requires id,available or group,name,available; optional spare,unitCost.')
+  const output:Record<string,StockItem>=Object.create(null)
+  for(const r of rows){
+    const get=(k:string)=>r[head.indexOf(k)]??''
+    const id=get('id')||(get('group')&&get('name')?get('group')+':'+get('name'):'')
+    if(!id.includes(':')||Object.hasOwn(output,id))throw Error('Invalid or duplicate stock ID: '+id)
+    const numeric=(k:string,integer:boolean)=>{const v=get(k);if(v==='')return undefined;const n=Number(v);if(!Number.isFinite(n)||n<0||integer&&!Number.isSafeInteger(n))throw Error('Invalid '+k+' for '+id);return n}
+    output[id]={available:numeric('available',true),spare:numeric('spare',true),unitCost:numeric('unitcost',false)}
+  }
+  return output
+}
+export function stockFor(inv:CompanyInventory,production:string){
+  return Object.fromEntries(Object.entries(inv.items).map(([id,item])=>[id,{...item,available:item.available===undefined?undefined:Math.max(0,item.available-Object.entries(inv.reservations).filter(([key])=>key!==production).reduce((sum,[,rows])=>sum+(rows[id]??0),0))}]))
+}
+export function reserveStock(inv:CompanyInventory,p:Project,user:SpeakerType[],key:string){
+  if(!key.trim())throw Error('Enter a unique production reservation name.')
+  const stock=stockFor(inv,key),lines=pickList({...p,production:{...p.production,stock}},user)
+  const missing=lines.filter(l=>l.available===undefined||!!l.shortage)
+  if(missing.length)throw Error('Cannot reserve: '+missing.length+' stock lines are unknown or short. Review the hire list first.')
+  return {...inv,reservations:{...inv.reservations,[key]:Object.fromEntries(lines.map(l=>[l.id,l.total]))}}
+}
+export function shortageAlternatives(p:Project,user:SpeakerType[],inv:CompanyInventory,key:string){
+  const stock=stockFor(inv,key),lines=pickList({...p,production:{...p.production,stock}},user)
+  return lines.filter(l=>!!l.shortage).map(line=>({line,candidates:Object.entries(stock).filter(([id,item])=>id!==line.id&&id.startsWith(line.group+':')&&(item.available??0)>=(line.shortage??0)&&!['Truss','Rigging hardware','Motors & blocks','PA hardware','Power','LED hardware'].includes(line.group)).map(([id,item])=>({name:id.slice(line.group.length+1),available:item.available})).slice(0,8)}))
+}
+export function comparison(p:Project,user:SpeakerType[]){
+  const rows=pickList(p,user),power=planPower(p)
+  return {...variantMetrics(p,user),objects:p.objects.length,shortage:rows.reduce((n,r)=>n+(r.shortage??0),0),unknownStock:rows.filter(r=>r.available===undefined).length,unpowered:power.unassigned.length,unknownPower:power.unknown.length,routes:p.production?.routes?.length??0}
+}
+export function addDesignAlternatives(p:Project,variants:{name:string;project:Project}[],uid:()=>string){
+  if(!p.activeVariant||!p.variants?.some(v=>v.id===p.activeVariant)){
+    const id=uid();p.variants=[...(p.variants??[]),{id,name:'Original design',design:captureDesign(p)}];p.activeVariant=id
+  }
+  for(const v of variants)p.variants!.push({id:uid(),name:v.name,design:captureDesign(v.project)})
+}
