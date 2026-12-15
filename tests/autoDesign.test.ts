@@ -69,6 +69,13 @@ describe('offline automatic design', () => {
     expect(fitted.distros).toHaveLength(0)
     expect(p.autoDesign?.warnings.some(w=>w.includes('fit the known site power budget'))).toBe(true)
   })
+  it('creates standing crowd and classroom layouts with native editable furniture',()=>{
+    const standing=generateDesign(newProject(),{...defaultDesign(),layout:'standing',guests:12},catalog)
+    expect(standing.objects.filter(o=>o.kind==='box'&&o.venueModel?.kind==='presenter')).toHaveLength(12)
+    const classroom=generateDesign(newProject(),{...defaultDesign(),layout:'classroom',guests:12,tables:4},catalog)
+    expect(classroom.objects.filter(o=>o.kind==='box'&&o.venueModel?.kind==='trestle-table')).toHaveLength(4)
+    expect(classroom.objects.filter(o=>o.kind==='box'&&o.venueModel?.kind==='banquet-chair')).toHaveLength(12)
+  })
   it('fails a requested layout that exceeds the venue',()=>{
     expect(()=>generateDesign(newProject(),{...defaultDesign(),stageWidth:100},catalog)).toThrow()
   })

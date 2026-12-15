@@ -118,6 +118,7 @@ function collect(p: Project, s: PowerSettings) {
       // LED walls are fed in power runs (drawn in LED setup, or worked out from the link-through limit)
       const b = ledBuild(o, { voltage: s.voltage, circuitA: s.circuitA, derate: s.derate, pf: s.pf })!
       const per = s.ledBasis === 'avg' ? b.avgPer : b.maxPer
+      if (!(per > 0) || !Number.isFinite(per)) { unknown.push({ id: o.id, name: o.name + ' (LED cabinet mains demand)' }); continue }
       for (const r of b.powerRuns) {
         if (!r.count) continue
         const w = r.count * per

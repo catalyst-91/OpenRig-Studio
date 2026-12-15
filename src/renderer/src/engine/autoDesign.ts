@@ -18,7 +18,7 @@ export interface DesignInput {
   trim: number; spanWidth: number; spanDepth: number
   truss: TrussRow[]; existing: { typeId: string; length: number; x: number; y: number; z: number }[]
   fixtures: FixtureRow[]; speakers: InventoryRow[]; focuses: FocusTarget[]
-  layout: 'none' | 'theatre' | 'banquet' | 'cocktail'; guests: number; tables: number; people: boolean
+  layout: 'none' | 'theatre' | 'banquet' | 'cocktail' | 'standing' | 'classroom'; guests: number; tables: number; people: boolean
   ledInventory?: LedInventory[]; creativeLed?: boolean; ledStyle?: LedCreativeStyle; fitPower?: boolean
   voltage: number; feeds: SiteFeed[]; additionalWatts: number
 }
@@ -171,6 +171,7 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
     rows.forEach((r,i)=>{
       const panel=catalog.ledPanels?.find(p=>p.id===r.panelId)
       if(!panel)return
+      if(!(panel.maxW>0))warnings.push(panel.name+': unknown maximum cabinet power. Enter a verified figure in LED setup before installation.')
       const x0=-width/2+bay*i, centre=x0+bay/2
       const roofHeight=Math.min(d.height, ...p.objects.filter((o):o is TrussObj=>o.kind==='truss'&&Math.abs(o.rot.y)<.01&&Math.abs(o.pos.y-rear)<1).map(o=>o.pos.z-(catalog.trusses.find(t=>t.id===o.typeId)?.depth??.3)/2-.5))
       const maxRows=Math.max(0,Math.min(r.maxRows,panel.stackMax??r.maxRows,Math.floor((roofHeight-deckTop-.15)/panel.h)))
@@ -241,7 +242,7 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
         const footprint=ft.modes[0]?.footprint??0
         while(footprint>0&&footprint<=512&&occupied.some(o=>o.universe===universe&&o.address>0&&address<o.address+(p.fixtureTypes[o.typeId]?.modes.find(m=>m.name===o.mode)?.footprint??1)&&address+footprint>o.address)){address++;if(address+footprint>513){universe++;address=1}}
         if(address+footprint>513){universe++;address=1}
-        const f:FixtureObj={...base(id(key),ft.name+' '+(j+1),'Lighting',pos),kind:'fixture',typeId:ft.id,fid:++fid,unit:1,universe,address:footprint>0&&footprint<=512?address:0,mode:ft.modes[0]?.name??'Default',intensity:1,beamColor:'#ffffff',pan:Math.atan2(-delta.x,delta.y)*180/Math.PI,tilt:Math.atan2(Math.hypot(delta.x,delta.y),-delta.z)*180/Math.PI,zoom:ft.beamAngle??20,focusId:focus?.id,purpose:r.purpose,position:t.name,clampKg:.9,clampType:'half-coupler',trussMount:{trussId:t.id,chord,station,side:'under',fixing:'clamp',followAngle:false},powerW:r.watts,notes:'Suggested clamp category only; verify approved hardware, chord diameter, fixture travel and secondary safety.'}
+        const f:FixtureObj={...base(id(key),ft.name+' '+(j+1),'Lighting',pos),kind:'fixture',typeId:ft.id,fid:++fid,unit:1,universe,address:footprint>0&&footprint<=512?address:0,mode:ft.modes[0]?.name??'Default',intensity:1,beamColor:'#ffffff',pan:Math.atan2(-delta.x,delta.y)*180/Math.PI,tilt:Math.atan2(Math.hypot(delta.x,delta.y),-delta.z)*180/Math.PI,zoom:ft.beamAngle??20,focusId:focus?.id,purpose:r.purpose,position:t.name,clampKg:.9,clampType:ft.weightKg>=15?'half-coupler':ft.cls==='moving'?'trigger':'hook',trussMount:{trussId:t.id,chord,station,side:'under',fixing:'clamp',followAngle:false},powerW:r.watts,notes:'Suggested clamp category only; verify approved hardware, chord diameter, fixture travel and secondary safety.'}
         add('lighting',key,f); occupied.push(f); address+=Math.max(1,footprint)
       }
     })
@@ -258,26 +259,30 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
         add('audio',key,a)
       }
     })
+    if(d.speakers.some(r=>{const t=catalog.speakers.find(s=>s.id===r.typeId);return t?.active&&!t.powerW}))warnings.push('One or more active speaker models have unknown mains demand; verify in the power editor.')
     if(d.speakers.some(r=>!catalog.speakers.find(t=>t.id===r.typeId)?.active)&&!d.additionalWatts) warnings.push('Passive PA amplifier mains load is not entered.')
   }
   if(active('audience')&&d.layout!=='none') {
     let seated=0,tableNo=0
-    const pitch=d.layout==='theatre'?.85:d.layout==='banquet'?3.5:2.2
+    const pitch=d.layout==='theatre'?.85:d.layout==='standing'?1:d.layout==='banquet'?3.5:d.layout==='classroom'?2.4:2.2
     for(let y=stageFront-2;y>-d.depth/2+1&&seated<d.guests;y-=pitch){
       for(let x=-d.width/2+pitch/2;x<d.width/2-pitch/2&&seated<d.guests;x+=pitch){
         if(Math.abs(x)<1||!insideRoom(d,x,y,pitch/2)||p.objects.some(o=>o.kind==='speaker'&&Math.hypot(o.pos.x-x,o.pos.y-y)<pitch/2+.45))continue
-        if(d.layout==='theatre'){
+        if(d.layout==='standing'){
+          const person=box(id('person-'+seated),'Guest '+(seated+1),'Venue',v(x,y,.85),v(.45,.35,1.7),'#768ca0')
+          person.venueModel={kind:'presenter'};person.rot.z=180;add('audience','person-'+seated,person);seated++
+        }else if(d.layout==='theatre'){
           const chair=box(id('chair-'+seated),'Chair '+(seated+1),'Venue',v(x,y,.465),v(.44,.5,.93),'#333942')
           chair.venueModel={kind:'banquet-chair',frame:'chrome'};chair.rot.z=180;add('audience','chair-'+seated,chair)
           if(d.people){const person=box(id('person-'+seated),'Guest '+(seated+1),'Venue',v(x,y,1),v(.45,.35,1.2),'#768ca0');person.venueModel={kind:'presenter'};person.notes='Indicative seated guest proxy.';add('audience','person-'+seated,person)}
           seated++
         }else if(tableNo<d.tables){
-          const n=tableNo++, table=box(id('table-'+n),'Table '+(n+1),'Venue',v(x,y,.375),v(d.layout==='banquet'?1.8:.7,d.layout==='banquet'?1.8:.7,.75),'#d9d8cd')
-          table.venueModel={kind:d.layout==='banquet'?'round-table':'cocktail-table'};add('audience','table-'+n,table)
-          const places=Math.min(d.layout==='banquet'?8:4,d.guests-seated)
+          const n=tableNo++, table=box(id('table-'+n),'Table '+(n+1),'Venue',v(x,y,.375),v(d.layout==='banquet'||d.layout==='classroom'?1.8:.7,d.layout==='banquet'?1.8:.7,.75),'#d9d8cd')
+          table.venueModel={kind:d.layout==='banquet'?'round-table':d.layout==='classroom'?'trestle-table':'cocktail-table'};add('audience','table-'+n,table)
+          const places=Math.min(d.layout==='banquet'?8:d.layout==='classroom'?3:4,d.guests-seated)
           for(let k=0;k<places;k++){
-            const angle=2*Math.PI*k/places,radius=d.layout==='banquet'?1.22:.75,px=x+Math.cos(angle)*radius,py=y+Math.sin(angle)*radius
-            if(d.layout==='banquet'){const ch=box(id('chair-'+seated),'Chair '+(seated+1),'Venue',v(px,py,.465),v(.44,.5,.93),'#333942');ch.venueModel={kind:'banquet-chair'};ch.seatsAt=table.id;ch.rot.z=angle*180/Math.PI+270;add('audience','chair-'+seated,ch)}
+            const angle=2*Math.PI*k/places,radius=d.layout==='banquet'?1.22:.75,px=d.layout==='classroom'?x+(k-1)*.55:x+Math.cos(angle)*radius,py=d.layout==='classroom'?y-.65:y+Math.sin(angle)*radius
+            if(d.layout==='banquet'||d.layout==='classroom'){const ch=box(id('chair-'+seated),'Chair '+(seated+1),'Venue',v(px,py,.465),v(.44,.5,.93),'#333942');ch.venueModel={kind:'banquet-chair'};ch.seatsAt=table.id;ch.rot.z=d.layout==='classroom'?180:angle*180/Math.PI+270;add('audience','chair-'+seated,ch)}
             if(d.people){const person=box(id('person-'+seated),'Guest '+(seated+1),'Venue',v(px,py,.85),v(.45,.35,1.7),'#768ca0');person.venueModel={kind:'presenter'};add('audience','person-'+seated,person)}
             seated++
           }
@@ -285,7 +290,7 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
       }
     }
     if(seated<d.guests)warnings.push('Audience shortfall: '+seated+' of '+d.guests+' requested places fit the preliminary grid.')
-    if(tableNo<d.tables&&d.layout!=='theatre')warnings.push('Furniture shortfall: '+tableNo+' of '+d.tables+' requested tables placed.')
+    if(tableNo<d.tables&&d.layout!=='theatre'&&d.layout!=='standing')warnings.push('Furniture shortfall: '+tableNo+' of '+d.tables+' requested tables placed.')
     warnings.push('Seating is indicative only. Verify sightlines, occupancy, emergency egress and accessible routes.')
   }
   if(!regenerate||regenerate==='power'){

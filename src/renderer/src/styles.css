@@ -798,3 +798,11 @@ table.keys td:first-child { width: 150px; }
 .ad-plan-key { display:flex; gap:13px; justify-content:center; flex-wrap:wrap; color:var(--text-dim); font-size:11px; }
 .ad-plan-key span { display:flex; align-items:center; gap:5px; text-transform:capitalize; }
 .ad-plan-key i { width:9px; height:9px; border-radius:2px; }
+.ad-fields .field,.ad-row .field { grid-template-columns:minmax(0,1fr); align-content:start; gap:5px; }
+.ad-fields .field>span,.ad-row .field>span { font-weight:550; }
+.ad-fields .field input,.ad-fields .field select,.ad-row .field input,.ad-row .field select { min-width:0; width:100%; height:31px; padding:0 7px; border:1px solid var(--line-2); border-radius:4px; background:var(--bg); }
+.ad-fields .field .unit input,.ad-row .field .unit input { padding-right:27px; }
+.ad-row .field select { text-overflow:ellipsis; }
+.ad-led-mode .btn { height:auto; min-height:35px; }
+[data-theme="light"] .splash-tag,[data-theme="light"] .splash-copy,[data-theme="light"] .splash-more { color:var(--text-dim); }
+[data-theme="light"] .placing-hint { color:#fff; }

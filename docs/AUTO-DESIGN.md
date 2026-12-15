@@ -15,3 +15,5 @@ Future expansion: manufacturer-approved roof system presets, arbitrary polygon/s
 ## LED inventory & creative layouts
 
 The Equipment step accepts actual cabinet model, panel inventory, height (maximum rows) and optional processor. Conventional layout generates a single native wall per model. **Creative LED Design** offers split portal, asymmetric offset walls, and angled wings. It uses separate ground-supported native cabinet grids, limits the geometry to the stage and available cabinet counts, and leaves excess stock unplaced. Each wall remains editable in the LED setup panel. Native LED data and power planning are reused. Creative shapes are proposals, not an assertion that any arrangement is structurally approved. The optional power-fit pass shrinks generated cabinet grids or omits unassigned new devices while reporting the changes. Locked and existing objects are protected.
+
+Event presets set a starting audience arrangement and focus targets (conference, gala, concert or classroom). The wizard supports theatre, standing crowd, banquet, cocktail and classroom layouts; all are editable in the existing scene.
