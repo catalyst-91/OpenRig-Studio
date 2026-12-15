@@ -66,7 +66,20 @@ jobs:
           if [ "$RUNNER_OS" = "macOS" ]; then
             MAC_ARGS+=(-c.forceCodeSigning=true -c.afterSign=build/verify-mac-signature.cjs)
             if [ -z "$CSC_LINK" ] || [ -z "$CSC_KEY_PASSWORD" ] || [ -z "$APPLE_ID" ] || [ -z "$APPLE_APP_SPECIFIC_PASSWORD" ] || [ -z "$APPLE_TEAM_ID" ]; then
-              echo "::error::Configure all five Apple signing and notarization secrets before publishing macOS installers."
+              export CSC_IDENTITY_AUTO_DISCOVERY=false
+              unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+              npx electron-builder --mac dmg --x64 --arm64 --publish never \
+                -c.forceCodeSigning=true -c.afterSign=build/verify-mac-signature.cjs \
+                -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false \
+                '-c.artifactName=OpenRig-Studio-${version}-mac-${arch}-manual.dmg'
+              for attempt in {1..60}; do
+                if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+                  gh release upload "$GITHUB_REF_NAME" dist/*-manual.dmg --repo "$GITHUB_REPOSITORY"
+                  exit 0
+                fi
+                sleep 10
+              done
+              echo "::error::The release was not available for the manual macOS downloads."
               exit 1
             else
               export OPENRIG_REQUIRE_NOTARIZATION=1

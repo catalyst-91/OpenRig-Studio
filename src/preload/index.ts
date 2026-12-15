@@ -4,8 +4,8 @@ type Filter = { name: string; extensions: string[] }
 
 const api = {
   dropboxStatus: (): Promise<{ connected: boolean; remembered: boolean; configured: boolean }> => ipcRenderer.invoke('dropbox:status'),
-  dropboxAuthorize: (key: string): Promise<void> => ipcRenderer.invoke('dropbox:authorize', key),
-  dropboxConnect: (code: string): Promise<void> => ipcRenderer.invoke('dropbox:connect', code),
+  dropboxSignIn: (key: string): Promise<void> => ipcRenderer.invoke('dropbox:sign-in', key),
+  dropboxCancelSignIn: (): Promise<void> => ipcRenderer.invoke('dropbox:cancel-sign-in'),
   dropboxDisconnect: (): Promise<void> => ipcRenderer.invoke('dropbox:disconnect'),
   dropboxList: (folder: string, cursor?: string): Promise<import('../main/dropboxProjects').DropboxListing> =>
     ipcRenderer.invoke('dropbox:list', folder, cursor),

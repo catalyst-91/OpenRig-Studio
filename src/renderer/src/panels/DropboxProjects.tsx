@@ -12,8 +12,6 @@ type Status = Awaited<ReturnType<Window['api']['dropboxStatus']>>
 export function DropboxProjects({ onClose }: { onClose: () => void }) {
   const [status, setStatus] = useState<Status>()
   const [key, setKey] = useState('')
-  const [code, setCode] = useState('')
-  const [authorizing, setAuthorizing] = useState(false)
   const [folder, setFolder] = useState({ path: '', name: 'Dropbox' })
   const [listing, setListing] = useState<DropboxListing>({ entries: [] })
   const [selected, setSelected] = useState<DropboxEntry>()
@@ -94,27 +92,21 @@ export function DropboxProjects({ onClose }: { onClose: () => void }) {
     {!status && !error && <p role="status">Checking Dropbox connection…</p>}
     {status && !status.connected && <>
       {!status.configured && <>
-        <Field label="Dropbox app key"><input value={key} onChange={(event) => setKey(event.target.value)} disabled={!!busy} /></Field>
         <details>
-          <summary>Set up the Dropbox app key</summary>
-          <p>In the <a href="https://www.dropbox.com/developers/apps" target="_blank" rel="noreferrer">Dropbox App Console</a>, create a scoped app and allow public clients. Use Full Dropbox to browse shared folders, or App Folder to work only inside the app’s folder. Enable <code>files.metadata.read</code>, <code>files.content.read</code>, <code>files.content.write</code>, <code>sharing.read</code>, and <code>sharing.write</code>. Enter its app key here.</p>
+          <summary>Dropbox developer setup</summary>
+          <p>This build needs a Dropbox app configured. In the <a href="https://www.dropbox.com/developers/apps" target="_blank" rel="noreferrer">Dropbox App Console</a>, enable public clients and register <code>http://localhost:53682/dropbox/callback</code> under OAuth 2 redirect URIs. Enable <code>files.metadata.read</code>, <code>files.content.read</code>, <code>files.content.write</code>, <code>sharing.read</code>, and <code>sharing.write</code>.</p>
+          <Field label="Dropbox app key"><input value={key} onChange={(event) => setKey(event.target.value)} disabled={!!busy} /></Field>
         </details>
       </>}
       {!status.remembered && <p className="hint">This computer has no available secure keychain. The connection will last until OpenRig closes.</p>}
-      <div className="btns"><button className="btn" disabled={!!busy || !status.configured && !key.trim()} onClick={() => void work('Opening Dropbox…', async () => {
-        await window.api.dropboxAuthorize(key)
-        setAuthorizing(true)
-      })}>Authorize in Dropbox</button></div>
-      {authorizing && <>
-        <Field label="Dropbox authorization code"><input type="password" autoComplete="off" value={code} onChange={(event) => setCode(event.target.value)} disabled={!!busy} /></Field>
-        <button className="btn primary" disabled={!!busy || !code.trim()} onClick={() => void work('Connecting to Dropbox…', async () => {
-          await window.api.dropboxConnect(code)
-          setCode('')
-          setAuthorizing(false)
+      <div className="btns">
+        <button className="btn primary" disabled={!!busy || !status.configured && !key.trim()} onClick={() => void work('Waiting for Dropbox in your browser…', async () => {
+          await window.api.dropboxSignIn(key)
           setStatus(await window.api.dropboxStatus())
           await openFolder('', 'Dropbox')
-        })}>Connect</button>
-      </>}
+        })}>Sign in with Dropbox</button>
+        {busy === 'Waiting for Dropbox in your browser…' && <button className="btn" onClick={() => void window.api.dropboxCancelSignIn()}>Cancel sign-in</button>}
+      </div>
     </>}
     {status?.connected && <>
       <div className="row">

@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { MAX_DROPBOX_PROJECT_BYTES as maxBytes, isDropboxProjectName } from '../shared/projectPackage'
 import { unpackDropboxProject } from './unpackProject'
+import { DROPBOX_REDIRECT_URI, receiveDropboxCode } from './dropboxCallback'
 
 type Connection = { key: string; refreshToken: string }
 type Token = { access_token: string; expires_in: number; refresh_token?: string }
@@ -13,10 +14,9 @@ const scopes = 'files.metadata.read files.content.read files.content.write shari
 const credentialFile = () => join(app.getPath('userData'), 'dropbox-projects.enc')
 let connection: Connection | undefined
 let access: { value: string; expiry: number } | undefined
-let pending: { key: string; verifier: string; expires: number } | undefined
 let hydration: Promise<void> | undefined
 let refresh: Promise<string> | undefined
-let authenticating = false
+let authenticating: AbortController | undefined
 
 function secureStorage() {
   return safeStorage.isEncryptionAvailable() &&
@@ -40,9 +40,11 @@ function loadConnection() {
   })()
 }
 
-async function exchange(fields: Record<string, string>): Promise<Token> {
+async function exchange(fields: Record<string, string>, cancelled?: AbortSignal): Promise<Token> {
+  const timeout = AbortSignal.timeout(30_000)
   const response = await fetch('https://api.dropbox.com/oauth2/token', {
-    method: 'POST', body: new URLSearchParams(fields), redirect: 'error', signal: AbortSignal.timeout(30_000),
+    method: 'POST', body: new URLSearchParams(fields), redirect: 'error',
+    signal: cancelled ? AbortSignal.any([cancelled, timeout]) : timeout,
   })
   if (!response.ok) throw new Error('Dropbox could not authorize this session. Reconnect and try again.')
   return await response.json() as Token
@@ -102,29 +104,27 @@ export function registerDropboxProjects(mainWindow: () => BrowserWindow | null) 
     })
   }
   handle('status', async () => ({ connected: !!connection, remembered: secureStorage(), configured: !!process.env.OPENRIG_DROPBOX_APP_KEY }))
-  handle('authorize', async (input: unknown) => {
+  handle('sign-in', async (input: unknown) => {
     if (authenticating) throw new Error('Dropbox is already connecting.')
     const key = (typeof input === 'string' ? input.trim() : '') || process.env.OPENRIG_DROPBOX_APP_KEY || ''
     if (!/^[a-zA-Z0-9_-]{8,100}$/.test(key)) throw new Error('Enter the Dropbox app key from the Dropbox App Console.')
     const verifier = randomBytes(48).toString('base64url')
-    pending = { key, verifier, expires: Date.now() + 10 * 60_000 }
+    const state = randomBytes(32).toString('base64url')
     const url = new URL('https://www.dropbox.com/oauth2/authorize')
     url.search = new URLSearchParams({
       client_id: key, response_type: 'code', token_access_type: 'offline', scope: scopes,
+      state, redirect_uri: DROPBOX_REDIRECT_URI,
       code_challenge_method: 'S256', code_challenge: createHash('sha256').update(verifier).digest('base64url'),
     }).toString()
-    await shell.openExternal(url.href)
-  })
-  handle('connect', async (input: unknown) => {
-    const attempt = pending
-    if (authenticating || !attempt || attempt.expires < Date.now()) throw new Error('Start a new Dropbox authorization.')
-    const code = typeof input === 'string' ? input.trim() : ''
-    if (!code || code.length > 2048) throw new Error('Paste the authorization code from Dropbox.')
-    authenticating = true
+    const attempt = new AbortController()
+    authenticating = attempt
     try {
-      const token = await exchange({ grant_type: 'authorization_code', code, client_id: attempt.key, code_verifier: attempt.verifier })
+      const code = await receiveDropboxCode(state, () => shell.openExternal(url.href), attempt.signal)
+      const token = await exchange({ grant_type: 'authorization_code', code, client_id: key, code_verifier: verifier,
+        redirect_uri: DROPBOX_REDIRECT_URI }, attempt.signal)
+      attempt.signal.throwIfAborted()
       if (!token.refresh_token) throw new Error('Dropbox did not grant offline access. Start authorization again.')
-      const next = { key: attempt.key, refreshToken: token.refresh_token }
+      const next = { key, refreshToken: token.refresh_token }
       if (secureStorage()) {
         const file = credentialFile()
         const temp = file + '.' + randomBytes(8).toString('hex') + '.tmp'
@@ -135,13 +135,18 @@ export function registerDropboxProjects(mainWindow: () => BrowserWindow | null) 
       }
       connection = next
       access = { value: token.access_token, expiry: Date.now() + token.expires_in * 1_000 }
-      pending = undefined
-    } finally { authenticating = false }
+      const window = mainWindow()
+      if (window && !window.isDestroyed()) window.focus()
+    } catch (error) {
+      if (attempt.signal.aborted) throw new Error('Dropbox sign-in cancelled.')
+      throw error
+    } finally { authenticating = undefined }
   })
+  handle('cancel-sign-in', async () => { authenticating?.abort() })
   handle('disconnect', async () => {
     if (authenticating) throw new Error('Wait for Dropbox to finish connecting.')
     await fs.rm(credentialFile(), { force: true })
-    connection = access = pending = undefined
+    connection = access = undefined
   })
   handle('list', async (folder: unknown, cursor: unknown): Promise<DropboxListing> => {
     const continuation = typeof cursor === 'string' && cursor.length > 0 && cursor.length <= 8192
