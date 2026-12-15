@@ -223,7 +223,7 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
   if(!regenerate){
     const infrastructure=infrastructureDraft(d.devices??[],d.signals??[],d)
     for(const obj of infrastructure.objects)add('power',obj.id,obj)
-    if(infrastructure.signals.length)p.preview={...p.preview,signals:[...(p.preview?.signals??[]),...infrastructure.signals]}
+    if(infrastructure.signals.length)p.preview={...p.preview,signals:[...(p.preview?.signals??[]),...infrastructure.signals.filter(l=>!(p.preview?.signals??[]).some(s=>s.id===l.id))]}
   }
   // LED: exact physical cabinet grids, each model gets its own separate stage bay.
   // Creative variants are separate native walls, not unsupported floating tiles.

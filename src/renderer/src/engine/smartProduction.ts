@@ -3,7 +3,7 @@
 import type { BoxObj, FixtureObj, Project, SceneObj, SpeakerArrayObj, SpeakerType, TrussObj } from '../lib/types'
 import { isLocked } from './classes'
 import { aimAngles } from './focusPalettes'
-import { chordPosition, fixtureMountRotation } from './trussChords'
+import { chordPosition, fixtureMountRotation, syncChordMounts } from './trussChords'
 import { blockedFixture } from './fixtureClearance'
 import { autoPopulate } from './patchcheck'
 import { autoSplay, defaultAudio, delayFor } from './acoustics'
@@ -11,6 +11,7 @@ import { findSpeaker, SPEAKER_TYPES, GENERIC_FIXTURES } from '../library/builtin
 import { DB_FIXTURES } from '../library/db/fixtures'
 import type { SplBand } from './splBands'
 import { preflight } from './preflight'
+import { generateDesign, fitGeneratedPower, objectSignature, type DesignCatalog } from './autoDesign'
 import { ledCanvas, ledCanvasIndex, ledSections, sharedLedTiming } from './ledCanvas'
 import { ledBuild, elecOf } from './led'
 import { cableDraft, audioSources } from './autoCable'
@@ -170,6 +171,39 @@ export function refineProduction(source: Project, options: SmartOptions, user: S
   warnings.push(...preflight(p,user).filter(f=>f.level!=='info').map(f=>f.text))
   const changed=p.objects.filter((o,i)=>JSON.stringify(o)!==JSON.stringify(source.objects[i])).map(o=>o.id)
   return {project:p,warnings:[...new Set(warnings)],changed}
+}
+
+// Full-layout alternatives from the user's saved inventory, without replacing manually edited
+// or locked scene objects. Use only on a project that actually has recorded wizard inputs.
+export function rebuildProduction(source:Project,options:SmartOptions,catalog:DesignCatalog,user:SpeakerType[],uid:()=>string){
+  if(!source.autoDesign)throw Error('No saved Quick Start inventory. Use Quick Start to enter the room, equipment and support constraints first.')
+  const seed=structuredClone(source), d=structuredClone(source.autoDesign.input)
+  d.smart=options
+  if(d.creativeLed)d.ledStyle=options.style==='asymmetric'?'staggered':options.style==='festival'?'wings':'portal'
+  if(source.power?.siteFeeds!==undefined){d.feeds=structuredClone(source.power.siteFeeds);d.voltage=source.power.voltage??d.voltage}
+  const removed=new Set(seed.objects.filter(o=>{
+    const rec=seed.autoDesign!.generated[o.id]
+    return !!rec&&!isLocked(seed,o)&&objectSignature(o)===rec.signature
+  }).map(o=>o.id))
+  seed.objects=seed.objects.filter(o=>!removed.has(o.id))
+  for(const id of removed)delete seed.autoDesign!.generated[id]
+  if(seed.production?.routes)seed.production.routes=seed.production.routes.filter(r=>!r.autoCable||!r.points.some(pt=>pt.objectId&&removed.has(pt.objectId)))
+  const protectedIds=new Set(seed.objects.map(o=>o.id))
+  let p=generateDesign(seed,d,catalog)
+  syncChordMounts(p)
+  // Native mount resolution should not change preserved manual objects in a preview.
+  for(const o of seed.objects){const i=p.objects.findIndex(n=>n.id===o.id);if(i>=0)p.objects[i]=structuredClone(o)}
+  for(const o of p.objects)if(!protectedIds.has(o.id)&&o.kind==='fixture'&&o.focusId){
+    const focus=p.objects.find(f=>f.id===o.focusId&&f.kind==='focus');if(focus)Object.assign(o,aimAngles(o,focus.pos))
+  }
+  const planned=fitGeneratedPower(p,planPower,protectedIds),names=circuitNames(planned)
+  for(const o of p.objects)if(!protectedIds.has(o.id)&&(o.kind==='fixture'||o.kind==='speaker'))o.circuit=names[o.id]
+  const result=refineProduction(p,options,user,uid,p.objects.filter(o=>!protectedIds.has(o.id)).map(o=>o.id))
+  p=result.project
+  for(const o of p.objects)if(!protectedIds.has(o.id)&&p.autoDesign?.generated[o.id])p.autoDesign.generated[o.id].signature=objectSignature(o)
+  const warnings=[...new Set([...(p.autoDesign?.warnings??[]),...result.warnings,'Rebuilt from saved inventory. Preserved manually edited and locked geometry; verify inventory totals and any retained cable anchors.'])]
+  if(p.autoDesign)p.autoDesign.warnings=warnings
+  return {project:p,warnings,changed:result.changed}
 }
 
 export interface CompanyInventory { items:Record<string,StockItem>; reservations:Record<string,Record<string,number>>; currency:string }

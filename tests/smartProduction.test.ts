@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { newProject, makeBox } from '../src/renderer/src/lib/store'
 import { generateDesign, defaultDesign, infrastructureDraft } from '../src/renderer/src/engine/autoDesign'
-import { addDesignAlternatives, emptyInventory, importStockCsv, interpretRefinement, refineProduction, reserveStock, smartDefaults, stockFor } from '../src/renderer/src/engine/smartProduction'
+import { addDesignAlternatives, emptyInventory, importStockCsv, interpretRefinement, refineProduction, rebuildProduction, reserveStock, smartDefaults, stockFor } from '../src/renderer/src/engine/smartProduction'
 import { GENERIC_FIXTURES, SPEAKER_TYPES, TRUSS_TYPES } from '../src/renderer/src/library/builtin'
 import { LED_PANELS } from '../src/renderer/src/library/power'
 import { ledCanvas } from '../src/renderer/src/engine/ledCanvas'
@@ -92,5 +92,17 @@ describe('offline smart production',()=>{
     expect(speakers.reduce((n,o)=>n+o.count,0)).toBe(4)
     expect(speakers.filter(o=>o.role==='delay')).toHaveLength(2)
     expect(speakers.filter(o=>o.role==='delay').every(o=>!!o.delayRefId&&Number.isFinite(o.delayMs))).toBe(true)
+  })
+  it('rebuilds saved inventory in main-editor alternatives without removing manual or locked geometry',()=>{
+    const d={...defaultDesign(),truss:[{typeId:TRUSS_TYPES[0].id,length:4,quantity:4}],fixtures:[{typeId:GENERIC_FIXTURES[0].id,quantity:4,purpose:'front wash' as const}]}
+    const p=generateDesign(newProject(),d,catalog)
+    const bar=p.objects.find(o=>o.kind==='truss')!;bar.locked=true
+    const f=p.objects.find(o=>o.kind==='fixture')!;f.name='Manually edited fixture'
+    const before=structuredClone(p)
+    const result=rebuildProduction(p,{...smartDefaults(),style:'asymmetric'},catalog,[],id)
+    expect(p).toEqual(before)
+    expect(result.project.objects.find(o=>o.id===bar.id)).toEqual(bar)
+    expect(result.project.objects.find(o=>o.id===f.id)).toEqual(f)
+    expect(result.project.autoDesign?.input.smart?.style).toBe('asymmetric')
   })
 })
