@@ -105,4 +105,11 @@ describe('offline smart production',()=>{
     expect(result.project.objects.find(o=>o.id===f.id)).toEqual(f)
     expect(result.project.autoDesign?.input.smart?.style).toBe('asymmetric')
   })
+  it('uses confirmed wizard stagebox and amplifier channel counts for native audio patch',()=>{
+    const devices=[{id:'box',name:'Stagebox',kind:'stagebox' as const,watts:50,x:0,y:5,ports:'Out 1; Out 2',channels:2},{id:'amp',name:'Rack',kind:'amp' as const,watts:500,x:1,y:5,ports:'In 1; In 2',channels:2}]
+    const p=generateDesign(newProject(),{...defaultDesign(),structure:'house',devices},catalog)
+    const r=refineProduction(p,{...smartDefaults(),infrastructure:true,audioSource:'auto-design-device-box'},[],id).project
+    expect(r.production?.audioOuts).toHaveLength(2)
+    expect(r.production?.routes?.filter(r=>r.type==='audio')).toHaveLength(2)
+  })
 })
