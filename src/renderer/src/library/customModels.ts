@@ -28,17 +28,29 @@ export function base64(bytes: Uint8Array) {
   for (let i = 0; i < bytes.length; i += 8192) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)))
   return btoa(chunks.join(''))
 }
+function decodeBase64(value: string): Uint8Array<ArrayBuffer> {
+  const { fromBase64 } = Uint8Array as typeof Uint8Array & {
+    fromBase64?: (text: string) => Uint8Array<ArrayBuffer>
+  }
+  if (fromBase64) return fromBase64(value)
+  const raw = atob(value)
+  // Mapping a string iterable with Uint8Array.from builds a large temporary array.
+  const bytes = new Uint8Array(raw.length)
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
+  return bytes
+}
 async function decodeFixtureModel(embedded: NonNullable<ModelAsset['embedded']>) {
   const meshes = new Map<string, Object3D>()
-  await Promise.all(Object.entries(embedded.meshes).map(async ([name, value]) => {
-    const bytes = Uint8Array.from(atob(value), (c) => c.charCodeAt(0))
+  // Parse one GLB at a time so their binary buffers and parser allocations do not overlap.
+  for (const [name, value] of Object.entries(embedded.meshes)) {
+    const bytes = decodeBase64(value)
     validateGlb(bytes)
     const { scene } = await new GLTFLoader().parseAsync(bytes.buffer, '')
     const yUp = new Group()
     yUp.rotation.x = Math.PI / 2
     yUp.add(scene)
     meshes.set(name, yUp)
-  }))
+  }
   const markers: Object3D[] = []
   const assemble = (node: FixtureModelNode): Group => {
     const group = new Group()
@@ -96,7 +108,9 @@ function validateGlb(data: Uint8Array) {
 
 async function decodeModel(format: ModelAsset['format'], data: Uint8Array) {
   const root = new Group()
-  const buf = () => data.slice().buffer as ArrayBuffer
+  const buf = () => data.buffer instanceof ArrayBuffer && data.byteOffset === 0 && data.byteLength === data.buffer.byteLength
+    ? data.buffer
+    : data.slice().buffer
   let content: Object3D
   switch (format) {
     case 'obj': content = new OBJLoader().parse(new TextDecoder().decode(data)); break
@@ -136,8 +150,7 @@ export function loadModel(asset: ModelAsset) {
   if (!entry) {
     entry = (async () => {
       if (asset.embedded) return decodeFixtureModel(asset.embedded)
-      const raw = atob(asset.data)
-      return decodeModel(asset.format, Uint8Array.from(raw, (c) => c.charCodeAt(0)))
+      return decodeModel(asset.format, decodeBase64(asset.data))
     })()
     cache.set(asset.id, entry)
     if (cache.size > 24) cache.delete(cache.keys().next().value!)

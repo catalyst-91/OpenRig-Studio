@@ -113,6 +113,7 @@ interface State {
   step: StepId
   view: '3d' | 'plot' | 'paperwork' | 'split'
   renderMode: RenderMode
+  pauseImportedModels: boolean
   tier: Tier
   tierAuto: boolean
   showAssistant: boolean
@@ -245,6 +246,7 @@ export const useStore = create<State>((set, get) => ({
   step: 'venue',
   view: '3d',
   renderMode: 'shaded',
+  pauseImportedModels: false,
   tier: 'medium',
   tierAuto: true,
   showAssistant: false,

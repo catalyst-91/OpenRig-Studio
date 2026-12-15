@@ -12,7 +12,7 @@ import { SpecFetcher } from './specFetch'
 import { join, basename, extname, dirname } from 'node:path'
 import { promises as fs, constants, existsSync } from 'node:fs'
 import os from 'node:os'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 
 const GDTF_API = 'https://gdtf-share.com/apis/public'
@@ -56,6 +56,15 @@ function createWindow(): void {
     }
   })
   const main = win
+  let memoryRestarts = 0
+  main.webContents.on('render-process-gone', async (_event, details) => {
+    if (details.reason !== 'oom' || main.isDestroyed() || memoryRestarts >= 2) return
+    memoryRestarts++
+    projectDirty = false
+    pauseImportedModels = true
+    await fs.writeFile(userDir('session.lock'), 'oom').catch(() => undefined)
+    if (!main.isDestroyed()) main.webContents.reload()
+  })
   main.on('close', (event) => {
     if (process.env.OPENRIG_SMOKE || !projectDirty || closeApproved) return
     event.preventDefault()
@@ -274,27 +283,42 @@ ipcMain.handle('file:missing', async (_e, paths: string[]) => {
 })
 
 // ---------- autosave (rolling backups in userData/autosave) ----------
+let pauseImportedModels = false
+async function autosavesByTime(dir: string) {
+  const names = (await fs.readdir(dir)).filter((name) => name.endsWith('.orig'))
+  const files = await Promise.all(names.map(async (name) => {
+    const file = join(dir, name)
+    const info = await fs.stat(file).catch(() => undefined)
+    return info?.isFile() && info.size > 2 ? { file, name: name.split('__')[0], time: info.mtimeMs } : undefined
+  }))
+  return files.filter((file) => file !== undefined).sort((a, b) => b.time - a.time)
+}
+
 ipcMain.handle('autosave:write', async (_e, name: string, data: string) => {
   const dir = userDir('autosave')
   await fs.mkdir(dir, { recursive: true })
   const safe = (name || 'Untitled').replace(/[^\w\- ]+/g, '_').slice(0, 60)
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-  const file = join(dir, `${safe}__${stamp}.orig`)
-  await fs.writeFile(file, data)
-  const files = (await fs.readdir(dir)).filter((f) => f.endsWith('.orig')).sort()
-  for (const f of files.slice(0, Math.max(0, files.length - 10))) await fs.unlink(join(dir, f)).catch(() => undefined)
-  await fs.writeFile(userDir('session.lock'), 'open')
+  const file = join(dir, `${safe}__${stamp}-${randomUUID()}.orig`)
+  const pending = file + '.tmp'
+  try {
+    await fs.writeFile(pending, data, { flush: true })
+    await fs.rename(pending, file)
+  } finally {
+    await fs.unlink(pending).catch(() => undefined)
+  }
+  for (const old of (await autosavesByTime(dir)).slice(10)) await fs.unlink(old.file).catch(() => undefined)
+  await fs.writeFile(userDir('session.lock'), pauseImportedModels ? 'oom' : 'open')
   return file
 })
 ipcMain.handle('autosave:latest', async () => {
   const dir = userDir('autosave')
-  const crashed = existsSync(userDir('session.lock'))
-  if (!existsSync(dir)) return { crashed, file: null }
-  const files = (await fs.readdir(dir)).filter((f) => f.endsWith('.orig')).sort()
-  const last = files[files.length - 1]
-  if (!last) return { crashed, file: null }
-  const st = await fs.stat(join(dir, last))
-  return { crashed, file: join(dir, last), name: last.split('__')[0], time: st.mtimeMs }
+  const lock = await fs.readFile(userDir('session.lock'), 'utf8').catch(() => undefined)
+  const crashed = lock !== undefined
+  pauseImportedModels ||= lock === 'oom'
+  if (!existsSync(dir)) return { crashed, pauseImportedModels, file: null }
+  const [latest] = await autosavesByTime(dir)
+  return { crashed, pauseImportedModels, ...(latest ?? { file: null }) }
 })
 ipcMain.handle('autosave:clean', async () => {
   if (existsSync(userDir('session.lock'))) await fs.unlink(userDir('session.lock'))

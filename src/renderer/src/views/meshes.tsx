@@ -285,7 +285,8 @@ export function FixtureMesh({ o: base, ft, selected, tier, beams, emitters, spot
   o: FixtureObj; ft?: FixtureType; selected: boolean; tier: TierSettings; beams: boolean; emitters: FixtureEmitter[]; spotCount: number; focus?: FocusObj; look?: LiveLook | null
 }) {
   const preview = useFixturePreview((state) => state.active?.id === base.id ? state.active : undefined)
-  const renderModel = fixtureRenderModel(ft, base.useBuiltInGeometry)
+  const pauseImportedModels = useStore((s) => s.pauseImportedModels)
+  const renderModel = fixtureRenderModel(ft, base.useBuiltInGeometry || pauseImportedModels)
   const cue = useShowFrame((s) => s.looks?.get(base.id))
   const automatic = useAutoViz((s) => s.looks.get(base.id))
   look = look ?? cue ?? automatic
@@ -507,10 +508,11 @@ function SymbolMarkers({ o }: { o: BoxObj }) {
 export function BoxMesh({ o, selected }: { o: BoxObj; selected: boolean }) {
   const cabinetGeometry = useMemo(() => ledCutoutGeometry(o), [o])
   const realistic = useStore((s) => s.renderMode === 'real')
+  const pauseImportedModels = useStore((s) => s.pauseImportedModels)
   if (o.patchEquipment) return <PatchEquipmentMesh object={o} selected={selected} />
-  if (o.model) return <CustomModel o={o} selected={selected} />
+  if (o.model && !pauseImportedModels) return <CustomModel o={o} selected={selected} />
   if (o.symbol && selected) return <><SetPieceMesh o={o} selected={selected} realistic={realistic} selColor={SEL} /><SymbolMarkers o={o} /></>
-  if (o.venueModel) return <VenueModelMesh o={o} selected={selected} selColor={SEL} />
+  if (o.venueModel && !pauseImportedModels) return <VenueModelMesh o={o} selected={selected} selColor={SEL} />
   if (o.effectId === 'co2rgb') return <Co2RgbMesh o={o} selected={selected} selectionColor={SEL} />
   if (o.role !== 'screen') {
     const mat = o.material ?? (realistic && o.role === 'deck' ? 'marley-black' : undefined)

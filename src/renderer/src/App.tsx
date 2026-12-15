@@ -102,7 +102,8 @@ export function App() {
     } catch {
       /* ignore */
     }
-    window.api.autosaveLatest().then((r: { crashed: boolean; file: string | null; name?: string; time?: number }) => {
+    window.api.autosaveLatest().then((r: { crashed: boolean; pauseImportedModels?: boolean; file: string | null; name?: string; time?: number }) => {
+      if (r.pauseImportedModels) useStore.setState({ pauseImportedModels: true })
       if (r.crashed && r.file) setRecovery({ file: r.file, name: r.name ?? '', time: r.time ?? 0 })
     })
   }, [])
@@ -436,6 +437,7 @@ export function App() {
           </span>
         )}
         {s.autosave.enabled && s.autosave.last && <span>Autosaved {new Date(s.autosave.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>}
+        {s.pauseImportedModels && <button className="btn small" onClick={() => useStore.setState({ pauseImportedModels: false })}>Imported 3D models paused · Resume</button>}
         {project.activeVariant && <span>Variant {project.variants?.find((v) => v.id === project.activeVariant)?.name}</span>}
         <span>{project.objects.length} objects</span>
         <span>Flown {analysis.totals.flownKg.toFixed(0)} kg</span>
@@ -448,6 +450,7 @@ export function App() {
             <div className="modal-h">Recover unsaved work?</div>
             <div className="modal-b">
               <p>OpenRig Studio didn't close properly last time. An autosave of <b>{recovery.name}</b> from {new Date(recovery.time).toLocaleString()} is available.</p>
+              {s.pauseImportedModels && <p>Imported 3D models are paused after the memory crash. You can resume them from the status bar.</p>}
             </div>
             <div className="modal-f">
               <button className="btn" onClick={() => window.api.autosaveOpenFolder()}>Show autosaves</button>

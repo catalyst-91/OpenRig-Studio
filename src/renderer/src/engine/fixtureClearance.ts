@@ -1,13 +1,15 @@
 import type { FixtureObj, Project } from '../lib/types'
+import { fixtureControls } from '../library/fixtureControls'
 
 function envelope(project: Project, fixture: FixtureObj) {
   const t = project.fixtureTypes[fixture.typeId]
   const dims = t?.dims ?? { w: .35, d: .35, h: .45 }
-  const channels = t?.modes.find((m) => m.name === fixture.mode)?.channels ?? []
-  const moving = t?.cls === 'moving' || channels.some((c) => /\b(pan|tilt)\b/i.test(c))
+  const { pan, tilt } = fixtureControls(t, fixture.mode)
+  const moving = pan || tilt
   const radius = moving ? Math.max(dims.h * .53, Math.hypot(dims.w, dims.d) / 2) : Math.hypot(dims.w, dims.d) / 2
   return { fixture, moving, radius, x: fixture.pos.x, y: fixture.pos.y, z: fixture.pos.z - dims.h / 2,
-    halfHeight: moving ? radius : dims.h / 2 }
+    // A tilt-only bar rotates around its long axis. Its width never sweeps vertically.
+    halfHeight: tilt && !pan ? Math.hypot(dims.d, dims.h) / 2 : moving ? radius : dims.h / 2 }
 }
 
 function conflict(a: ReturnType<typeof envelope>, b: ReturnType<typeof envelope>) {

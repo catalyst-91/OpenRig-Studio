@@ -1,4 +1,5 @@
 import { fixtureEmitters } from '../library/fixtureEmitters'
+import { fixtureControls } from '../library/fixtureControls'
 import { fixtureRenderModel } from '../library/customModels'
 import { useFixturePreview } from '../lib/fixturePreview'
 import { isLocked } from '../engine/classes'
@@ -102,6 +103,7 @@ function XYZ({ v, onChange, deg }: { v: Vec3; onChange: (v: Vec3) => void; deg?:
 function Single({ o, analysis }: { o: SceneObj; analysis: Analysis }) {
   const update = useStore((s) => s.updateObj)
   const layers = useStore((s) => s.project.layers)
+  const trussStep = useStore((s) => s.step === 'truss')
   const u = (patch: Partial<SceneObj>) => update(o.id, patch)
   return (
     <div className="pb">
@@ -120,9 +122,7 @@ function Single({ o, analysis }: { o: SceneObj; analysis: Analysis }) {
         <Field label="Locked"><input type="checkbox" checked={!!o.locked} onChange={(e) => u({ locked: e.target.checked })} /></Field>
       </div>
       <LoadPathReview key={o.id + '-load-path'} object={o} analysis={analysis} />
-      <RigLayout key={o.id} objects={[o]} analysis={analysis} />
       <DirectMountFields objects={[o]} />
-      {o.kind === 'truss' && <CouplerTools key={o.id} first={o} attached={analysis.attached} />}
       {o.kind === 'truss' && <TrussFields key={o.id} o={o} analysis={analysis} />}
       {o.kind === 'hoist' && <HoistFields o={o} analysis={analysis} />}
       {!o.directMount && (o.kind === 'fixture' || (o.kind === 'box' && o.role === 'load')) && <ChordMount object={o} />}
@@ -135,6 +135,8 @@ function Single({ o, analysis }: { o: SceneObj; analysis: Analysis }) {
         <h4>Notes</h4>
         <textarea rows={2} defaultValue={o.notes ?? ''} onBlur={(e) => e.target.value !== (o.notes ?? '') && u({ notes: e.target.value })} />
       </div>
+      {trussStep && <RigLayout key={o.id} objects={[o]} analysis={analysis} />}
+      {trussStep && o.kind === 'truss' && <CouplerTools key={o.id} first={o} attached={analysis.attached} />}
     </div>
   )
 }
@@ -640,6 +642,7 @@ function FixtureAssignments({ fixture }: { fixture: FixtureObj }) {
 function FixtureFields({ o, analysis }: { o: FixtureObj; analysis: Analysis }) {
   const update = useStore((s) => s.updateObj)
   const ft = useStore((s) => s.project.fixtureTypes[o.typeId])
+  const controls = fixtureControls(ft, o.mode)
   const preview = useFixturePreview((s) => s.active)
   const previewing = preview?.id === o.id ? preview : undefined
   useEffect(() => () => {
@@ -706,7 +709,7 @@ function FixtureFields({ o, analysis }: { o: FixtureObj; analysis: Analysis }) {
         </Field>
         <p className="hint">{emitters.length} emitters · {pixels.length} individually mapped in this mode{activeModel ? ' · ' + activeModel.name : ''}</p>
         <div className="row">
-          <button className="btn" onClick={() => useFixturePreview.setState({ active: { id: o.id, sweep: true } })}>Sweep tilt</button>
+          {controls.tilt && <button className="btn" onClick={() => useFixturePreview.setState({ active: { id: o.id, sweep: true } })}>Sweep tilt</button>}
           {pixels.length > 0 && <><button className="btn" onClick={() => previewPixel(-1)}>Previous pixel</button>
             <button className="btn" onClick={() => previewPixel(1)}>Next pixel</button></>}
           {previewing && <button className="btn" onClick={() => useFixturePreview.setState({ active: undefined })}>Stop preview</button>}
@@ -741,19 +744,19 @@ function FixtureFields({ o, analysis }: { o: FixtureObj; analysis: Analysis }) {
       </div>
       <div className="section">
         <h4>Light</h4>
-        <Field label="Intensity"><input type="range" min={0} max={1} step={0.01} value={o.intensity} onChange={(e) => u({ intensity: Number(e.target.value) })} /></Field>
-        <Field label="Beam colour"><input type="color" value={o.beamColor} onChange={(e) => u({ beamColor: e.target.value })} /></Field>
-        <Field label="Zoom"><Num value={o.zoom} unit="°" min={1} max={120} onChange={(zoom) => u({ zoom })} /></Field>
-        <Field label="Focus on">
+        {controls.dimmer && <Field label="Intensity"><input type="range" min={0} max={1} step={0.01} value={o.intensity} onChange={(e) => u({ intensity: Number(e.target.value) })} /></Field>}
+        {(controls.rgb || controls.cmy || controls.colourWheel) && <Field label="Beam colour"><input type="color" value={o.beamColor} onChange={(e) => u({ beamColor: e.target.value })} /></Field>}
+        {controls.zoom && <Field label="Zoom"><Num value={o.zoom} unit="°" min={1} max={120} onChange={(zoom) => u({ zoom })} /></Field>}
+        {controls.pan && controls.tilt && <Field label="Focus on">
           <select value={o.focusId ?? ''} onChange={(e) => u({ focusId: e.target.value || undefined })}>
             <option value="">— manual pan/tilt —</option>
             {focus.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
           </select>
-        </Field>
-        {!o.focusId && (
+        </Field>}
+        {!(o.focusId && controls.pan && controls.tilt) && (
           <>
-            <Field label="Pan"><Num value={o.pan} unit="°" onChange={(pan) => u({ pan })} /></Field>
-            <Field label="Tilt"><Num value={o.tilt} unit="°" onChange={(tilt) => u({ tilt })} /></Field>
+            {controls.pan && <Field label="Pan"><Num value={o.pan} unit="°" onChange={(pan) => u({ pan, focusId: undefined })} /></Field>}
+            {controls.tilt && <Field label="Tilt"><Num value={o.tilt} unit="°" onChange={(tilt) => u({ tilt, focusId: undefined })} /></Field>}
           </>
         )}
       </div>
@@ -1228,8 +1231,11 @@ function DirectMountFields({ objects }: { objects: SceneObj[] }) {
 
 function MultiInspector({ objs, analysis }: { objs: SceneObj[]; analysis: Analysis }) {
   const updateMany = useStore((s) => s.updateMany)
+  const trussStep = useStore((s) => s.step === 'truss')
+  const fixtureTypes = useStore((s) => s.project.fixtureTypes)
   const ids = objs.map((o) => o.id)
   const fixtures = objs.filter((o): o is FixtureObj => o.kind === 'fixture' && !o.effectFixtureFor)
+  const controls = fixtures.map((fixture) => fixtureControls(fixtureTypes[fixture.typeId], fixture.mode))
   const [batchMessage, setBatchMessage] = useState('')
   const applyFixtureChanges = (change: (fixture: FixtureObj, project: Project) => void) => {
     const state = useStore.getState()
@@ -1271,9 +1277,6 @@ function MultiInspector({ objs, analysis }: { objs: SceneObj[]; analysis: Analys
           <button className="btn small" onClick={() => { const z = objs[0].pos.z; updateMany(ids, (o) => (o.pos = { ...o.pos, z })) }}>Same height</button>
         </div>
       </div>
-      <RigLayout key={objs.map((o) => o.id).join(',')} objects={objs} analysis={analysis} />
-      {objs.length === 2 && objs[0].kind === 'truss' && objs[1].kind === 'truss' &&
-        <CouplerTools key={objs[0].id + ':' + objs[1].id} first={objs[0]} second={objs[1]} attached={analysis.attached} />}
       <DirectMountFields objects={objs} />
       {fixtures.length > 0 && (
         <div className="section">
@@ -1299,7 +1302,7 @@ function MultiInspector({ objs, analysis }: { objs: SceneObj[]; analysis: Analys
             <button className="btn small" onClick={() => updateMany(ids, (o) => { if (o.kind === 'fixture' && o.trussMount && !o.locked) o.trussMount.followAngle = true })}>Follow truss angles</button>
             <button className="btn small" onClick={() => updateMany(ids, (o) => { if (o.kind === 'fixture' && o.trussMount && !o.locked) o.trussMount.followAngle = false })}>Stop following angles</button>
           </div>}
-          <Field label="Zoom"><Num value={fixtures[0].zoom} min={1} max={120} unit="°" onChange={(zoom) => updateMany(ids, (o) => { if (o.kind === 'fixture' && !o.locked) o.zoom = zoom })} /></Field>
+          {controls.every((entry) => entry.zoom) && <Field label="Zoom"><Num value={fixtures[0].zoom} min={1} max={120} unit="°" onChange={(zoom) => updateMany(fixtures.map((f) => f.id), (o) => { if (o.kind === 'fixture' && !o.locked) o.zoom = zoom })} /></Field>}
           {fixtures.every((f) => f.typeId === fixtures[0].typeId) && <Field label="DMX mode"><select
             value={fixtures.every((f) => f.mode === fixtures[0].mode) ? fixtures[0].mode : ''} onChange={(e) => {
               const mode = e.target.value
@@ -1311,14 +1314,17 @@ function MultiInspector({ objs, analysis }: { objs: SceneObj[]; analysis: Analys
           <Field label="Position"><Txt value="" placeholder="set for all" onChange={(v) => updateMany(ids, (o) => o.kind === 'fixture' && (o.position = v))} /></Field>
           <Field label="Colour / gel"><Txt value="" placeholder="set for all" onChange={(v) => updateMany(ids, (o) => o.kind === 'fixture' && (o.color = v))} /></Field>
           <Field label="Purpose"><Txt value="" placeholder="set for all" onChange={(v) => updateMany(ids, (o) => o.kind === 'fixture' && (o.purpose = v))} /></Field>
-          <Field label="Beam colour"><input type="color" defaultValue="#ffffff" onChange={(e) => updateMany(ids, (o) => o.kind === 'fixture' && (o.beamColor = e.target.value))} /></Field>
-          <Field label="Intensity"><input type="range" min={0} max={1} step={0.01} defaultValue={1} onChange={(e) => updateMany(ids, (o) => o.kind === 'fixture' && (o.intensity = Number(e.target.value)))} /></Field>
+          {controls.every((entry) => entry.rgb || entry.cmy || entry.colourWheel) && <Field label="Beam colour"><input type="color" defaultValue="#ffffff" onChange={(e) => updateMany(fixtures.map((f) => f.id), (o) => o.kind === 'fixture' && (o.beamColor = e.target.value))} /></Field>}
+          {controls.every((entry) => entry.dimmer) && <Field label="Intensity"><input type="range" min={0} max={1} step={0.01} defaultValue={1} onChange={(e) => updateMany(fixtures.map((f) => f.id), (o) => o.kind === 'fixture' && (o.intensity = Number(e.target.value)))} /></Field>}
           <div className="btns">
             <button className="btn small" onClick={() => { let u = 1; const sorted = [...fixtures].sort((a, b) => a.pos.x - b.pos.x); const order = new Map(sorted.map((f) => [f.id, u++])); updateMany(ids, (o) => o.kind === 'fixture' && (o.unit = order.get(o.id)!)) }}>Number units L→R</button>
           </div>
         </div>
       )}
       {fixtures.length > 1 && <BeamFields o={fixtures[0]} ids={fixtures.map((f) => f.id)} />}
+      {trussStep && <RigLayout key={objs.map((o) => o.id).join(',')} objects={objs} analysis={analysis} />}
+      {trussStep && objs.length === 2 && objs[0].kind === 'truss' && objs[1].kind === 'truss' &&
+        <CouplerTools key={objs[0].id + ':' + objs[1].id} first={objs[0]} second={objs[1]} attached={analysis.attached} />}
     </div>
   )
 }
