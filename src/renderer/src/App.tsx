@@ -11,6 +11,7 @@ import { ConsoleCompare, type ConsoleUpdateFile } from './panels/ConsoleCompare'
 import { PaneResize, usePaneWidths } from './panels/PaneResize'
 import { ShowTools } from './panels/ShowTools'
 import { Modal } from './panels/ui'
+import { DropboxProjects } from './panels/DropboxProjects'
 import type React from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useStore, WORKFLOW, newProject } from './lib/store'
@@ -36,7 +37,7 @@ import { useMeasure } from './views/Viewport3D'
 import { CAT, Glyph, type Cat } from './panels/icons'
 import { Splash } from './panels/Splash'
 import { ShowTimelineDock, useTimelineUi } from './panels/ShowTimeline'
-import { Box, Cable, Calculator, ChevronRight, Copy, FilePlus2, FileText, FolderOpen, Grid3x3, HelpCircle, Info, Import, Keyboard, LayoutTemplate, Lightbulb, Move3d, Projector, Redo2, RotateCw, Ruler, Save, Scan, Search, Send, Settings, ShieldCheck, SlidersHorizontal, Sun, Trash2, Undo2, BoxSelect, Wrench } from 'lucide-react'
+import { Box, Cable, Calculator, ChevronRight, Cloud, Copy, FilePlus2, FileText, FolderOpen, Grid3x3, HelpCircle, Info, Import, Keyboard, LayoutTemplate, Lightbulb, Move3d, Projector, Redo2, RotateCw, Ruler, Save, Scan, Search, Send, Settings, ShieldCheck, SlidersHorizontal, Sun, Trash2, Undo2, BoxSelect, Wrench } from 'lucide-react'
 
 const STEP_ICON: Record<string, () => React.ReactElement> = {
   venue: () => <Glyph.deck size={15} />,
@@ -60,6 +61,7 @@ const HELP_SECTION: Record<string, string> = { venue: 'venue', rigging: 'rigging
 export function App() {
   useFixtureAutoSpecs()
   const [splash, setSplash] = useState<false | 'launch' | 'about'>('launch')
+  const [dropboxOpen, setDropboxOpen] = useState(false)
   const timelineOpen = useTimelineUi((u) => u.open)
   const s = useStore()
   const { widths, resize } = usePaneWidths()
@@ -303,6 +305,7 @@ export function App() {
         <span className="brand">{project.name}{s.dirty ? ' •' : ''}</span>
         <button className="tbtn" onClick={newProj} title="Start a new project"><FilePlus2 {...I} /><span className="tl">New</span></button>
         <button className="tbtn" onClick={open} title="Open project (Cmd/Ctrl+O)"><FolderOpen {...I} /><span className="tl">Open</span></button>
+        <button className="tbtn" onClick={() => setDropboxOpen(true)} title="Dropbox projects" aria-label="Dropbox projects"><Cloud {...I} /><span className="tl">Dropbox</span></button>
         <button className="tbtn" onClick={() => save(false)} title="Save (Cmd/Ctrl+S)"><Save {...I} /><span className="tl">Save</span></button>
         <button className="tbtn wide-only" onClick={() => save(true)} title="Save as (Cmd/Ctrl+Shift+S)">Save As</button>
         <button className="tbtn" onClick={importMvrFile} title="Import an MVR scene from Vectorworks, grandMA3, Capture…"><Import {...I} /><span className="tl">Import MVR</span></button>
@@ -444,6 +447,7 @@ export function App() {
         <span className={errs ? 's-bad' : warns ? 's-warn' : 's-ok'}>{errs ? `${errs} errors` : warns ? `${warns} warnings` : 'Checks OK'}</span>
       </div>
 
+      {dropboxOpen && <DropboxProjects onClose={() => setDropboxOpen(false)} />}
       {recovery && (
         <div className="modal-back">
           <div className="modal" style={{ width: 460 }}>

@@ -1,5 +1,6 @@
 import { installProductionModelsPack, revealProductionModelsPack, productionModelsStatus } from './productionModelsPack'
 import { startDiagnostics } from './diagnostics'
+import { registerDropboxProjects } from './dropboxProjects'
 import { recogniseDrawingText } from './venueOcr'
 import { convertRodeoDrawing } from './rodeo'
 import { app, autoUpdater as nativeUpdater, BrowserWindow, desktopCapturer, dialog, ipcMain, safeStorage, session, shell, systemPreferences } from 'electron'
@@ -17,6 +18,7 @@ import { spawnSync } from 'node:child_process'
 
 const GDTF_API = 'https://gdtf-share.com/apis/public'
 let win: BrowserWindow | null = null
+registerDropboxProjects(() => win)
 let projectDirty = false
 let closeApproved = false
 let quitRequested = false

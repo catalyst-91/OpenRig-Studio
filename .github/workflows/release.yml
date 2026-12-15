@@ -39,10 +39,9 @@ jobs:
       - name: Build app
         env:
           OPENRIG_MODELS_PACK_URL: ${{ vars.OPENRIG_MODELS_PACK_URL }}
+          OPENRIG_DROPBOX_APP_KEY: ${{ vars.OPENRIG_DROPBOX_APP_KEY }}
         run: npx electron-vite build
 
-      # A complete ad-hoc signature seals local-use bundles when Developer ID is unavailable.
-      # Public Gatekeeper trust and unattended Mac updates require signing and notarization.
       - name: Package and publish
         shell: bash
         env:
@@ -58,12 +57,7 @@ jobs:
           MAC_ARGS=()
           if [ "$RUNNER_OS" = "macOS" ]; then
             MAC_ARGS+=(-c.forceCodeSigning=true -c.afterSign=build/verify-mac-signature.cjs)
-            if [ -z "$CSC_LINK$CSC_KEY_PASSWORD$APPLE_ID$APPLE_APP_SPECIFIC_PASSWORD$APPLE_TEAM_ID" ]; then
-              export CSC_IDENTITY_AUTO_DISCOVERY=false
-              unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
-              MAC_ARGS+=(-c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false)
-              echo "::warning::macOS installers have an ad-hoc signature. Developer ID and Apple notarization are required for public Gatekeeper trust."
-            elif [ -z "$CSC_LINK" ] || [ -z "$CSC_KEY_PASSWORD" ] || [ -z "$APPLE_ID" ] || [ -z "$APPLE_APP_SPECIFIC_PASSWORD" ] || [ -z "$APPLE_TEAM_ID" ]; then
+            if [ -z "$CSC_LINK" ] || [ -z "$CSC_KEY_PASSWORD" ] || [ -z "$APPLE_ID" ] || [ -z "$APPLE_APP_SPECIFIC_PASSWORD" ] || [ -z "$APPLE_TEAM_ID" ]; then
               echo "::error::Configure all five Apple signing and notarization secrets before publishing macOS installers."
               exit 1
             else
@@ -80,3 +74,4 @@ jobs:
             -c.publish.owner="$OWNER" \
             -c.publish.repo="$REPO" \
             -c.publish.releaseType=release
+

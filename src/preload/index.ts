@@ -3,6 +3,18 @@ import { contextBridge, ipcRenderer } from 'electron'
 type Filter = { name: string; extensions: string[] }
 
 const api = {
+  dropboxStatus: (): Promise<{ connected: boolean; remembered: boolean; configured: boolean }> => ipcRenderer.invoke('dropbox:status'),
+  dropboxAuthorize: (key: string): Promise<void> => ipcRenderer.invoke('dropbox:authorize', key),
+  dropboxConnect: (code: string): Promise<void> => ipcRenderer.invoke('dropbox:connect', code),
+  dropboxDisconnect: (): Promise<void> => ipcRenderer.invoke('dropbox:disconnect'),
+  dropboxList: (folder: string, cursor?: string): Promise<import('../main/dropboxProjects').DropboxListing> =>
+    ipcRenderer.invoke('dropbox:list', folder, cursor),
+  dropboxReadAsset: (path: string, remaining: number): Promise<Uint8Array> => ipcRenderer.invoke('dropbox:read-asset', path, remaining),
+  dropboxUpload: (folder: string, name: string, data: Uint8Array): Promise<import('../main/dropboxProjects').DropboxEntry> =>
+    ipcRenderer.invoke('dropbox:upload', folder, name, data),
+  dropboxDownload: (path: string): Promise<{ name: string; bytes: Uint8Array }> => ipcRenderer.invoke('dropbox:download', path),
+  dropboxUnpack: (bytes: Uint8Array): Promise<{ path: string; bytes: Uint8Array }> => ipcRenderer.invoke('dropbox:unpack', bytes),
+  dropboxShare: (path: string): Promise<string> => ipcRenderer.invoke('dropbox:share', path),
   cpuTimes: (): Promise<{ idle: number; total: number }> => ipcRenderer.invoke('sys:cpu-times'),
   openDiagnostics: () => ipcRenderer.invoke('diagnostics:open') as Promise<string>,
   logRendererFault: (message: string) => ipcRenderer.send('diagnostics:error', message),
