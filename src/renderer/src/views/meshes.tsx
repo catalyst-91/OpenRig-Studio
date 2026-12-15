@@ -26,7 +26,7 @@ import { rad } from '../engine/rigmath'
 import type { LiveLook } from '../lib/dmx'
 import { ProjectionMesh } from './ProjectionMesh'
 import { ScreenFace } from './media'
-import { SfxMesh } from './sfxMeshes'
+import { Co2RgbMesh, SfxMesh } from './sfxMeshes'
 import { fxClock, useShowFrame } from '../lib/showPlayback'
 
 const D2R = Math.PI / 180
@@ -511,6 +511,7 @@ export function BoxMesh({ o, selected }: { o: BoxObj; selected: boolean }) {
   if (o.model) return <CustomModel o={o} selected={selected} />
   if (o.symbol && selected) return <><SetPieceMesh o={o} selected={selected} realistic={realistic} selColor={SEL} /><SymbolMarkers o={o} /></>
   if (o.venueModel) return <VenueModelMesh o={o} selected={selected} selColor={SEL} />
+  if (o.effectId === 'co2rgb') return <Co2RgbMesh o={o} selected={selected} selectionColor={SEL} />
   if (o.role !== 'screen') {
     const mat = o.material ?? (realistic && o.role === 'deck' ? 'marley-black' : undefined)
     return <>{o.sfx && <SfxMesh o={o} />}<SetPieceMesh o={{ ...o, material: mat }} selected={selected} realistic={realistic} selColor={SEL} /></>

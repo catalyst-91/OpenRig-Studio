@@ -27,6 +27,7 @@ export function SpecialEffects({ query }: { query: string }) {
         const sfx = sfxKindOf(effect.kind)
         if (sfx) b.sfx = { ...SFX_DEFAULTS[sfx], on: false, ...(effect.id === 'spark-machine-tilt' ? { tilt: 20 } : {}), ...(effect.id === 'co2-cannon' ? { height: 8 } : {}), ...(effect.id === 'laser-rgb-beam' ? { pattern: 'beam' as const, count: 4 } : {}), ...(effect.id === 'flame-projector-tilt' ? { tilt: 25 } : {}), ...(effect.id === 'confetti-blower' ? { height: 6, tilt: 30 } : {}) }
         b.powerW = effect.watts
+        if (effect.id === 'co2rgb' && b.sfx) b.sfx.height = 9
         b.weightKg = effect.kg ?? 0
         return [b]
       }

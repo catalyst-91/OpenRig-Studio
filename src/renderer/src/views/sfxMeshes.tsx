@@ -89,7 +89,10 @@ function Plume({ o, s, kind }: { o: BoxObj; s: SfxSettings; kind: 'spark' | 'co2
     elapsed.current += Math.min(.25, dt)
     const t = kind === 'co2' ? elapsed.current : fxClock(clock.elapsedTime)
     const pos = geo.attributes.position as THREE.BufferAttribute
-    const top = o.size.z / 2, tilt = (s.tilt ?? 0) * Math.PI / 180
+    const tilt = (s.tilt ?? 0) * Math.PI / 180
+    const co2rgb = o.effectId === 'co2rgb'
+    const top = co2rgb ? o.size.z / 2 - .10 : o.size.z / 2
+    const outlet = co2rgb ? .10 : 0
     const burst = kind === 'co2' ? (s.burst ?? 2) : 0
     if (kind === 'co2') mat.opacity = .32 * effectLevel(s) * Math.max(0, Math.min(1, (burst + 2.2 - t) / 1.4))
     for (let i = 0; i < N; i++) {
@@ -107,12 +110,14 @@ function Plume({ o, s, kind }: { o: BoxObj; s: SfxSettings; kind: 'spark' | 'co2
         const vz = v * Math.cos(ang), vh = v * Math.sin(ang)
         x = Math.cos(rot) * vh * tt; y = Math.sin(rot) * vh * tt; z = Math.max(-top, vz * tt - 4.9 * tt * tt)
       } else {
-        const rise = H * Math.min(1, age * 1.6), spread = 0.15 + age * age * H * 0.25, rot = c * Math.PI * 2, r = spread * Math.sqrt(b)
+        const rise = H * Math.min(1, age * 1.6)
+        const spread = co2rgb ? .025 + age * age * H * .14 : .15 + age * age * H * .25
+        const rot = c * Math.PI * 2, r = spread * Math.sqrt(b)
         x = Math.cos(rot) * r; y = Math.sin(rot) * r; z = rise
       }
       // tilt the jet towards the audience (−Y)
       const yt = y * Math.cos(tilt) - z * Math.sin(tilt), zt = y * Math.sin(tilt) + z * Math.cos(tilt)
-      pos.setXYZ(i, x, yt, top + zt)
+      pos.setXYZ(i, x, yt - outlet * Math.sin(tilt), top + zt + outlet * Math.cos(tilt))
     }
     pos.needsUpdate = true
   })
@@ -225,7 +230,59 @@ function Confetti({ o, s }: { o: BoxObj; s: SfxSettings }) {
   return <instancedMesh ref={mesh} args={[geom, matr, N]} raycast={() => {}} frustumCulled={false} />
 }
 
-export function SfxMesh({ o }: { o: BoxObj }) {
+export function Co2RgbMesh({ o, selected, selectionColor }: { o: BoxObj; selected: boolean; selectionColor: string }) {
+  const base = selected ? selectionColor : '#23262a'
+  const tilt = (o.sfx?.tilt ?? 0) * Math.PI / 180
+  return <>
+    <mesh position={[0, 0, -.14]} castShadow receiveShadow>
+      <boxGeometry args={[.286, .272, .096]} />
+      <meshStandardMaterial color={base} metalness={.55} roughness={.46} />
+    </mesh>
+    {[-1, 1].map((side) => <group key={side}>
+      <mesh position={[side * .122, 0, -.037]} castShadow>
+        <boxGeometry args={[.014, .142, .14]} />
+        <meshStandardMaterial color={base} metalness={.55} roughness={.46} />
+      </mesh>
+      <mesh position={[side * .134, 0, .014]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[.021, .021, .016, 20]} />
+        <meshStandardMaterial color="#101115" roughness={.72} />
+      </mesh>
+      {[-.106, .106].map((y) => <mesh key={y} position={[side * .113, y, -.198]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[.019, .017, .024, 16]} />
+        <meshStandardMaterial color="#101115" roughness={.9} />
+      </mesh>)}
+    </group>)}
+    <mesh position={[.063, -.137, -.137]}>
+      <boxGeometry args={[.064, .005, .027]} />
+      <meshStandardMaterial color="#25090b" emissive="#6a1418" emissiveIntensity={.28} />
+    </mesh>
+    <group position={[0, 0, o.size.z / 2 - .10]} rotation={[tilt, 0, 0]}>
+      <mesh position={[0, 0, .01]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+        <cylinderGeometry args={[.097, .103, .126, 32]} />
+        <meshStandardMaterial color={base} metalness={.48} roughness={.43} />
+      </mesh>
+      <mesh position={[0, 0, .086]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[.038, .041, .028, 24]} />
+        <meshStandardMaterial color="#5d6468" metalness={.72} roughness={.3} />
+      </mesh>
+      <mesh position={[0, 0, .1001]}>
+        <circleGeometry args={[.029, 24]} />
+        <meshStandardMaterial color="#090a0b" roughness={.95} />
+      </mesh>
+      {Array.from({ length: 12 }, (_, i) => {
+        const angle = i * Math.PI / 6
+        return <mesh key={i} position={[.072 * Math.cos(angle), .072 * Math.sin(angle), .074]}>
+          <circleGeometry args={[.011, 12]} />
+          <meshStandardMaterial color="#b8c1c4" metalness={.23} roughness={.24} />
+        </mesh>
+      })}
+      <SfxMesh o={o} outletLights />
+    </group>
+    <SfxMesh o={o} />
+  </>
+}
+
+export function SfxMesh({ o, outletLights = false }: { o: BoxObj; outletLights?: boolean }) {
   // a unit with timeline triggers fires on its cues; otherwise its manual switch decides
   const driven = useShowFrame((st) => !!st.state?.sfxDriven.has(o.id))
   const fired = useShowFrame((st) => !!st.state?.sfxOn.has(o.id))
@@ -235,6 +292,13 @@ export function SfxMesh({ o }: { o: BoxObj }) {
   const dmx = useDmx((st) => liveEffectOn(o, patch, type, st.live))
   if (!o.sfx || !(dmx ?? (driven ? fired : automatic ?? o.sfx.on))) return null
   const s = { ...SFX_DEFAULTS[o.sfx.kind], ...o.sfx }
+  if (outletLights) return <>{Array.from({ length: 12 }, (_, i) => {
+    const angle = i * Math.PI / 6
+    return <mesh key={i} position={[.072 * Math.cos(angle), .072 * Math.sin(angle), .0745]} raycast={() => {}}>
+      <circleGeometry args={[.009, 12]} />
+      <meshBasicMaterial color={s.colour ?? '#eef3f8'} toneMapped={false} />
+    </mesh>
+  })}</>
   if (s.kind === 'laser') return <Lasers o={o} s={s} />
   if (s.kind === 'flame') return <Flame o={o} s={s} />
   if (s.kind === 'fog' || s.kind === 'low-fog' || s.kind === 'haze') return <FogCloud o={o} s={s} />

@@ -25,6 +25,7 @@ export const SPECIAL_EFFECTS: SpecialEffect[] = [
   make('s600', 'Antari S-600', 'Snow & bubbles', 1200),
   make('sw250', 'Antari SW-250', 'Snow & bubbles', 900),
   make('b200', 'Antari B-200', 'Snow & bubbles', 120),
+  make('co2rgb', 'Event Lighting CO2RGB', 'CO2', 250, 'https://eventlighting.com.au/products/co2rgb', 9, .30, .30, .42),
   // generic previz units: confirm power, weight and clearances with the actual product
   { id: 'laser-rgb-fx', name: 'RGB laser projector (show laser)', kind: 'Laser', size: { x: 0.36, y: 0.4, z: 0.2 } },
   { id: 'laser-rgb-beam', name: 'RGB beam laser (compact)', kind: 'Laser', size: { x: 0.25, y: 0.3, z: 0.15 } },
