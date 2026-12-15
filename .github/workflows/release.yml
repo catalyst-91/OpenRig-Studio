@@ -7,6 +7,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      mac_manual_download:
+        type: boolean
+        default: false
+        description: Add ad-hoc-signed macOS DMGs for manual installation to the existing release
 
 permissions:
   contents: write
@@ -16,10 +21,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        os: ${{ fromJSON(inputs.mac_manual_download == true && '["macos-latest"]' || '["macos-latest","windows-latest","ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.mac_manual_download == true && 'v0.6.5' || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -43,6 +50,7 @@ jobs:
         run: npx electron-vite build
 
       - name: Package and publish
+        if: inputs.mac_manual_download != true
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -75,3 +83,20 @@ jobs:
             -c.publish.repo="$REPO" \
             -c.publish.releaseType=release
 
+      - name: Publish manual macOS downloads for 0.6.5
+        if: inputs.mac_manual_download == true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          # These DMGs are labeled manual downloads. Upload only the installers, without update feeds.
+          gh release view v0.6.5 --repo "$GITHUB_REPOSITORY" >/dev/null
+          npx electron-builder --mac dmg --x64 --arm64 --publish never \
+            -c.forceCodeSigning=true -c.afterSign=build/verify-mac-signature.cjs \
+            -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false \
+            '-c.artifactName=OpenRig-Studio-${version}-mac-${arch}-manual.dmg'
+          gh release upload v0.6.5 \
+            dist/OpenRig-Studio-0.6.5-mac-x64-manual.dmg \
+            dist/OpenRig-Studio-0.6.5-mac-arm64-manual.dmg \
+            --repo "$GITHUB_REPOSITORY"
