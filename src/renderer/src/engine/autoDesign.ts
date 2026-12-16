@@ -202,7 +202,7 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
     let best:ReturnType<typeof allocate>,bestScore=-Infinity
     // Prefer exact requested dimensions; then search nearby lengths available in the
     // entered family. All legs and roof spans must fit together or remain a stock concept.
-    for(const family of families){
+    for(const family of rows.length?families:[]){
       const stock=inventory.filter(t=>t.typeId===family)
       const max=Math.max(d.spanWidth,d.spanDepth,d.trim)
       const reachable=new Set<number>([0])
@@ -226,7 +226,8 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
     }
     if(best&&bestScore<2.9999)warnings.push('Truss geometry adapted to entered stock; review actual span lengths and any missing bars against the requested stage dimensions.')
     if(rows.length&&!best)warnings.push('Inventory shortfall: no complete compatible '+d.structure+' configuration fits the entered stock and dimensions. Available parts are shown as unassembled stock, not load-bearing structure.')
-    let stockLeft=best?.used??inventory
+    const stockLeft=best?.used??inventory
+    if(best&&stockLeft.some(t=>t.quantity>0))warnings.push(stockLeft.reduce((n,r)=>n+r.quantity,0)+' entered truss sections remain unused; no additional unsupported span was invented.')
     for(const {span:r,pieces,i} of best?.parts??[]){
       let offset=0
       pieces.forEach((t,j)=>{
@@ -388,7 +389,7 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
           return score(a)-score(b)
         })
         const candidate=candidates[0]
-        let pos=candidate?.pos
+        let pos:Vec3|undefined=candidate?.pos
         if(!pos&&d.floorFallback!==false){
           const margin=Math.max(.35,ft.dims.w/2,ft.dims.d/2)+.1
           const slots:Vec3[]=[]
@@ -402,7 +403,7 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
         const footprint=ft.modes[0]?.footprint??0
         while(footprint>0&&footprint<=512&&occupied.some(o=>o.universe===universe&&o.address>0&&address<o.address+(p.fixtureTypes[o.typeId]?.modes.find(m=>m.name===o.mode)?.footprint??1)&&address+footprint>o.address)){address++;if(address+footprint>513){universe++;address=1}}
         if(address+footprint>513){universe++;address=1}
-        const f:FixtureObj={...base(id(key),ft.name+' '+(j+1),'Lighting',pos),kind:'fixture',typeId:ft.id,fid:++fid,unit:1,universe,address:footprint>0&&footprint<=512?address:0,mode:ft.modes[0]?.name??'Default',intensity:1,beamColor:'#ffffff',pan:Math.atan2(-delta.x,delta.y)*180/Math.PI,tilt:Math.atan2(Math.hypot(delta.x,delta.y),-delta.z)*180/Math.PI,zoom:ft.beamAngle??20,focusId:focus?.id,purpose:r.purpose,position:candidate?.t.name??'Unmounted stage concept',...(candidate?{clampKg:.9,clampType:(ft.weightKg>=15?'half-coupler':ft.cls==='moving'?'trigger':'hook') as FixtureObj['clampType'],trussMount:candidate.mount}:{}),powerW:r.watts,notes:candidate?'Suggested clamp category only; verify approved hardware, chord diameter, fixture travel and secondary safety.':'UNMOUNTED CONCEPT — no support or clamp assigned; verify suitable fixture orientation and mounting before use.'}
+        const f:FixtureObj={...base(id(key),ft.name+' '+(j+1),'Lighting',pos),kind:'fixture',typeId:ft.id,fid:++fid,unit:1,universe,address:footprint>0&&footprint<=512?address:0,mode:ft.modes[0]?.name??'Default',intensity:1,beamColor:'#ffffff',pan:Math.atan2(-delta.x,delta.y)*180/Math.PI,tilt:Math.atan2(Math.hypot(delta.x,delta.y),-delta.z)*180/Math.PI,zoom:ft.beamAngle??20,focusId:focus?.id,purpose:r.purpose,position:candidate?.t.name??'Unmounted stage concept',clampKg:candidate ? .9 : 0,...(candidate?{clampType:(ft.weightKg>=15?'half-coupler':ft.cls==='moving'?'trigger':'hook') as FixtureObj['clampType'],trussMount:candidate.mount}:{}),powerW:r.watts,notes:candidate?'Suggested clamp category only; verify approved hardware, chord diameter, fixture travel and secondary safety.':'UNMOUNTED CONCEPT — no support or clamp assigned; verify suitable fixture orientation and mounting before use.'}
         add('lighting',key,f); occupied.push(f); address+=Math.max(1,footprint)
       }
     })
