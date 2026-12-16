@@ -36,6 +36,9 @@ import { CommandPalette, JoinPrompt, ResizePrompt, ShortcutsModal, Welcome, push
 import { useMeasure } from './views/Viewport3D'
 import { CAT, Glyph, type Cat } from './panels/icons'
 import { Splash } from './panels/Splash'
+import { AutoDesignWizard } from './panels/AutoDesignWizard'
+import { SmartLedModal } from './panels/SmartLed'
+import { SmartProductionModal } from './panels/SmartProduction'
 import { ShowTimelineDock, useTimelineUi } from './panels/ShowTimeline'
 import { Box, Cable, Calculator, ChevronRight, Cloud, Copy, FilePlus2, FileText, FolderOpen, Grid3x3, HelpCircle, Info, Import, Keyboard, LayoutTemplate, Lightbulb, Move3d, Projector, Redo2, RotateCw, Ruler, Save, Scan, Search, Send, Settings, ShieldCheck, SlidersHorizontal, Sun, Trash2, Undo2, BoxSelect, Wrench } from 'lucide-react'
 
@@ -61,10 +64,17 @@ const HELP_SECTION: Record<string, string> = { venue: 'venue', rigging: 'rigging
 export function App() {
   useFixtureAutoSpecs()
   const [splash, setSplash] = useState<false | 'launch' | 'about'>('launch')
+  const [autoDesignOpen, setAutoDesignOpen] = useState(false)
   const [dropboxOpen, setDropboxOpen] = useState(false)
   const timelineOpen = useTimelineUi((u) => u.open)
   const s = useStore()
   const { widths, resize } = usePaneWidths()
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const apply = () => { document.documentElement.dataset.theme = s.ui.theme === 'system' ? media.matches ? 'dark' : 'light' : s.ui.theme }
+    apply(); media.addEventListener('change', apply)
+    return () => media.removeEventListener('change', apply)
+  }, [s.ui.theme])
   const project = s.project
   const userSpeakers = s.library.userSpeakers
   const analysis = useMemo(() => analyse(project, userSpeakers), [project, userSpeakers])
@@ -217,7 +227,7 @@ export function App() {
   const newProj = useCallback(() => {
     if (!useStore.getState().dirty || confirm('Discard unsaved changes?')) useStore.getState().loadProject(newProject())
   }, [])
-  const paletteActions = useMemo(() => ({ save, open, importMvr: importMvrFile, newProject: newProj }), [save, open, importMvrFile, newProj])
+  const paletteActions = useMemo(() => ({ save, open, importMvr: importMvrFile, newProject: newProj, autoDesign: () => setAutoDesignOpen(true) }), [save, open, importMvrFile, newProj])
 
   // ---------- keyboard ----------
   useEffect(() => {
@@ -313,6 +323,8 @@ export function App() {
         <button className="tbtn" disabled={!s.past.length} onClick={s.undo} title="Undo (Cmd/Ctrl+Z)"><Undo2 {...I} /><span className="tl">Undo</span></button>
         <button className="tbtn" disabled={!s.future.length} onClick={s.redo} title="Redo (Cmd/Ctrl+Shift+Z)"><Redo2 {...I} /><span className="tl">Redo</span></button>
         <div className="tb-sep" />
+        <button className="tbtn keep" title="Offline Auto Design Wizard" onClick={() => setAutoDesignOpen(true)}><LayoutTemplate {...I} /><span className="tl">Auto Design</span></button>
+        <button className="tbtn keep" title="Smart Production Design" onClick={()=>s.set({showSmartProduction:true})}><LayoutTemplate {...I}/><span className="tl">Smart Design</span></button>
         <button className="tbtn keep" title="Layout Assistant – build a rig step by step" onClick={() => s.set({ showAssistant: true })}><LayoutTemplate {...I} /><span className="tl">Layout Assistant</span></button>
         <button className="tbtn keep" title="Rigging Calculator – bridles, slings, spans, steel" onClick={() => s.set({ showRigCalc: true })}><Calculator {...I} /><span className="tl">Rigging Calculator</span></button>
         <button className="tbtn keep" title="Planning tools – seating, sightlines, motors, power, cameras, noise and more" onClick={() => s.set({ showTools: 'seating-sections' })}><Wrench {...I} /><span className="tl">Tools</span></button>
@@ -376,7 +388,7 @@ export function App() {
             {center === '3d' && <TransformTools />}
             {center === '3d' && !s.joinPrompt && !s.ledSupportWall && !s.placing && s.selection.length === 1 &&
               analysis.standalonePicks[s.selection[0]] && <StandaloneHoist key={s.selection[0]} id={s.selection[0]} picks={analysis.standalonePicks[s.selection[0]]} />}
-            {center === '3d' && <Welcome open={open} importMvr={importMvrFile} />}
+            {center === '3d' && <Welcome open={open} importMvr={importMvrFile} autoDesign={() => setAutoDesignOpen(true)} />}
           </div>
           {center === '3d' && timelineOpen && <Boundary name="Show timeline"><ShowTimelineDock /></Boundary>}
         </div>
@@ -471,6 +483,7 @@ export function App() {
           </div>
         </div>
       )}
+      {autoDesignOpen && <AutoDesignWizard onClose={() => setAutoDesignOpen(false)} />}
       {s.showAssistant && <AssistantModal />}
       {s.showRigCalc && <RigCalcModal analysis={analysis} />}
       <DrawRunPrompt />
@@ -503,6 +516,8 @@ export function App() {
       {s.showTools && <ShowTools />}
       {s.showExport && <PdfExportModal analysis={analysis} />}
       {s.showUnderlay && <UnderlayImportModal />}
+      {s.showSmartLed && <SmartLedModal />}
+      {s.showSmartProduction && <SmartProductionModal onWizard={()=>setAutoDesignOpen(true)}/>}
       {s.ledSetup && <LedSetupModal />}
       {s.ledSupportWall && <LedSupportModal key={s.ledSupportWall} wallId={s.ledSupportWall} />}
       {s.showHousePoints && <HousePointsModal />}

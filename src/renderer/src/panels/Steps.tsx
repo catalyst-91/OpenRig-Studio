@@ -56,6 +56,7 @@ export function StepPanel({ analysis }: { analysis: Analysis }) {
       <div className="ph">{stepTitle(step)}</div>
       <div className="pb">
         <p className="hint">{hintFor[step]}</p>
+        <button className="btn" onClick={()=>useStore.getState().set({showSmartProduction:true})}>Smart Production Design…</button>
         {step === 'venue' && <VenueStep />}
         {step === 'rigging' && <RiggingStep />}
         {step === 'truss' && <TrussStep />}
@@ -1030,6 +1031,8 @@ function LedSide() {
   }
   return (
     <>
+    <div className="btns"><button className="btn primary" onClick={() => set({showSmartLed:true})}>Smart LED Creation</button></div>
+    <p className="hint">Automatically design conventional or creative wall layouts from your cabinet inventory.</p>
     <div className="btns"><button className="btn primary" onClick={() => addWall('flown')}>Add flown wall</button>
       <button className="btn" onClick={() => addWall('ground')}>Add ground wall</button></div>
     <div className="list" style={{ padding: 6 }}>

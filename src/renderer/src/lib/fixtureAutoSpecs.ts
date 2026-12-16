@@ -68,7 +68,7 @@ export function useFixtureAutoSpecs() {
   const profiles = useStore((s) => s.project.fixtureTypes)
   const files = useStore((s) => s.library.gdtfFiles)
   const signedIn = useStore((s) => s.library.shareLoggedIn)
-  const online = useStore((s) => s.ui.onlineSpecLookup)
+  const online = useStore((s) => s.ui.onlineSpecLookup && !s.project.autoDesign)
   const active = useRef(new Set<string>())
   const onlineTried = useRef(new Set<string>())
   const queue = useRef(Promise.resolve())
@@ -94,12 +94,12 @@ export function useFixtureAutoSpecs() {
         const source = state.project.fixtureTypes[ids[0]]
         if (!source) return
         useSpecImport.getState().set({ key: k, name: source.manufacturer + ' ' + source.name, typeIds: ids, state: 'looking', issues: [], notes: [], changed: [], at })
-        const allowOnline = state.ui.onlineSpecLookup
+        const allowOnline = state.ui.onlineSpecLookup && !state.project.autoDesign
         if (allowOnline) onlineTried.current.add(k)
         const deps: LookupDeps = {
           catalogue: (id) => lookupCatalogue(id),
           localGdtf: (f) => state.library.gdtfFiles.find((g) => (f.gdtfGuid && normal(g.gdtfGuid) === normal(f.gdtfGuid)) || (!f.gdtfGuid && exactName(f, g.manufacturer, g.name, g.shortName))),
-          shareGdtf: state.library.shareLoggedIn ? async (f) => {
+          shareGdtf: allowOnline && state.library.shareLoggedIn ? async (f) => {
             const entries: ShareEntry[] = f.gdtfRid ? [] : await (list.current ??= window.api.gdtfList().then((r: { list?: ShareEntry[] }) => r.list ?? []).catch(() => []))
             const match = entries.find((e) => f.gdtfGuid ? normal(e.uuid) === normal(f.gdtfGuid) : exactName(f, e.manufacturer, e.fixture, e.longName))
             const rid = f.gdtfRid ?? match?.rid

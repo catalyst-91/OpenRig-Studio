@@ -45,6 +45,7 @@ export type CamView = 'persp' | 'top' | 'front' | 'side' | 'iso'
 export type ViewLayout = 'single' | 'h2' | 'v2' | 'quad'
 export interface SnapSettings { grid: boolean; end: boolean; centre: boolean; chord: boolean; mount: boolean }
 export interface UiPrefs {
+  theme: 'system' | 'light' | 'dark'
   showFocusPoints: boolean
   trussAngleStep: number
   trussResize: 'ask' | 'auto' | 'off'
@@ -62,6 +63,7 @@ export interface UiPrefs {
 }
 const UI_KEY = 'openrig-ui'
 const DEFAULT_UI: UiPrefs = {
+  theme: 'system',
   showFocusPoints: true,
   trussAngleStep: 0,
   trussResize: 'ask', askJoins: true, hoverInfo: true, symbols2D: true,
@@ -187,6 +189,8 @@ interface State {
   buildMinute?: number
   showTools: 'preflight' | 'revisions' | 'handover' | 'cables' | 'pick' | 'variants' | 'crew' | 'loadin' | 'field' | 'preview' | 'signals' | 'readings' | 'impact' | 'failure' | 'assemblies' | 'merge' | 'drafting' | 'drawings' | 'worksheets' | 'resources' | 'references' | 'finder' | 'survey' | 'restore' | 'issue' | 'substitute' | 'align' | 'scale' | 'crew-planning' | 'spec-review' | 'structural-data' | 'linked-layout' | 'roof-options' | 'problem-snapshots' | 'show-day' | 'audio-patch' | 'venue-drawing' | 'sightlines' | 'timeline' | 'focus' | 'console-link' | 'generator' | 'tracking' | 'cameras' | 'forecast' | 'tech-spec' | 'sfx-safety' | 'egress' | 'field-viewer' | 'walkthrough' | 'load-cells' | 'motor-cues' | 'kinetics' | 'seat-kills' | 'noise' | 'seating-sections' | 'carbon' | 'pixel-map' | 'scripts' | 'engineer' | 'rig-changes' | null
   showVenueTemplates: boolean
+  showSmartLed: boolean
+  showSmartProduction: boolean
   showConsoleCompare: boolean
   cableRoute: string | null
   drawingCable: boolean
@@ -274,6 +278,8 @@ export const useStore = create<State>((set, get) => ({
   showExport: false,
   showTools: null,
   showVenueTemplates: false,
+  showSmartLed: false,
+  showSmartProduction: false,
   showConsoleCompare: false,
   cableRoute: null,
   drawingCable: false,
