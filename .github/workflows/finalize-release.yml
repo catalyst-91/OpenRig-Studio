@@ -1,0 +1,80 @@
+# Resume a fully built draft if the publication verification step failed.
+# The request pins the exact source commit used by all platform builds.
+name: Finalize staged release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/release-finalize.json']
+  workflow_dispatch:
+
+concurrency:
+  group: openrig-main-release
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  verify-and-publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read pinned release request and verify successful build jobs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(jq -r .version .github/release-finalize.json)"
+          target="$(jq -r .target .github/release-finalize.json)"
+          run="$(jq -r .run .github/release-finalize.json)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$target" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$run" =~ ^[0-9]+$ ]]
+          gh run view "$run" --json headSha,jobs,workflowName > /tmp/openrig-build-run.json
+          jq -e --arg target "$target" '.headSha == $target and .workflowName == "Staged main release" and ([.jobs[] | select(.name | startswith("build ("))] | length == 3) and ([.jobs[] | select(.name | startswith("build ("))] | all(.conclusion == "success"))' /tmp/openrig-build-run.json
+          printf 'VERSION=%s\nRELEASE_TAG=v%s\nRELEASE_TARGET=%s\n' "$version" "$version" "$target" >> "$GITHUB_ENV"
+      - name: Verify all platform assets before publishing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release view "$RELEASE_TAG" --json isDraft,targetCommitish,assets > /tmp/openrig-release.json
+          test "$(jq -r .isDraft /tmp/openrig-release.json)" = true
+          test "$(jq -r .targetCommitish /tmp/openrig-release.json)" = "$RELEASE_TARGET"
+          jq -r '.assets[] | [.name,.size,.state] | @tsv' /tmp/openrig-release.json
+          require_asset() {
+            jq -e --arg name "$1" '.assets | any(.name == $name and .size > 0 and .state == "uploaded")' /tmp/openrig-release.json >/dev/null
+          }
+          require_installer() {
+            jq -e --arg name "$1" '.assets | any(.name == $name and .size > 10000000 and .state == "uploaded")' /tmp/openrig-release.json >/dev/null
+          }
+          require_installer "OpenRig-Studio-$VERSION-win-x64.exe"
+          require_installer "OpenRig-Studio-$VERSION-win-arm64.exe"
+          require_asset latest.yml
+          require_installer "OpenRig-Studio-$VERSION-linux-x86_64.AppImage"
+          require_asset latest-linux.yml
+          if require_installer "OpenRig-Studio-$VERSION-mac-arm64-manual.dmg"; then
+            require_installer "OpenRig-Studio-$VERSION-mac-x64-manual.dmg"
+            if require_asset latest-mac.yml; then
+              echo "::error::Manual macOS builds must not advertise automatic updates."
+              exit 1
+            fi
+          else
+            require_installer "OpenRig-Studio-$VERSION-mac-arm64.dmg"
+            require_installer "OpenRig-Studio-$VERSION-mac-x64.dmg"
+            require_installer "OpenRig-Studio-$VERSION-mac-arm64.zip"
+            require_installer "OpenRig-Studio-$VERSION-mac-x64.zip"
+            require_asset latest-mac.yml
+          fi
+          mkdir -p /tmp/openrig-update-feeds
+          gh release download "$RELEASE_TAG" --pattern 'latest*.yml' --dir /tmp/openrig-update-feeds
+          for feed in /tmp/openrig-update-feeds/*.yml; do
+            grep -Fx "version: $VERSION" "$feed"
+          done
+          gh release edit "$RELEASE_TAG" --draft=false --latest
+          gh release view "$RELEASE_TAG" --json url,isDraft,isPrerelease,tagName,assets
+          test "$(gh release view "$RELEASE_TAG" --json isDraft -q .isDraft)" = false
+          test "$(gh release view --json tagName -q .tagName)" = "$RELEASE_TAG"
