@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { WandSparkles, Plus, Trash2 } from 'lucide-react'
 import { smartLedDraft, deckRegion, type LedRegion } from '../engine/smartLed'
-import { defaultDesign, fitGeneratedPower, objectSignature, type LedCreativeStyle, type LedInventory } from '../engine/autoDesign'
+import { defaultDesign, fitGeneratedPower, objectSignature, ledStyles, type LedCreativeStyle, type LedInventory } from '../engine/autoDesign'
 import { LED_PANELS } from '../library/power'
 import { LED_PROCESSORS } from '../library/db/led'
 import { TRUSS_TYPES } from '../library/builtin'
@@ -11,6 +11,7 @@ import { detectConflicts } from '../engine/conflicts'
 import { seatSightlines } from '../engine/sightlines'
 import type { BoxObj, Project } from '../lib/types'
 import { uid, useStore } from '../lib/store'
+import { interpretBrief } from '../engine/designBrief'
 import { Field, Modal, Num } from './ui'
 
 export function SmartLedModal() {
@@ -23,6 +24,7 @@ export function SmartLedModal() {
   const [inventory,setInventory]=useState<LedInventory[]>([{panelId:panels[0].id,quantity:32,maxRows:4}])
   const [creative,setCreative]=useState(true)
   const [style,setStyle]=useState<LedCreativeStyle>('portal')
+  const [idea,setIdea]=useState(''),[ideaFeedback,setIdeaFeedback]=useState('')
   const [fit,setFit]=useState(true)
   const [error,setError]=useState('')
   const [draft,setDraft]=useState<{source:Project; walls:BoxObj[]; warnings:string[]; watts:number; cabinets:number; unassigned:number; sight:string}>()
@@ -63,7 +65,8 @@ export function SmartLedModal() {
     <div className="section"><h4>Available cabinets</h4>
       {inventory.map((r,i)=><div className="ad-row" key={i}><Field label="Cabinet model"><select value={r.panelId} onChange={e=>edit(i,{panelId:e.target.value})}>{panels.map(p=><option key={p.id} value={p.id}>{p.maker} {p.name} · {p.w} × {p.h} m</option>)}</select></Field><Field label="Available quantity"><Num value={r.quantity} min={0} max={2000} onChange={quantity=>edit(i,{quantity:Math.round(quantity)})}/></Field><Field label="Maximum rows"><Num value={r.maxRows} min={1} max={30} onChange={maxRows=>edit(i,{maxRows:Math.round(maxRows)})}/></Field><Field label="Processor"><select value={r.processorId??''} onChange={e=>edit(i,{processorId:e.target.value||undefined})}><option value="">Catalogue suggestion</option>{LED_PROCESSORS.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></Field><button className="btn small" aria-label="Remove panel row" onClick={()=>{setInventory(rows=>rows.filter((_,j)=>j!==i));clear()}}><Trash2 size={14}/></button></div>)}
       <button className="btn small" onClick={()=>{setInventory(rows=>[...rows,{panelId:panels[0].id,quantity:24,maxRows:4}]);clear()}}><Plus size={14}/>Add inventory row</button>
-      <div className="ad-led-mode"><button className={'btn '+(!creative?'primary':'')} onClick={()=>{setCreative(false);clear()}}>Conventional</button><button className={'btn '+(creative?'primary':'')} onClick={()=>{setCreative(true);clear()}}><WandSparkles size={15}/> Creative LED Design</button></div>{creative&&<Field label="Creative arrangement"><select value={style} onChange={e=>{setStyle(e.target.value as LedCreativeStyle);clear()}}><option value="portal">Split portal</option><option value="staggered">Asymmetric staggered layout</option><option value="wings">Angled wings</option></select></Field>}
+      <div className="ad-led-mode"><button className={'btn '+(!creative?'primary':'')} onClick={()=>{setCreative(false);clear()}}>Conventional</button><button className={'btn '+(creative?'primary':'')} onClick={()=>{setCreative(true);clear()}}><WandSparkles size={15}/> Creative LED Design</button></div>{creative&&<Field label="Creative arrangement"><select value={style} onChange={e=>{setStyle(e.target.value as LedCreativeStyle);clear()}}>{Object.entries(ledStyles).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></Field>}
+      <Field label="Describe an LED idea"><input value={idea} onChange={e=>setIdea(e.target.value)} placeholder="Five narrow LED towers; staggered depth planes…"/></Field><button className="btn small" disabled={!idea.trim()} onClick={()=>{const result=interpretBrief(idea);if(result.options.ledConcept){setCreative(true);setStyle(result.options.ledConcept);clear();setIdeaFeedback('Interpreted as '+ledStyles[result.options.ledConcept]+'. Preview against entered stock.')}else if(result.input.creativeLed===false){setCreative(false);clear();setIdeaFeedback('Conventional layout selected.')}else setIdeaFeedback('Try describing LED towers, fan, skyline, wings, layered depth or asymmetric walls.')}}>Interpret LED idea</button>{ideaFeedback&&<p className="hint">{ideaFeedback}</p>}
     </div>
     {project.power?.siteFeeds!==undefined&&<label className="chk"><input type="checkbox" checked={fit} onChange={e=>{setFit(e.target.checked);clear()}}/> Reduce proposed LED grids to fit the project's confirmed site supplies</label>}
     {draft&&<div className="section"><h4>Proposed addition</h4><div className="ad-stats">{[['Walls',draft.walls.length],['Cabinets',draft.cabinets],['Maximum watts',Math.round(draft.watts)],['Unpowered runs',draft.unassigned]].map(([label,n])=><div key={label}><b>{n}</b><span>{label}</span></div>)}</div><p>{draft.sight}</p>

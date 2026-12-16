@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import { WandSparkles } from 'lucide-react'
-import { infrastructureDraft, type InfrastructureDevice, type InfrastructureLink } from '../engine/autoDesign'
+import { infrastructureDraft, ledStyles, type DesignInput, type LedCreativeStyle, type InfrastructureDevice, type InfrastructureLink } from '../engine/autoDesign'
 import type { Project, SpeakerType } from '../lib/types'
 import { uid, useStore } from '../lib/store'
-import { addDesignAlternatives, comparison, emptyInventory, importStockCsv, interpretRefinement, refineProduction, rebuildProduction, reserveStock, shortageAlternatives, smartDefaults, stockFor, styleNames, type CompanyInventory, type DesignStyle, type SmartOptions } from '../engine/smartProduction'
+import { addDesignAlternatives, comparison, emptyInventory, importStockCsv, refineProduction, rebuildProduction, reserveStock, shortageAlternatives, smartDefaults, stockFor, styleNames, type CompanyInventory, type DesignStyle, type SmartOptions } from '../engine/smartProduction'
 import { pickList } from '../engine/production'
 import { pickListCsv } from '../export/productionReports'
 import { clientPreview } from '../export/clientPreview'
 import { audioSources } from '../engine/autoCable'
+import { interpretBrief } from '../engine/designBrief'
+import { subLayouts, type SubLayout } from '../engine/smartAudio'
 import { SPL_BANDS } from '../engine/splBands'
 import { GENERIC_FIXTURES, SPEAKER_TYPES, TRUSS_TYPES } from '../library/builtin'
 import { DB_FIXTURES } from '../library/db/fixtures'
@@ -29,7 +31,7 @@ export function preferredOptions():SmartOptions{
 export function recordPreference(style:DesignStyle){
   const p=readPrefs();if(p.enabled)localStorage.setItem(PREF_KEY,JSON.stringify({...p,styles:{...p.styles,[style]:(p.styles[style]??0)+1}}))
 }
-export function SmartProductionControls({options,onChange,project,quick=false}:{options:SmartOptions;onChange:(o:SmartOptions)=>void;project:Project;quick?:boolean}){
+export function SmartProductionControls({options,onChange,project,quick=false,onBrief}:{options:SmartOptions;onChange:(o:SmartOptions)=>void;project:Project;quick?:boolean;onBrief?:(input:Partial<DesignInput>,options:Partial<SmartOptions>)=>void}){
   const [prompt,setPrompt]=useState(''),[message,setMessage]=useState(''),[prefs,setPrefs]=useState(readPrefs)
   const update=(v:Partial<SmartOptions>)=>onChange({...options,...v})
   const check=(key:'lighting'|'audio'|'video'|'infrastructure'|'presentation'|'delays'|'power'|'patch',label:string)=><label className="chk"><input type="checkbox" checked={options[key]} onChange={e=>update({[key]:e.target.checked})}/>{label}</label>
@@ -39,10 +41,16 @@ export function SmartProductionControls({options,onChange,project,quick=false}:{
     <p className="hint">Technical prioritises existing focus positions. Creative modes vary fixture spacing and new suspended-bar geometry, without changing locked or established structural hardware.</p>
     <div className="ad-fields">{check('lighting','Distribute and aim lighting')}{check('audio','Aim PA / calculate array splays')}{check('video','Coordinate unmapped LED sections')}{check('presentation','Create client camera views')}{check('infrastructure','Plan infrastructure and cable routes')}{options.audio&&check('delays',quick?'Allocate spare PA cabinets as delays where the room allows':'Align existing delay speakers')}</div>
     {options.audio&&<div className="ad-fields"><Field label="SPL frequency band"><select value={options.splBand??'broadband'} onChange={e=>update({splBand:e.target.value as SmartOptions['splBand']})}><option value="broadband">Broadband</option><option value="sub">Subwoofer range</option>{SPL_BANDS.map(hz=><option value={hz} key={hz}>{hz} Hz</option>)}</select></Field><Field label="Subwoofer prediction pattern"><select value={options.subModel??'retain'} onChange={e=>update({subModel:e.target.value as SmartOptions['subModel']})}><option value="retain">Keep current / default</option><option value="omni">Omnidirectional concept</option><option value="cardioid">Cardioid concept (simulation only)</option></select></Field></div>}
+    {options.audio&&<div className="ad-fields"><Field label="PA mounting preference"><select value={options.paMount??''} onChange={e=>update({paMount:(e.target.value||undefined) as SmartOptions['paMount']})}><option value="">Keep inventory choice</option><option value="ground">Ground / stacked</option><option value="flown">Flown concept (confirmed frame inventory required)</option></select></Field>{options.paMount==='flown'&&<Field label="Preferred PA trim"><Num value={options.paTrim??project.autoDesign?.input.trim??5} min={.1} max={100} unit="m" onChange={paTrim=>update({paTrim})}/></Field>}<Field label="Subwoofer arrangement"><select value={options.subLayout??'auto'} onChange={e=>update({subLayout:e.target.value as SubLayout})}>{Object.entries(subLayouts).map(([id,name])=><option value={id} key={id}>{name}</option>)}</select></Field>{!quick&&<label className="chk"><input type="checkbox" checked={!!options.repositionPA} onChange={e=>update({repositionPA:e.target.checked})}/> Reposition unlocked ground subs using saved venue dimensions</label>}</div>}
+    <Field label="Creative LED direction (inventory rebuild)"><select value={options.ledConcept??''} onChange={e=>update({ledConcept:(e.target.value||undefined) as LedCreativeStyle|undefined})}><option value="">Keep layout preference</option>{Object.entries(ledStyles).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></Field>
     {options.video&&<Field label="Verified processors per shared canvas"><Num value={options.processorCount} min={1} max={32} step={1} onChange={n=>update({processorCount:Math.round(n)})}/></Field>}
     {options.infrastructure&&<><div className="ad-fields">{check('patch','Patch unaddressed fixtures only')}{check('power','Plan circuits from existing supplies')}{!quick&&<><Field label="Existing DMX source (optional)"><select value={options.dmxSource} onChange={e=>update({dmxSource:e.target.value})}><option value="">No new DMX source</option>{project.objects.filter(o=>o.kind==='box').map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>{options.dmxSource&&<Field label="DMX universe"><Num value={options.dmxUniverse} min={1} max={64000} step={1} onChange={n=>update({dmxUniverse:Math.round(n)})}/></Field>}<Field label="Stagebox audio output source"><select value={options.audioSource} onChange={e=>update({audioSource:e.target.value})}><option value="">No automatic amp patch</option>{audioSources(project).map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field></>}<Field label="Cable allowance"><Num value={options.slackM} min={0} max={100} unit="m" onChange={n=>update({slackM:n})}/></Field></div><p className="hint">Existing documented signal links become network, fibre, audio and DMX cable lengths. No hardware, ports or upstream feeds are invented. Add real devices in the native editor.</p></>}
-    <Field label="Offline design instruction"><input placeholder="Make it asymmetrical, align the delays…" value={prompt} onChange={e=>setPrompt(e.target.value)}/></Field>
-    <button className="btn small" disabled={!prompt.trim()} onClick={()=>{const v=interpretRefinement(prompt);if(v){update(v);setMessage('Instruction recognised; generate a preview to review changes.')}else setMessage('Not recognised. Try “spread lights”, “make it corporate”, “align the delays”, “link LED walls” or “create client views”.')}}>Interpret instruction</button>{message&&<p className="hint">{message}</p>}
+    <Field label="Offline design instruction"><textarea rows={3} placeholder="An outdoor festival with flown PA, central subs and layered LED towers. Keep the stage 8 x 6 m…" value={prompt} onChange={e=>setPrompt(e.target.value)}/></Field>
+    <button className="btn small" disabled={!prompt.trim()} onClick={()=>{
+      const r=interpretBrief(prompt)
+      if(r.understood.length){if(onBrief)onBrief(r.input,r.options);else update(r.options);setMessage('Interpreted: '+r.understood.join(' · ')+(!onBrief&&Object.keys(r.input).some(k=>!['creativeLed','ledStyle'].includes(k))?' · Venue/layout changes require the full Quick Start wizard.':'')+(r.unhandled.length?' · Needs clarification: '+r.unhandled.join('; '):'')+' · Review inventory and generate a preview.')}
+      else setMessage('No supported design intent identified. Try describing PA mounting, sub location, room dimensions, lighting style or LED shape. No inventory is invented.')
+    }}>Interpret instruction</button>{message&&<p className="hint" role="status">{message}</p>}
     <label className="chk"><input type="checkbox" checked={prefs.enabled} onChange={e=>{const p={...prefs,enabled:e.target.checked};localStorage.setItem(PREF_KEY,JSON.stringify(p));setPrefs(p)}}/> Remember styles I apply on this device</label><button className="btn small" onClick={()=>{const p={enabled:prefs.enabled,styles:{}};localStorage.setItem(PREF_KEY,JSON.stringify(p));setPrefs(p)}}>Clear learned preferences</button>
   </div>
 }
@@ -130,7 +138,7 @@ export function SmartProductionModal({onWizard}:{onWizard:()=>void}){
       if(withStock)base.production={...base.production,stock:stockFor(inventory,reservation),currency:inventory.currency}
       const styles:DesignStyle[]=[options.style,...(['technical','balanced','asymmetric','festival','corporate'] as DesignStyle[]).filter(s=>s!==options.style).slice(0,2)]
       const catalog={trusses:TRUSS_TYPES,fixtures:[...new Map([...GENERIC_FIXTURES,...DB_FIXTURES,...library.gdtfFiles,...Object.values(base.fixtureTypes)].map(f=>[f.id,f])).values()],speakers:[...SPEAKER_TYPES,...user],ledPanels:LED_PANELS}
-      const candidates=styles.map(style=>({name:styleNames[style],style,...(rebuild?rebuildProduction(base,{...options,style},catalog,user,uid):refineProduction(base,{...options,style},user,uid,only?[...selection,...base.objects.filter(o=>!project.objects.some(p=>p.id===o.id)).map(o=>o.id)]:undefined))}))
+      const candidates=styles.map((style,i)=>({name:styleNames[style],style,...(rebuild?rebuildProduction(base,{...options,style,...(i&&options.ledConcept?{ledConcept:undefined}:{})},catalog,user,uid):refineProduction(base,{...options,style},user,uid,only?[...selection,...base.objects.filter(o=>!project.objects.some(p=>p.id===o.id)).map(o=>o.id)]:undefined))}))
       setDraft({source:project,candidates});setActive(0);setError('')
     }catch(e){setError(String(e))}
   }

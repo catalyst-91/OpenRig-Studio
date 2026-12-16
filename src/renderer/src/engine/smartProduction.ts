@@ -6,38 +6,32 @@ import { aimAngles } from './focusPalettes'
 import { chordPosition, fixtureMountRotation, syncChordMounts } from './trussChords'
 import { blockedFixture } from './fixtureClearance'
 import { autoPopulate } from './patchcheck'
-import { autoSplay, defaultAudio, delayFor } from './acoustics'
+import { defaultAudio, delayFor } from './acoustics'
 import { findSpeaker, SPEAKER_TYPES, GENERIC_FIXTURES } from '../library/builtin'
 import { DB_FIXTURES } from '../library/db/fixtures'
 import type { SplBand } from './splBands'
 import { preflight } from './preflight'
-import { generateDesign, fitGeneratedPower, objectSignature, type DesignCatalog } from './autoDesign'
+import { generateDesign, fitGeneratedPower, objectSignature, type DesignCatalog, type LedCreativeStyle } from './autoDesign'
 import { ledCanvas, ledCanvasIndex, ledSections, sharedLedTiming } from './ledCanvas'
 import { ledBuild, elecOf } from './led'
 import { cableDraft, audioSources } from './autoCable'
 import { circuitNames, planPower } from './power'
+import { interpretBrief } from './designBrief'
+import { aimPA, audienceFor, subCandidates, type PAMount, type SubLayout } from './smartAudio'
 import { captureDesign, pickList, variantMetrics, type StockItem } from './production'
 
 export type DesignStyle = 'technical' | 'balanced' | 'asymmetric' | 'festival' | 'corporate'
 export interface SmartOptions {
   style: DesignStyle
   lighting: boolean; audio: boolean; video: boolean; infrastructure: boolean; presentation: boolean
-  delays: boolean; splBand?: SplBand; subModel?: 'retain'|'omni'|'cardioid'; processorCount: number; patch: boolean; power: boolean
+  delays: boolean; paMount?:PAMount; paTrim?:number; repositionPA?:boolean; subLayout?:SubLayout; ledConcept?:LedCreativeStyle; splBand?: SplBand; subModel?: 'retain'|'omni'|'cardioid'; processorCount: number; patch: boolean; power: boolean
   dmxSource: string; dmxUniverse: number; audioSource: string; slackM: number
 }
-export const smartDefaults = (): SmartOptions => ({ style:'technical',lighting:true,audio:true,video:false,infrastructure:false,presentation:true,delays:false,processorCount:1,patch:true,power:true,dmxSource:'',dmxUniverse:1,audioSource:'',slackM:2 })
+export const smartDefaults = (): SmartOptions => ({ style:'technical',lighting:true,audio:true,video:false,infrastructure:false,presentation:true,delays:false,repositionPA:false,subLayout:'auto',processorCount:1,patch:true,power:true,dmxSource:'',dmxUniverse:1,audioSource:'',slackM:2 })
 export const styleNames: Record<DesignStyle,string> = {technical:'Technical / focused',balanced:'Creative / balanced',asymmetric:'Creative / asymmetric',festival:'Festival / wide',corporate:'Corporate / clean'}
 export function interpretRefinement(text: string): Partial<SmartOptions> | undefined {
-  const s=text.trim().toLowerCase().replace(/[.!?]+$/,'')
-  if (/^(make (it|the design) )?(more )?(symmetrical|symmetric|balanced|spread (the )?lights)$/.test(s)) return {style:'balanced',lighting:true}
-  if (/^(make (it|the design) )?(more )?(asymmetric|asymmetrical|offset)$/.test(s)) return {style:'asymmetric',lighting:true}
-  if (/^(make (it|the design) )?(more )?(technical|focused|conventional)$/.test(s)) return {style:'technical',lighting:true}
-  if (/^(make (it|the design) )?(more )?(festival|wide|festival style)$/.test(s)) return {style:'festival',lighting:true}
-  if (/^(make (it|the design) )?(more )?(corporate|clean|corporate style)$/.test(s)) return {style:'corporate',lighting:true}
-  if (/^(align (the )?(audio|delays)|aim (the )?(pa|speakers))$/.test(s)) return {audio:true,delays:true}
-  if (/^(link (the )?led walls|create (a )?(shared )?led canvas)$/.test(s)) return {video:true}
-  if (/^(create (the )?(camera )?shots|create client views)$/.test(s)) return {presentation:true}
-  return undefined
+  const result=interpretBrief(text)
+  return Object.keys(result.options).length?result.options:undefined
 }
 const dist=(a:SceneObj['pos'],b:SceneObj['pos'])=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
 const clamp=(n:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,n))
@@ -85,22 +79,30 @@ export function refineProduction(source: Project, options: SmartOptions, user: S
     const au=p.settings.audio??defaultAudio()
     const room=p.autoDesign?.input
     // Derive a listening area from entered venue dimensions, not an arbitrary room.
-    if(room&&deck&&!p.settings.audio){au.audience={x0:-room.width/2,x1:room.width/2,y0:-room.depth/2,y1:deck.pos.y-deck.size.y/2-1}}
+    if(room&&deck){au.audience=audienceFor(room,deck.pos.y-deck.size.y/2)}
     else if(deck&&!p.settings.audio){au.audience={x0:centre.x-deck.size.x,x1:centre.x+deck.size.x,y0:centre.y-deck.size.y*4,y1:centre.y-deck.size.y/2-1}}
     au.showSpl=true;if(options.splBand)au.splFreq=options.splBand;p.settings.audio=au
     const arrays=p.objects.filter((o):o is SpeakerArrayObj=>o.kind==='speaker')
+    if(options.repositionPA&&room&&deck){
+      const subs=arrays.filter(a=>chosen(a)&&a.stack&&!a.trussMount&&!a.directMount&&(a.role==='sub'||findSpeaker(a.typeId,user).kind==='sub'))
+      const models=new Set(subs.map(a=>a.typeId))
+      for(const model of models){
+        const list=subs.filter(a=>a.typeId===model&&a.count===1),t=findSpeaker(model,user)
+        const blocked=(pos:SceneObj['pos'])=>arrays.some(a=>!list.includes(a)&&Math.abs(a.pos.z-pos.z)<t.dims.h+.3&&Math.abs(a.pos.x-pos.x)<(findSpeaker(a.typeId,user).dims.w+t.dims.w)/2+.15&&Math.abs(a.pos.y-pos.y)<(findSpeaker(a.typeId,user).dims.d+t.dims.d)/2+.15)
+        const trial=subCandidates(room,deck.pos.y-deck.size.y/2,list.length,t.dims.w,t.dims.d,blocked,options.subLayout??'auto')
+        if(trial.positions.length===list.length)list.forEach((a,i)=>{a.pos=trial.positions[i];a.rot.z=0})
+        else if(list.length)warnings.push(t.model+': retained sub positions because all proposed positions did not fit.')
+      }
+      warnings.push('Sub position optimisation compares approximate geometric level variation, not coherent phase or room-mode behaviour.')
+    }else if(options.repositionPA&&!room)warnings.push('No saved venue dimensions: use Quick Start or enter audience bounds in the native Audio tools before relocating cabinets.')
     for(const a of arrays.filter(chosen)){
       const t=findSpeaker(a.typeId,user)
       if(t.kind==='sub'||a.role==='sub'){
         if(options.subModel&&options.subModel!=='retain'){a.subPattern=options.subModel;warnings.push(a.name+': simulated '+options.subModel+' directivity only. This does not configure physical sub polarity, spacing or DSP.')}
         continue
       }
-      const left=(au.audience.x0+au.audience.x1)/2
-      const far=Math.max(1,Math.abs(a.pos.y-au.audience.y0)),near=Math.max(1,Math.abs(a.pos.y-au.audience.y1))
-      if(a.stack&&!a.trussMount&&!a.directMount&&(!a.role||a.role==='main'||a.role==='delay'))a.rot.z=Math.atan2(left-a.pos.x,a.pos.y-(au.audience.y0+au.audience.y1)/2)*180/Math.PI
-      if(!a.stack&&a.count>1&&t.kind==='line-array'){
-        const angles=autoSplay(a,user,near,far,au.listenZ);a.siteAngle=angles.siteAngle;a.splays=angles.splays
-      }
+      aimPA(a,t,au,user)
+      if(options.paMount==='flown'&&a.stack)warnings.push('Flown PA requested: use saved-inventory rebuild or Quick Start to enter compatible flying frames and quantity. Existing ground cabinet was not converted.')
       if(options.delays&&a.role==='delay'){
         const mains=arrays.filter(m=>m.id!==a.id&&(!m.role||m.role==='main')&&findSpeaker(m.typeId,user).kind!=='sub').sort((x,y)=>dist(a.pos,x.pos)-dist(a.pos,y.pos))
         if(!mains.length){warnings.push(a.name+': no main array available for delay reference.');continue}
@@ -179,12 +181,20 @@ export function rebuildProduction(source:Project,options:SmartOptions,catalog:De
   if(!source.autoDesign)throw Error('No saved Quick Start inventory. Use Quick Start to enter the room, equipment and support constraints first.')
   const seed=structuredClone(source), d=structuredClone(source.autoDesign.input)
   d.smart=options
-  if(d.creativeLed)d.ledStyle=options.style==='asymmetric'?'staggered':options.style==='festival'?'wings':'portal'
+  if(options.ledConcept){d.creativeLed=true;d.ledStyle=options.ledConcept}
+  else if(d.creativeLed)d.ledStyle=options.style==='asymmetric'?'depth':options.style==='festival'?'fan':'columns'
+  if(options.paMount)d.speakers=d.speakers.map(r=>({...r,mount:r.mount??options.paMount}))
   if(source.power?.siteFeeds!==undefined){d.feeds=structuredClone(source.power.siteFeeds);d.voltage=source.power.voltage??d.voltage}
   const removed=new Set(seed.objects.filter(o=>{
     const rec=seed.autoDesign!.generated[o.id]
     return !!rec&&!isLocked(seed,o)&&objectSignature(o)===rec.signature
   }).map(o=>o.id))
+  // A retained mounted object must keep its supporting geometry and focus anchor;
+  // otherwise a later native sync could move the supposedly protected fixture.
+  for(const o of seed.objects.filter(o=>!removed.has(o.id))){
+    if(o.trussMount)removed.delete(o.trussMount.trussId)
+    if(o.kind==='fixture'&&o.focusId)removed.delete(o.focusId)
+  }
   seed.objects=seed.objects.filter(o=>!removed.has(o.id))
   for(const id of removed)delete seed.autoDesign!.generated[id]
   if(seed.production?.routes)seed.production.routes=seed.production.routes.filter(r=>!r.autoCable||!r.points.some(pt=>pt.objectId&&removed.has(pt.objectId)))

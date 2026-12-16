@@ -80,3 +80,67 @@ describe('offline automatic design', () => {
     expect(()=>generateDesign(newProject(),{...defaultDesign(),stageWidth:100},catalog)).toThrow()
   })
 })
+
+describe('adaptive structure, light and PA feedback',()=>{
+  it('fits a shorter joined suspended span instead of omitting entered stock',()=>{
+    const d={...defaultDesign(),truss:[{typeId:truss,length:3,quantity:4}],fixtures:[{typeId:light,quantity:6,purpose:'front wash' as const}]}
+    const p=generateDesign(newProject(),d,catalog)
+    const bars=p.objects.filter(o=>o.kind==='truss')
+    expect(bars).toHaveLength(4)
+    expect(bars.every(o=>o.length===3)).toBe(true)
+    expect(bars[0].pos.x+bars[0].length).toBeCloseTo(bars[1].pos.x)
+    expect(p.objects.filter(o=>o.kind==='fixture')).toHaveLength(6)
+    expect(p.autoDesign?.warnings.some(w=>w.includes('adapted'))).toBe(true)
+  })
+  it('shows incompatible outdoor inventory unassembled and places only unmounted lighting concepts',()=>{
+    const d={...defaultDesign(),environment:'outdoor' as const,structure:'ground-support' as const,truss:[{typeId:truss,length:2,quantity:2}],fixtures:[{typeId:light,quantity:6,purpose:'front wash' as const}]}
+    const p=generateDesign(newProject(),d,catalog)
+    const bars=p.objects.filter(o=>o.kind==='truss')
+    expect(bars).toHaveLength(2)
+    expect(bars.every(o=>o.id.includes('stock-truss'))).toBe(true)
+    const lights=p.objects.filter(o=>o.kind==='fixture')
+    expect(lights).toHaveLength(6)
+    expect(lights.every(o=>!o.trussMount&&o.position==='Unmounted stage concept')).toBe(true)
+  })
+  it('keeps visible equipment unpowered when a distro is missing',()=>{
+    const d={...defaultDesign(),structure:'house' as const,fixtures:[{typeId:light,quantity:4,purpose:'front wash' as const}],feeds:[{name:'32 A',amps:32,phase:'three' as const,connector:'iec' as const,x:0,y:0}]}
+    const p=generateDesign(newProject(),d,catalog)
+    const plan=fitGeneratedPower(p,planPower)
+    expect(p.objects.filter(o=>o.kind==='fixture')).toHaveLength(4)
+    expect(plan.unassigned.length).toBeGreaterThan(0)
+    expect(p.autoDesign?.warnings.some(w=>w.includes('Power fit deferred'))).toBe(true)
+  })
+  it('creates flown line arrays from confirmed frames and exact cabinet stock; rejects unsupported flight',()=>{
+    const t=SPEAKER_TYPES.find(s=>s.kind==='line-array'&&s.bumperId)!
+    const d={...defaultDesign(),height:9,trim:7,width:24,depth:36,speakers:[{typeId:t.id,quantity:6,mount:'flown' as const,frameId:t.bumperId,frameQuantity:2,trim:7}]}
+    const p=generateDesign(newProject(),d,catalog)
+    const pa=p.objects.filter(o=>o.kind==='speaker')
+    expect(pa).toHaveLength(2)
+    expect(pa.reduce((n,o)=>n+o.count,0)).toBe(6)
+    expect(pa.every(o=>!o.stack&&o.pos.z===7&&o.bumperId===t.bumperId&&o.splays.length===o.count-1)).toBe(true)
+    expect(p.settings.audio?.audience.x1).toBeGreaterThan(10)
+    expect(p.settings.audio?.audience.y0).toBeLessThan(-15)
+    const rejected=generateDesign(newProject(),{...d,speakers:[{...d.speakers[0],frameQuantity:0}]},catalog)
+    expect(rejected.objects.filter(o=>o.kind==='speaker')).toHaveLength(0)
+    expect(rejected.autoDesign?.warnings.some(w=>w.includes('frame inventory'))).toBe(true)
+  })
+  it('positions sub cabinets across available stage front without claiming phase optimisation',()=>{
+    const sub=SPEAKER_TYPES.find(s=>s.kind==='sub')!
+    const d={...defaultDesign(),width:24,depth:36,speakers:[{typeId:sub.id,quantity:4}]}
+    const p=generateDesign(newProject(),d,catalog)
+    const subs=p.objects.filter(o=>o.kind==='speaker')
+    expect(subs).toHaveLength(4)
+    expect(subs.every(o=>o.role==='sub'&&o.stack&&o.pos.z===0)).toBe(true)
+    expect(new Set(subs.map(o=>o.pos.x)).size).toBe(4)
+    expect(p.autoDesign?.warnings.some(w=>w.includes('no phase'))).toBe(true)
+  })
+  it('generates multi-plane creative LED compositions without exceeding inventory',()=>{
+    const panel=LED_PANELS.find(p=>p.w===.5&&p.h===.5&&p.type!=='floor')!
+    for(const style of ['columns','steps','fan','depth','auto'] as const){
+      const p=generateDesign(newProject(),{...defaultDesign(),structure:'house',creativeLed:true,ledStyle:style,ledInventory:[{panelId:panel.id,quantity:40,maxRows:5}]},catalog)
+      const walls=p.objects.filter(o=>o.kind==='box'&&!!o.led)
+      expect(walls.length).toBeGreaterThanOrEqual(3)
+      expect(walls.reduce((n,o)=>{const g=ledGrid(o);return n+g.cols*g.rows},0)).toBeLessThanOrEqual(40)
+    }
+  })
+})

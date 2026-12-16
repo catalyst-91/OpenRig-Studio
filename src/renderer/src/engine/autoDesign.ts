@@ -5,13 +5,17 @@ import { isLocked } from './classes'
 import type { SmartOptions } from './smartProduction'
 import type { LedPanel } from '../library/db/led'
 import { originalSpecId, trussSpecs } from '../library/specRegistry'
+import { planAudio, type PAMount } from './smartAudio'
+import { chordPosition, defaultChord } from './trussChords'
 export type DesignSection = 'venue' | 'rigging' | 'focus' | 'lighting' | 'audio' | 'audience' | 'power' | 'led'
 export type Regenerate = 'lighting' | 'audio' | 'audience' | 'power' | 'led'
 export interface InventoryRow { typeId: string; quantity: number }
 export interface TrussRow extends InventoryRow { length: number }
+export interface SpeakerInventory extends InventoryRow { mount?:PAMount; trim?:number; frameId?:string; frameQuantity?:number }
 export interface FixtureRow extends InventoryRow { purpose: 'front wash' | 'special' | 'backlight' | 'audience'; watts?: number }
 export interface LedInventory { panelId: string; quantity: number; maxRows: number; processorId?: string }
-export type LedCreativeStyle = 'portal' | 'staggered' | 'wings'
+export type LedCreativeStyle = 'portal' | 'staggered' | 'wings' | 'columns' | 'steps' | 'fan' | 'depth' | 'auto'
+export const ledStyles:Record<LedCreativeStyle,string>={portal:'Split portal • central negative space',staggered:'Asymmetric offset walls',wings:'Angled side wings',columns:'Pixel skyline • separated towers',steps:'Stepped sculptural skyline',fan:'Central wall + angled satellites',depth:'Layered offset planes',auto:'Creative explorer • adapt to stock'}
 export interface FocusTarget { name: string; x: number; y: number; z: number }
 export interface InfrastructureDevice { id:string; name:string; kind:'switch'|'node'|'stagebox'|'amp'|'processor'|'console'; watts:number; x:number; y:number; ports:string; channels:number }
 export interface InfrastructureLink { id:string; from:string; to:string; kind:'Network'|'Fibre'|'DMX'|'Audio'; output:string; input:string; backup:boolean }
@@ -20,9 +24,9 @@ export interface DesignInput {
   roomShape: 'rectangle' | 'L'; notchWidth: number; notchDepth: number
   stageWidth: number; stageDepth: number; stageHeight: number
   structure: 'house' | 'suspended' | 'goalpost' | 'ground-support' | 'uprights' | 'roof'
-  trim: number; spanWidth: number; spanDepth: number
+  trim: number; spanWidth: number; spanDepth: number; fitTruss?:boolean; joinTruss?:boolean; floorFallback?:boolean
   truss: TrussRow[]; existing: { typeId: string; length: number; x: number; y: number; z: number }[]
-  fixtures: FixtureRow[]; speakers: InventoryRow[]; focuses: FocusTarget[]
+  fixtures: FixtureRow[]; speakers: SpeakerInventory[]; focuses: FocusTarget[]
   layout: 'none' | 'theatre' | 'banquet' | 'cocktail' | 'standing' | 'classroom'; guests: number; tables: number; people: boolean
   ledInventory?: LedInventory[]; creativeLed?: boolean; ledStyle?: LedCreativeStyle; fitPower?: boolean
   voltage: number; feeds: SiteFeed[]; additionalWatts: number
@@ -34,7 +38,7 @@ export const defaultDesign = (): DesignInput => ({
   name: 'Untitled Show', venue: '', environment: 'indoor', width: 20, depth: 30, height: 6,
   roomShape: 'rectangle', notchWidth: 4, notchDepth: 5,
   stageWidth: 8, stageDepth: 6, stageHeight: 1, structure: 'suspended', trim: 4.5, spanWidth: 8, spanDepth: 6,
-  truss: [], existing: [], fixtures: [], speakers: [], focuses: [], layout: 'none', guests: 0, tables: 0, people: false,
+  fitTruss:true,joinTruss:true,floorFallback:true,truss: [], existing: [], fixtures: [], speakers: [], focuses: [], layout: 'none', guests: 0, tables: 0, people: false,
   ledInventory: [], creativeLed: false, ledStyle: 'portal', fitPower: true,
   voltage: 230, feeds: [], additionalWatts: 0
 })
@@ -56,10 +60,10 @@ export function validateDesign(d: DesignInput, c: DesignCatalog): string[] {
   if (!insideRoom(d,d.stageWidth/2,d.depth/2-d.stageDepth-.5)||!insideRoom(d,-d.stageWidth/2,d.depth/2-.5)) errors.push('Stage footprint intersects the room boundary.')
   if (d.roomShape === 'L' && (!checkNum(d.notchWidth,.1,d.width-.1) || !checkNum(d.notchDepth,.1,d.depth-.1))) errors.push('Notch must fit inside the room.')
   if (d.environment === 'outdoor' && ['house','suspended'].includes(d.structure)) errors.push('Choose an outdoor support structure.')
-  if (d.truss.length > 80 || d.truss.some(r => !count(r.quantity,100) || !checkNum(r.length,.1,30) || !c.trusses.some(t => t.id === r.typeId))) errors.push('Check truss types, quantities and lengths.')
+  if (d.truss.length > 80 || d.truss.reduce((n,r)=>n+r.quantity,0)>500 || d.truss.some(r => !count(r.quantity,100) || !checkNum(r.length,.1,30) || !c.trusses.some(t => t.id === r.typeId))) errors.push('Check truss types, quantities and lengths (maximum 500 loose sections).')
   if (d.existing.length > 80 || d.existing.some(t => !c.trusses.some(s => s.id === t.typeId) || !checkNum(t.length,.1,30) || !checkNum(t.z,.1,d.height) || !insideRoom(d,t.x,t.y) || !insideRoom(d,t.x+t.length,t.y))) errors.push('Existing bars must fit within the room (X is the start of the span).')
   if (d.fixtures.some(r => !count(r.quantity) || !c.fixtures.some(f => f.id === r.typeId) || r.watts !== undefined && !checkNum(r.watts,1,100000)) || d.fixtures.reduce((n,r)=>n+r.quantity,0)>500) errors.push('Check fixture models, quantities (maximum 500 total) and watts.')
-  if (d.speakers.some(r => !count(r.quantity,100) || !c.speakers.some(t=>t.id===r.typeId && t.kind!=='bumper')) || d.speakers.reduce((n,r)=>n+r.quantity,0)>100) errors.push('Check speaker models and cabinet quantities (maximum 100 total).')
+  if (d.speakers.some(r => !count(r.quantity,100) || !c.speakers.some(t=>t.id===r.typeId && t.kind!=='bumper')) || d.speakers.reduce((n,r)=>n+r.quantity,0)>100 || d.speakers.some(r=>r.trim!==undefined&&!checkNum(r.trim,.1,d.height)||r.frameQuantity!==undefined&&!count(r.frameQuantity,100))) errors.push('Check speaker models and cabinet quantities (maximum 100 total).')
   if ((d.ledInventory??[]).length>20||(d.ledInventory??[]).some(r=>!count(r.quantity,2000)||!Number.isInteger(r.maxRows)||!checkNum(r.maxRows,1,30)||!c.ledPanels?.some(t=>t.id===r.panelId&&t.w>0&&t.h>0&&t.type!=='floor'))) errors.push('Check LED cabinet models, quantities and maximum rows. Floor-only panels require manual layout.')
   if (d.focuses.length > 80 || d.focuses.some(f=>!f.name.trim() || !insideRoom(d,f.x,f.y) || !checkNum(f.z,0,d.height))) errors.push('Check focus names and coordinates; targets must be within the room.')
   if (!count(d.guests,600) || !count(d.tables,100)) errors.push('Check guest and table counts (maximum 600 guests, 100 tables).')
@@ -163,44 +167,90 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
       const obj:TrussObj={...base(id('house-'+i),'House truss '+(i+1),'Truss',v(t.x,t.y,t.z)),kind:'truss',typeId:t.typeId,length:t.length,locked:true,notes:'Existing infrastructure: capacity and permitted mounting points must be verified.'}
       add('rigging','house-'+i,obj)
     })
-    const inventory=structuredClone(d.truss), rows: {name:string;x:number;y:number;z:number;length:number;axis:'x'|'y'|'z'}[]=[]
-    const x=-d.spanWidth/2, y=stageY-d.spanDepth/2
-    const front={name:'Front LX',x,y,z:d.trim,length:d.spanWidth,axis:'x' as const}
-    const rear={...front,name:'Rear LX',y:y+d.spanDepth}
-    if(d.structure==='suspended') {
-      // Creative proposals alter only new suspension geometry; house bars and ground support are unchanged.
-      const style=d.smart?.style
-      if(style==='asymmetric') {
-        const offset=Math.min(d.spanWidth*.12,Math.max(0,(d.width-d.spanWidth)/2-.1))
-        rows.push({...front,x:x-offset}, {...rear,x:x+offset})
-      } else if(style==='festival') rows.push({...front,y:y-.25},rear)
-      else if(style==='corporate')rows.push({...front,y:y+.25},rear)
-      else rows.push(front,rear)
+    const inventory=structuredClone(d.truss)
+    type Span={name:string;x:number;y:number;z:number;length:number;axis:'x'|'y'|'z'}
+    const spans=(w:number,dep:number,h:number):Span[]=>{
+      const rows:Span[]=[],x=-w/2,y=stageY-dep/2
+      const f:Span={name:'Front LX',x,y,z:h,length:w,axis:'x'},r={...f,name:'Rear LX',y:y+dep}
+      if(d.structure==='suspended'){
+        const offset=d.smart?.style==='asymmetric'?Math.min(w*.12,Math.max(0,(d.width-w)/2-.1)):0
+        rows.push({...f,x:x-offset},{...r,x:x+offset})
+      }
+      if(d.structure==='goalpost')rows.push(f)
+      if(d.structure==='ground-support'||d.structure==='roof')rows.push(f,r,{...f,name:'Left span',length:dep,axis:'y'},{...f,name:'Right span',x:-x,length:dep,axis:'y'})
+      if(['goalpost','ground-support','roof','uprights'].includes(d.structure)){
+        const corners=d.structure==='goalpost'||d.structure==='uprights'?[[x,y],[-x,y]]:[[x,y],[-x,y],[x,y+dep],[-x,y+dep]]
+        corners.forEach(([cx,cy],i)=>rows.push({name:'Upright '+(i+1),x:cx,y:cy,z:0,length:h,axis:'z'}))
+      }
+      return rows
     }
-    if(d.structure==='goalpost') rows.push(front)
-    if(d.structure==='ground-support'||d.structure==='roof') rows.push(front,rear,{...front,name:'Left span',length:d.spanDepth,axis:'y'},{...front,name:'Right span',x:-x,length:d.spanDepth,axis:'y'})
-    if(['goalpost','ground-support','roof','uprights'].includes(d.structure)) {
-      const corners=d.structure==='goalpost'||d.structure==='uprights'?[[x,y],[-x,y]]:[[x,y],[-x,y],[x,y+d.spanDepth],[-x,y+d.spanDepth]]
-      corners.forEach(([cx,cy],i)=>rows.push({name:'Upright '+(i+1),x:cx,y:cy,z:0,length:d.trim,axis:'z'}))
-      warnings.push('Outdoor structure is a geometry proposal only. Base plates, corners, approved connections, bracing, anchoring, ballast, roof skin and wind engineering are NOT specified.')
+    const allocate=(rows:Span[],stock:TrussRow[],family:string,all=true)=>{
+      const used=structuredClone(stock),parts:{span:Span;pieces:TrussRow[];i:number}[]=[]
+      for(const [i,r] of rows.entries()){
+        const end=v(r.x+(r.axis==='x'?r.length:0),r.y+(r.axis==='y'?r.length:0),r.z+(r.axis==='z'?r.length:0))
+        if(!insideRoom(d,r.x,r.y)||!insideRoom(d,end.x,end.y)){if(all)return undefined;continue}
+        let pieces:TrussRow[]|undefined
+        if(d.joinTruss!==false)pieces=takeSpan(used,r.length,family)
+        else{const part=used.find(t=>t.typeId===family&&t.quantity>0&&Math.abs(t.length-r.length)<.005);if(part){pieces=[{...part,quantity:1}];part.quantity--}}
+        if(!pieces){if(all)return undefined;continue}
+        parts.push({span:r,pieces,i})
+      }
+      return {parts,used}
     }
-    // Allocate complete spans of one family. A missing span stays missing; no hidden substitutions.
-    let family: string|undefined
-    rows.forEach((r,i)=>{
-      const end=v(r.x+(r.axis==='x'?r.length:0),r.y+(r.axis==='y'?r.length:0),r.z+(r.axis==='z'?r.length:0))
-      if(!insideRoom(d,r.x,r.y)||!insideRoom(d,end.x,end.y)){warnings.push(r.name+' exceeds room boundary.');return}
-      const parts=takeSpan(inventory,r.length,family)
-      if(!parts){warnings.push('Inventory shortfall: '+r.name+' requires a compatible '+r.length+' m span.');return}
-      family??=parts[0].typeId
+    const families=[...new Set(inventory.filter(t=>t.quantity>0).map(t=>t.typeId))]
+    const rows=spans(d.spanWidth,d.spanDepth,d.trim)
+    let best:ReturnType<typeof allocate>,bestScore=-Infinity
+    // Prefer exact requested dimensions; then search nearby lengths available in the
+    // entered family. All legs and roof spans must fit together or remain a stock concept.
+    for(const family of families){
+      const stock=inventory.filter(t=>t.typeId===family)
+      const max=Math.max(d.spanWidth,d.spanDepth,d.trim)
+      const reachable=new Set<number>([0])
+      for(const item of stock)for(let n=0;n<Math.min(item.quantity,Math.ceil(max/item.length));n++)
+        for(const m of [...reachable]){const next=m+Math.round(item.length*100);if(next<=Math.round(max*100))reachable.add(next)}
+      const choices=(target:number,min:number)=>[target,...(d.fitTruss!==false?[...reachable].map(n=>n/100).filter(n=>n>=min&&n<target-.005&&(d.joinTruss!==false||stock.some(t=>Math.abs(t.length-n)<.005))).sort((a,b)=>b-a).slice(0,7):[])]
+      const ws=d.structure==='uprights'?[d.spanWidth]:choices(d.spanWidth,Math.min(d.spanWidth,2))
+      const ds=['ground-support','roof'].includes(d.structure)?choices(d.spanDepth,Math.min(d.spanDepth,2)):[d.spanDepth]
+      const hs=['goalpost','ground-support','roof','uprights'].includes(d.structure)?choices(d.trim,d.stageHeight+.8):[d.trim]
+      const candidates=ws.flatMap(w=>ds.flatMap(dep=>hs.map(h=>({w,dep,h,score:w/d.spanWidth+dep/d.spanDepth+h/d.trim})))).sort((a,b)=>b.score-a.score).slice(0,100)
+      for(const c of candidates){
+        if(c.score<=bestScore)break
+        const attempt=allocate(spans(c.w,c.dep,c.h),inventory,family)
+        if(attempt){best=attempt;bestScore=c.score;break}
+      }
+      // Indoor suspended bars can be independent concepts, provided they are
+      // explicitly marked as unapproved suspension. Never draw an incomplete roof.
+      if(!best&&d.structure==='suspended'&&d.fitTruss!==false){
+        for(const w of ws){const partial=allocate(spans(w,d.spanDepth,d.trim),inventory,family,false);if(partial?.parts.length){best=partial;break}}
+      }
+    }
+    if(best&&bestScore<2.9999)warnings.push('Truss geometry adapted to entered stock; review actual span lengths and any missing bars against the requested stage dimensions.')
+    if(rows.length&&!best)warnings.push('Inventory shortfall: no complete compatible '+d.structure+' configuration fits the entered stock and dimensions. Available parts are shown as unassembled stock, not load-bearing structure.')
+    let stockLeft=best?.used??inventory
+    for(const {span:r,pieces,i} of best?.parts??[]){
       let offset=0
-      parts.forEach((t,j)=>{
+      pieces.forEach((t,j)=>{
         const pos=v(r.x+(r.axis==='x'?offset:0),r.y+(r.axis==='y'?offset:0),r.z+(r.axis==='z'?offset:0))
-        const tr:TrussObj={...base(id('truss-'+i+'-'+j),r.name+' / '+(j+1),'Truss',pos),kind:'truss',typeId:t.typeId,length:t.length,notes:'Preliminary geometry – confirm joints, support and rated load data.'}
-        if(r.axis==='y') tr.rot.z=90
-        if(r.axis==='z') tr.rot.y=-90
-        add('rigging','truss-'+i+'-'+j,tr); offset+=t.length
+        const tr:TrussObj={...base(id('truss-'+i+'-'+j),r.name+' / '+(j+1),'Truss',pos),kind:'truss',typeId:t.typeId,length:t.length,notes:pieces.length>1?'Joined end-to-end with compatible entered sections. Physical connector hardware and joint/load ratings must be verified.':'Preliminary geometry – confirm joints, support and rated load data.'}
+        if(r.axis==='y')tr.rot.z=90
+        if(r.axis==='z')tr.rot.y=-90
+        add('rigging','truss-'+i+'-'+j,tr);offset+=t.length
       })
-    })
+    }
+    // Incomplete assemblies: make the available truss visible as loose/staged parts.
+    // Keep them out of the lighting mount search and never pretend these are supported.
+    if((rows.length||d.structure==='house'&&!d.existing.length&&!p.objects.some(o=>o.kind==='truss'))&&!best){
+      if(!rows.length&&stockLeft.some(t=>t.quantity>0))warnings.push('House-only mode has no existing trusses. Loose inventory displayed; choose a build type to propose assembled spans.')
+      let z=.35,y=stageFront-1.5,k=0
+      for(const t of stockLeft)for(let j=0;j<t.quantity;j++){
+        if(t.length>d.width-.4||y< -d.depth/2+.5)continue
+        const x=-t.length/2
+        const tr:TrussObj={...base(id('stock-truss-'+k), 'Unassembled stock '+(++k),'Truss',v(x,y,z)),kind:'truss',typeId:t.typeId,length:t.length,notes:'Loose truss inventory only; no joints, support or hanging positions. Move/assemble manually after verification.'}
+        add('rigging','stock-truss-'+(k-1),tr);y-=Math.max(.45,(catalog.trusses.find(s=>s.id===t.typeId)?.depth??.3)+.15)
+      }
+      if(k<stockLeft.reduce((n,r)=>n+r.quantity,0))warnings.push('Some loose truss sections could not be displayed within the room; check the inventory list.')
+    }
+    if(rows.length&&d.structure!=='suspended')warnings.push('Structure is a geometry proposal only. Compatible corner hardware, base plates, bracing, anchoring, ballast, roof skin and wind engineering must be checked separately.')
     if(rows.length||d.existing.length) warnings.push('All suspension and rigging capacity must be verified before installation. No hoist or clamp rating has been assumed.')
     // Place only specified decorative scenery on clear stage bays; not load-bearing staging.
     let scenicIndex=0
@@ -255,20 +305,42 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
           const score=n*100+Math.min(5,nr)*.01+nc*.0001
           if(score>best.score)best={cols:nc,rows:nr,count:n,score}
         }
-        if(!best.count)return
+        if(!best.count)return false
         const w=best.cols*panel.w,h=best.rows*panel.h
         const wall=box(id(key),label+' • '+panel.name,'Video',v(cx,cy,deckTop+h/2),v(w,.12,h),'#161b23','screen')
         wall.rot.z=angle;wall.led={panelId:panel.id,panelW:panel.w,panelH:panel.h,processorId:r.processorId,mount:'ground',maxW:panel.maxW,avgW:panel.avgW,kg:panel.kg}
         wall.notes='Preliminary native LED cabinet layout. Verify stage load, compatible ground stack frames, rear bracing, push/pull, processing and power.'
         const rad=angle*Math.PI/180, corners=[[-w/2,-.06],[-w/2,.06],[w/2,-.06],[w/2,.06]].map(([x,y])=>v(cx+x*Math.cos(rad)-y*Math.sin(rad),cy+x*Math.sin(rad)+y*Math.cos(rad),deckTop))
-        if(corners.some(q=>!insideRoom(d,q.x,q.y)||Math.abs(q.x)>d.stageWidth/2||q.y<stageFront||q.y>stageFront+d.stageDepth))return
-        add('led',key,wall);remaining-=best.count
+        if(corners.some(q=>!insideRoom(d,q.x,q.y)||Math.abs(q.x)>d.stageWidth/2||q.y<stageFront||q.y>stageFront+d.stageDepth))return false
+        const existing=p.objects.find(o=>o.id===wall.id)
+        if(existing){if(existing.kind==='box'&&existing.led)remaining-=Math.min(remaining,Math.round(existing.size.x/(existing.led.panelW??panel.w))*Math.round(existing.size.z/(existing.led.panelH??panel.h)));return true}
+        const bounds=(w:BoxObj)=>{const angle=w.rot.z*Math.PI/180;return {x:Math.abs(Math.cos(angle))*w.size.x/2+Math.abs(Math.sin(angle))*w.size.y/2,y:Math.abs(Math.sin(angle))*w.size.x/2+Math.abs(Math.cos(angle))*w.size.y/2}}
+        const e=bounds(wall)
+        // The standalone placement tool has its own existing-object avoidance pass;
+        // new walls may never intersect one another, even on different depth planes.
+        if(p.objects.some(o=>o.kind==='box'&&o.id.startsWith(id('led-'))&&o.led&&Math.abs(o.pos.x-cx)<bounds(o).x+e.x+.06&&Math.abs(o.pos.y-cy)<bounds(o).y+e.y+.06&&Math.abs(o.pos.z-wall.pos.z)<(o.size.z+h)/2-.01))return false
+        add('led',key,wall);remaining-=best.count;return true
       }
       if(!d.creativeLed||bay<2*panel.w+.65){
         createWall('led-'+i+'-0','Main LED '+(i+1),centre,rear,bay-.18,remaining,maxRows,0)
         if(d.creativeLed)warnings.push(panel.name+': bay too narrow for split layout; retained one wall.')
       }else{
-        const style=d.ledStyle??'portal'
+        let style=d.smart?.ledConcept??d.ledStyle??'portal'
+        if(style==='auto')style=bay>=5*panel.w+1&&r.quantity>=20?'fan':bay>=3*panel.w+1&&r.quantity>=9?'steps':'staggered'
+        if(['columns','steps','fan','depth'].includes(style)){
+          const count=Math.min(style==='columns'?5:style==='steps'?4:3,Math.max(2,Math.floor(bay/(panel.w+.35))))
+          const gap=Math.max(.32,panel.w*.28),space=(bay-gap*(count-1))/count
+          for(let j=0;j<count;j++){
+            const centreIndex=(count-1)/2,offset=j-centreIndex,edge=Math.abs(offset)
+            const cx=x0+space/2+j*(space+gap)
+            const depthOffset=style==='depth'?(j%2===0?Math.min(1.2,d.stageDepth*.22):.1):style==='fan'?Math.min(.8,edge*.45):style==='steps'?.13*j:0
+            const angle=style==='fan'?-Math.sign(offset)*22:style==='depth'?(j%2?12:-12):0
+            const rowLimit=style==='steps'?Math.max(1,maxRows-Math.round(edge)):style==='columns'?maxRows:style==='depth'?Math.max(1,maxRows-(j%2)):maxRows
+            const wanted=j===count-1?remaining:Math.ceil(remaining/(count-j))
+            createWall('led-'+i+'-'+j,(style==='columns'?'Pixel tower':style==='steps'?'Skyline step':style==='fan'?'Fan plane':'Depth plane')+' '+(j+1),cx,rear-depthOffset,space,wanted,rowLimit,angle)
+          }
+          warnings.push(panel.name+': '+ledStyles[style]+' concept; verify access behind each independent ground-stack and sightlines.')
+        }else{
         const gap=Math.max(.38,panel.w*.65)
         const left=style==='staggered'?(bay-gap)*.62:(bay-gap)/2,right=bay-gap-left
         const first=style==='staggered'?Math.ceil(r.quantity*.65):Math.ceil(r.quantity/2)
@@ -276,6 +348,7 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
         const wing=style==='wings'
         createWall('led-'+i+'-0',style==='staggered'?'Offset LED A':'Left LED tower',x0+left/2,rear-(wing?.3:0),left,first,maxRows,wing?15:0)
         createWall('led-'+i+'-1',style==='staggered'?'Offset LED B':'Right LED tower',x0+left+gap+right/2,rear-(style==='staggered'?.38:wing?.3:0),right,remaining,maxRight,wing?-15:0)
+        }
       }
       if(remaining)warnings.push(panel.name+': '+remaining+' of '+r.quantity+' cabinets not placed; available width, height and creative spacing limit the grid.')
       warnings.push(panel.name+': cabinet geometry is not a certified ground-stack configuration. Verify rig hardware, stage capacity and placement; processing and mains are preliminary.')
@@ -286,7 +359,7 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
     // Loaded and locked trusses can carry revision-pinned IDs. Resolve the actual
     // stored section rather than guessing a catalogue family or falling back to a generic truss.
     const sectionType=(t:TrussObj)=>t.equipmentSpec?.kind==='truss'?t.equipmentSpec.truss:trussSpecs.get(t.typeId)??catalog.trusses.find(x=>x.id===t.typeId)
-    const bars=p.objects.filter((o):o is TrussObj=>o.kind==='truss'&&!o.piece&&Math.abs(o.rot.x)<.01&&Math.abs(o.rot.y)<.01&&Math.abs(o.rot.z)<.01&&o.pos.z>d.stageHeight+.8).filter(t=>{
+    const bars=p.objects.filter((o):o is TrussObj=>o.kind==='truss'&&!o.piece&&Math.abs(o.rot.x)<.01&&Math.abs(o.rot.y)<.01&&!o.id.startsWith(id('stock-truss-'))&&o.pos.z>d.stageHeight+.8).filter(t=>{
       if(sectionType(t))return true
       warnings.push(t.name+': unknown truss section; automatic fixture placement skipped.');return false
     })
@@ -295,49 +368,49 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
     const targets=p.objects.filter(o=>o.kind==='focus')
     d.fixtures.forEach((r,i)=>{
       const ft=catalog.fixtures.find(t=>t.id===r.typeId)!;p.fixtureTypes[ft.id]=ft
-      if(/pixel\s*(tube|stick)|led\s*(tube|stick|strip)|\btube\b|astera|titan|helios|neon\s*flex/i.test(ft.name)){warnings.push(ft.name+': mounting accessories must be selected manually; skipped automatic hanging.');return}
+      const clampless=/pixel\s*(tube|stick)|led\s*(tube|stick|strip)|\btube\b|astera|titan|helios|neon\s*flex/i.test(ft.name)
+      if(clampless)warnings.push(ft.name+': mounting accessories must be selected manually; only unmounted concept positions will be attempted.')
       const span=Math.max(.65,ft.dims.w||.65,ft.dims.d||.65,ft.dims.h||.65)+.15
       const ordered=[...bars].sort((a,b)=>r.purpose==='backlight'?b.pos.y-a.pos.y:a.pos.y-b.pos.y)
       for(let j=0;j<r.quantity;j++){
         const key='fixture-'+i+'-'+j
         if(p.objects.some(o=>o.id===id(key))) continue
         const focus=(r.purpose==='audience'?targets.find(o=>o.id===id('audience-focus')):undefined)??targets.filter(o=>o.id!==id('audience-focus'))[j%Math.max(1,targets.filter(o=>o.id!==id('audience-focus')).length)]
-        const candidates=ordered.flatMap(t=>Array.from({length:Math.max(0,Math.floor(t.length/span))},(_,k)=>({t,station:(k+.5)*span})))
-          .filter(({t,station})=>insideRoom(d,t.pos.x+station,t.pos.y,span/2)&&t.pos.z-ft.dims.h>d.stageHeight&&occupied.every(o=>Math.hypot(o.pos.x-t.pos.x-station,o.pos.y-t.pos.y,o.pos.z-t.pos.z)>Math.max(span,(p.fixtureTypes[o.typeId]?.dims.w??.5)+.15)))
+        const candidates=(clampless?[]:ordered).flatMap(t=>{
+          const chord=defaultChord(t);if(!chord)return []
+          return Array.from({length:Math.max(0,Math.floor(t.length/span))},(_,k)=>{
+            const station=(k+.5)*span,mount={trussId:t.id,chord:chord.id,station,side:'under' as const,fixing:'clamp' as const,followAngle:false}
+            return {t,mount,pos:chordPosition(t,mount)??v(t.pos.x+station,t.pos.y,t.pos.z)}
+          })
+        }).filter(({pos})=>insideRoom(d,pos.x,pos.y,span/2)&&pos.z-ft.dims.h>d.stageHeight&&occupied.every(o=>Math.hypot(o.pos.x-pos.x,o.pos.y-pos.y,o.pos.z-pos.z)>Math.max(span,(p.fixtureTypes[o.typeId]?.dims.w??.5)+.15)))
         candidates.sort((a,b)=>{
-          const score=({t,station}:typeof a)=>Math.abs(t.pos.y-(ordered[0]?.pos.y??0))*3+Math.abs(t.pos.x+station-(focus?.pos.x??0))
+          const score=({t,pos}:typeof a)=>Math.abs(t.pos.y-(ordered[0]?.pos.y??0))*3+Math.abs(pos.x-(focus?.pos.x??0))
           return score(a)-score(b)
         })
         const candidate=candidates[0]
-        if(!candidate){warnings.push('Fixture shortfall: '+ft.name+' '+(j+1)+' has no clear horizontal hanging position.');continue}
-        const {t,station}=candidate, tt=sectionType(t)!
-        const chord=tt.shape==='pole'?'pole':tt.shape==='ladder'?'bottom':tt.fifthChord?'bottom-centre':'bottom-near'
-        const pos=v(t.pos.x+station,t.pos.y,t.pos.z-tt.depth/2)
+        let pos=candidate?.pos
+        if(!pos&&d.floorFallback!==false){
+          const margin=Math.max(.35,ft.dims.w/2,ft.dims.d/2)+.1
+          const slots:Vec3[]=[]
+          for(const y of [stageFront+margin,stageFront+d.stageDepth-margin,stageFront+d.stageDepth*.5])for(let x=-d.stageWidth/2+margin;x<=d.stageWidth/2-margin+.001;x+=span)slots.push(v(x,y,d.stageHeight+ft.dims.h))
+          pos=slots.find(q=>insideRoom(d,q.x,q.y,margin)&&q.z<=d.height&&occupied.every(o=>Math.hypot(o.pos.x-q.x,o.pos.y-q.y,o.pos.z-q.z)>span)&&!p.objects.some(o=>o.kind==='box'&&(o.led||o.id.startsWith(id('scenic-')))&&Math.abs(o.pos.x-q.x)<o.size.x/2+margin&&Math.abs(o.pos.y-q.y)<o.size.y/2+margin))
+          if(pos)warnings.push(ft.name+' '+(j+1)+': no clear confirmed hanging station; shown as an unmounted floor/stage concept. Choose appropriate mounting and orientation manually.')
+        }
+        if(!pos){warnings.push('Fixture shortfall: '+ft.name+' '+(j+1)+' has no clear hanging or unmounted concept position.');continue}
         const target=focus?.pos??v(0,stageY,d.stageHeight+1)
         const delta=v(target.x-pos.x,target.y-pos.y,target.z-pos.z)
         const footprint=ft.modes[0]?.footprint??0
         while(footprint>0&&footprint<=512&&occupied.some(o=>o.universe===universe&&o.address>0&&address<o.address+(p.fixtureTypes[o.typeId]?.modes.find(m=>m.name===o.mode)?.footprint??1)&&address+footprint>o.address)){address++;if(address+footprint>513){universe++;address=1}}
         if(address+footprint>513){universe++;address=1}
-        const f:FixtureObj={...base(id(key),ft.name+' '+(j+1),'Lighting',pos),kind:'fixture',typeId:ft.id,fid:++fid,unit:1,universe,address:footprint>0&&footprint<=512?address:0,mode:ft.modes[0]?.name??'Default',intensity:1,beamColor:'#ffffff',pan:Math.atan2(-delta.x,delta.y)*180/Math.PI,tilt:Math.atan2(Math.hypot(delta.x,delta.y),-delta.z)*180/Math.PI,zoom:ft.beamAngle??20,focusId:focus?.id,purpose:r.purpose,position:t.name,clampKg:.9,clampType:ft.weightKg>=15?'half-coupler':ft.cls==='moving'?'trigger':'hook',trussMount:{trussId:t.id,chord,station,side:'under',fixing:'clamp',followAngle:false},powerW:r.watts,notes:'Suggested clamp category only; verify approved hardware, chord diameter, fixture travel and secondary safety.'}
+        const f:FixtureObj={...base(id(key),ft.name+' '+(j+1),'Lighting',pos),kind:'fixture',typeId:ft.id,fid:++fid,unit:1,universe,address:footprint>0&&footprint<=512?address:0,mode:ft.modes[0]?.name??'Default',intensity:1,beamColor:'#ffffff',pan:Math.atan2(-delta.x,delta.y)*180/Math.PI,tilt:Math.atan2(Math.hypot(delta.x,delta.y),-delta.z)*180/Math.PI,zoom:ft.beamAngle??20,focusId:focus?.id,purpose:r.purpose,position:candidate?.t.name??'Unmounted stage concept',...(candidate?{clampKg:.9,clampType:(ft.weightKg>=15?'half-coupler':ft.cls==='moving'?'trigger':'hook') as FixtureObj['clampType'],trussMount:candidate.mount}:{}),powerW:r.watts,notes:candidate?'Suggested clamp category only; verify approved hardware, chord diameter, fixture travel and secondary safety.':'UNMOUNTED CONCEPT — no support or clamp assigned; verify suitable fixture orientation and mounting before use.'}
         add('lighting',key,f); occupied.push(f); address+=Math.max(1,footprint)
       }
     })
   }
   if(active('audio')) {
-    d.speakers.forEach((r,i)=>{
-      const t=catalog.speakers.find(s=>s.id===r.typeId)!
-      // Ground stacks/cabinets only: no invented flying points or bumpers.
-      for(let j=0;j<r.quantity;j++){
-        const key='speaker-'+i+'-'+j, side=j%2===0?-1:1, index=Math.floor(j/2)
-        const delay=!!d.smart?.delays&&t.kind!=='sub'&&r.quantity>=4&&j>=r.quantity-2&&d.depth-d.stageDepth>18
-        const x=side*(d.stageWidth/2+t.dims.w/2+.25),y=delay?stageFront-(d.depth-d.stageDepth)*.55:stageFront-index*(t.dims.d+.3)-.3
-        if(!insideRoom(d,x,y,Math.max(t.dims.w,t.dims.d)/2)||p.objects.some(o=>o.kind==='speaker'&&o.id!==id(key)&&Math.hypot(o.pos.x-x,o.pos.y-y)<Math.max(t.dims.w,t.dims.d)+.1)){warnings.push('Speaker shortfall: '+t.model+' has no clear floor space.');continue}
-        const a:SpeakerArrayObj={...base(id(key),t.model+' '+(j+1),'Audio',v(x,y,0)),kind:'speaker',typeId:t.id,count:1,splays:[],siteAngle:0,bumperKg:0,pickMode:'single',pickSpacing:0,frontPickFrac:.5,stack:true,role:t.kind==='sub'?'sub':delay?'delay':'main',powerW:t.active?t.powerW:undefined,notes:'Ground placement concept only. Check approved configuration and coverage; passive speaker amplifier demand must be entered.'}
-        add('audio',key,a)
-      }
-    })
+    planAudio(p,d,catalog.speakers,stageFront,(key,o)=>add('audio',key,o),warnings)
     if(d.speakers.some(r=>{const t=catalog.speakers.find(s=>s.id===r.typeId);return t?.active&&!t.powerW}))warnings.push('One or more active speaker models have unknown mains demand; verify in the power editor.')
-    if(d.speakers.some(r=>!catalog.speakers.find(t=>t.id===r.typeId)?.active)&&!d.additionalWatts) warnings.push('Passive PA amplifier mains load is not entered.')
+    if(d.speakers.some(r=>!catalog.speakers.find(t=>t.id===r.typeId)?.active)&&!d.additionalWatts)warnings.push('Passive PA amplifier mains load is not entered.')
   }
   if(active('audience')&&d.layout!=='none') {
     let seated=0,tableNo=0
@@ -398,6 +471,13 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
 export function fitGeneratedPower(p: Project, plan: (p: Project) => PowerPlan, originalIds: ReadonlySet<string> = new Set(), section?: Regenerate): PowerPlan {
   let result=plan(p)
   if(!p.autoDesign?.input.fitPower||!p.autoDesign.input.feeds.length)return result
+  // If there is no usable allocation at all (e.g. 32 A sockets without a confirmed
+  // matching distro), deleting the whole proposal hides the configuration problem.
+  // Preserve the requested draft unpowered and make the reason explicit instead.
+  if(!result.distros.length&&p.autoDesign.input.feeds.every(f=>f.phase==='three'||f.connector!=='outlet')){
+    p.autoDesign.warnings.push('Power fit deferred: no usable confirmed distro or single-phase outlet. Equipment remains visible and unpowered; verify the hardware or change the available supplies.')
+    return result
+  }
   const removed:string[]=[], reduced=new Map<string,number>()
   for(let i=0;i<600;i++){
     const unassigned=new Set(result.unassigned.filter(l=>!l.planOnly).map(l=>l.id))
