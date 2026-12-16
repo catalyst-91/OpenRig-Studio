@@ -114,7 +114,7 @@ export function SmartProductionModal({onWizard}:{onWizard:()=>void}){
   const project=useStore(s=>s.project),selection=useStore(s=>s.selection),user=useStore(s=>s.library.userSpeakers)
   const library=useStore(s=>s.library)
   const [rebuild,setRebuild]=useState(false)
-  const [options,setOptions]=useState(preferredOptions),[only,setOnly]=useState(selection.length>0),[tab,setTab]=useState('design'),[inventory,setInventory]=useState(readStock),[reservation,setReservation]=useState(project.name)
+  const [options,setOptions]=useState(()=>({...preferredOptions(),...project.autoDesign?.input.smart})),[only,setOnly]=useState(selection.length>0),[tab,setTab]=useState('design'),[inventory,setInventory]=useState(readStock),[reservation,setReservation]=useState(project.name)
   const [{devices,links},setInfrastructure]=useState<{devices:InfrastructureDevice[];links:InfrastructureLink[]}>({devices:[],links:[]})
   const [withStock,setWithStock]=useState(false),[error,setError]=useState(''),[active,setActive]=useState(0)
   const [draft,setDraft]=useState<{source:Project;candidates:{name:string;style:DesignStyle;project:Project;warnings:string[]}[]}>()

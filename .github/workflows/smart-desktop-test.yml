@@ -25,3 +25,69 @@ jobs:
           path: desktop-smoke/
           if-no-files-found: warn
           retention-days: 14
+  mac-arm64-test-build:
+    needs: desktop-smoke
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Set isolated test application identity
+        run: |
+          node <<'NODE'
+          const fs=require('node:fs');
+          const p=JSON.parse(fs.readFileSync('package.json','utf8'));
+          p.name='openrig-studio-smart-test';
+          p.productName='OpenRig Studio Smart Test';
+          p.version=p.version.split('-')[0]+'-smarttest.1';
+          p.build.productName=p.productName;
+          p.build.appId='org.openrig.studio.smarttest';
+          delete p.build.publish;
+          p.build.mac.identity=null;
+          p.build.mac.hardenedRuntime=false;
+          fs.writeFileSync('package.json',JSON.stringify(p,null,2));
+          NODE
+          npm run build
+      - name: Build isolated Apple Silicon test app
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          set -e
+          npx electron-builder --mac dir --arm64 --publish never
+          app="$(find dist -maxdepth 4 -type d -name 'OpenRig Studio Smart Test.app' -print -quit)"
+          test -n "$app"
+          rm -f "$app/Contents/Resources/app-update.yml"
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          file "$app/Contents/MacOS/OpenRig Studio Smart Test"
+          mkdir -p mac-test-package
+          ditto -c -k --sequesterRsrc --keepParent "$app" "mac-test-package/OpenRig-Studio-Smart-Test-mac-arm64.zip"
+          echo "OPENRIG_TEST_APP=$PWD/$app/Contents/MacOS/OpenRig Studio Smart Test" >> "$GITHUB_ENV"
+          if [ "$(uname -m)" = arm64 ]; then
+            echo "OPENRIG_ARM64_NATIVE=true" >> "$GITHUB_ENV"
+          fi
+      - name: Smoke test packaged Apple Silicon app
+        if: env.OPENRIG_ARM64_NATIVE == 'true'
+        env:
+          SMOKE_ARTIFACTS: mac-desktop-smoke
+        run: node scripts/desktop-smart-smoke.cjs
+      - name: Upload Mac test package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenRig-Studio-Smart-Test-mac-arm64
+          path: mac-test-package/OpenRig-Studio-Smart-Test-mac-arm64.zip
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload native Mac smoke screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openrig-smart-mac-desktop-smoke
+          path: mac-desktop-smoke/
+          if-no-files-found: warn
+          retention-days: 14

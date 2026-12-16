@@ -4,6 +4,7 @@ import type { SiteFeed, PowerPlan } from './power'
 import { isLocked } from './classes'
 import type { SmartOptions } from './smartProduction'
 import type { LedPanel } from '../library/db/led'
+import { originalSpecId, trussSpecs } from '../library/specRegistry'
 export type DesignSection = 'venue' | 'rigging' | 'focus' | 'lighting' | 'audio' | 'audience' | 'power' | 'led'
 export type Regenerate = 'lighting' | 'audio' | 'audience' | 'power' | 'led'
 export interface InventoryRow { typeId: string; quantity: number }
@@ -120,6 +121,11 @@ export function takeSpan(rows: TrussRow[], length: number, requiredType?: string
 export function objectSignature(o: SceneObj) {
   // Ignore metadata pinned by normal native loading; keep designer changes to geometry, target, hardware, names and patch.
   const { equipmentSpec: _spec, locked: _locked, circuit: _circuit, ...editable } = o
+  // The native editor pins catalogue items by replacing IDs with snapshot aliases.
+  // The alias is not a user geometry/equipment edit; compare against its original model.
+  if(editable.kind==='truss'||editable.kind==='speaker')editable.typeId=originalSpecId(editable.typeId)
+  if(editable.kind==='speaker'&&editable.bumperId)editable.bumperId=originalSpecId(editable.bumperId)
+  if(editable.kind==='box'&&editable.led)editable.led={...editable.led,panelId:originalSpecId(editable.led.panelId),...(editable.led.rigId?{rigId:originalSpecId(editable.led.rigId)}:{})}
   return JSON.stringify(editable)
 }
 export function generateDesign(seed: Project, input: DesignInput, catalog: DesignCatalog, regenerate?: Regenerate): Project {
@@ -277,7 +283,13 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
   }
   // Candidate stations share the native truss origin convention. Actual chord attachment is resolved by the native editor.
   if(active('lighting')) {
-    const bars=p.objects.filter((o):o is TrussObj=>o.kind==='truss'&&!o.piece&&Math.abs(o.rot.x)<.01&&Math.abs(o.rot.y)<.01&&Math.abs(o.rot.z)<.01&&o.pos.z>d.stageHeight+.8)
+    // Loaded and locked trusses can carry revision-pinned IDs. Resolve the actual
+    // stored section rather than guessing a catalogue family or falling back to a generic truss.
+    const sectionType=(t:TrussObj)=>t.equipmentSpec?.kind==='truss'?t.equipmentSpec.truss:trussSpecs.get(t.typeId)??catalog.trusses.find(x=>x.id===t.typeId)
+    const bars=p.objects.filter((o):o is TrussObj=>o.kind==='truss'&&!o.piece&&Math.abs(o.rot.x)<.01&&Math.abs(o.rot.y)<.01&&Math.abs(o.rot.z)<.01&&o.pos.z>d.stageHeight+.8).filter(t=>{
+      if(sectionType(t))return true
+      warnings.push(t.name+': unknown truss section; automatic fixture placement skipped.');return false
+    })
     const occupied=p.objects.filter((o):o is FixtureObj=>o.kind==='fixture')
     let fid=Math.max(100,...occupied.map(o=>o.fid)), universe=1,address=1
     const targets=p.objects.filter(o=>o.kind==='focus')
@@ -298,7 +310,7 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
         })
         const candidate=candidates[0]
         if(!candidate){warnings.push('Fixture shortfall: '+ft.name+' '+(j+1)+' has no clear horizontal hanging position.');continue}
-        const {t,station}=candidate, tt=catalog.trusses.find(x=>x.id===t.typeId)!
+        const {t,station}=candidate, tt=sectionType(t)!
         const chord=tt.shape==='pole'?'pole':tt.shape==='ladder'?'bottom':tt.fifthChord?'bottom-centre':'bottom-near'
         const pos=v(t.pos.x+station,t.pos.y,t.pos.z-tt.depth/2)
         const target=focus?.pos??v(0,stageY,d.stageHeight+1)
@@ -374,7 +386,7 @@ export function generateDesign(seed: Project, input: DesignInput, catalog: Desig
   for(const [panelId,qty] of requestedLed){
     const panel=catalog.ledPanels?.find(p=>p.id===panelId)
     if(!panel)continue
-    const deployed = p.objects.reduce((n,o)=>n+(o.kind==='box'&&o.led?.panelId===panelId?Math.max(0,Math.round(o.size.x/(o.led.panelW??panel.w))*Math.round(o.size.z/(o.led.panelH??panel.h))-(o.led.hidden?.length??0)):0),0)
+    const deployed = p.objects.reduce((n,o)=>n+(o.kind==='box'&&o.led&&originalSpecId(o.led.panelId)===panelId?Math.max(0,Math.round(o.size.x/(o.led.panelW??panel.w))*Math.round(o.size.z/(o.led.panelH??panel.h))-(o.led.hidden?.length??0)):0),0)
     if(deployed>qty)warnings.push(panel.name+': retained or manually added LED walls exceed entered stock ('+deployed+' / '+qty+').')
   }
   p.autoDesign={input:d,generated,warnings:[...new Set(warnings)]}

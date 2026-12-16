@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { newProject, makeBox } from '../src/renderer/src/lib/store'
-import { generateDesign, defaultDesign, infrastructureDraft } from '../src/renderer/src/engine/autoDesign'
+import { generateDesign, defaultDesign, infrastructureDraft, objectSignature } from '../src/renderer/src/engine/autoDesign'
 import { addDesignAlternatives, emptyInventory, importStockCsv, interpretRefinement, refineProduction, rebuildProduction, reserveStock, smartDefaults, stockFor } from '../src/renderer/src/engine/smartProduction'
 import { GENERIC_FIXTURES, SPEAKER_TYPES, TRUSS_TYPES } from '../src/renderer/src/library/builtin'
 import { LED_PANELS } from '../src/renderer/src/library/power'
 import { ledCanvas } from '../src/renderer/src/engine/ledCanvas'
+import { pinEquipment } from '../src/renderer/src/engine/specReview'
 import { pickList } from '../src/renderer/src/engine/production'
 const catalog={trusses:TRUSS_TYPES,fixtures:GENERIC_FIXTURES,speakers:SPEAKER_TYPES,ledPanels:LED_PANELS}
 let n=0
@@ -104,6 +105,27 @@ describe('offline smart production',()=>{
     expect(result.project.objects.find(o=>o.id===bar.id)).toEqual(bar)
     expect(result.project.objects.find(o=>o.id===f.id)).toEqual(f)
     expect(result.project.autoDesign?.input.smart?.style).toBe('asymmetric')
+  })
+  it('rebuilds a native loaded production with revision-pinned truss, PA and LED catalogue references',()=>{
+    const panel=LED_PANELS.find(p=>p.w===.5&&p.h===.5&&p.type!=='floor')!
+    const d={...defaultDesign(),structure:'ground-support' as const,trim:6,height:7,truss:[{typeId:TRUSS_TYPES[0].id,length:2,quantity:26}],fixtures:[{typeId:GENERIC_FIXTURES[0].id,quantity:12,purpose:'front wash' as const}],speakers:[{typeId:SPEAKER_TYPES[0].id,quantity:2}],creativeLed:true,ledInventory:[{panelId:panel.id,quantity:32,maxRows:4}]}
+    const p=generateDesign(newProject(),d,catalog)
+    pinEquipment(p,[],true)
+    const bars=p.objects.filter(o=>o.kind==='truss')
+    expect(bars).toHaveLength(26)
+    expect(bars[0].typeId).not.toBe(d.truss[0].typeId)
+    for(const o of p.objects.filter(o=>!!o.equipmentSpec))expect(objectSignature(o)).toBe(p.autoDesign!.generated[o.id].signature)
+    bars[0].locked=true
+    const f=p.objects.find(o=>o.kind==='fixture')!
+    f.name='QA manual fixture'
+    const before=structuredClone(p)
+    const result=rebuildProduction(p,{...smartDefaults(),style:'asymmetric'},catalog,[],id).project
+    expect(p).toEqual(before)
+    expect(result.objects.find(o=>o.id===bars[0].id)).toEqual(bars[0])
+    expect(result.objects.find(o=>o.id===f.id)).toEqual(f)
+    expect(result.objects.filter(o=>o.kind==='truss')).toHaveLength(26)
+    expect(result.objects.filter(o=>o.kind==='fixture')).toHaveLength(12)
+    expect(result.objects.filter(o=>o.kind==='box'&&o.led)).toHaveLength(2)
   })
   it('uses confirmed wizard stagebox and amplifier channel counts for native audio patch',()=>{
     const devices=[{id:'box',name:'Stagebox',kind:'stagebox' as const,watts:50,x:0,y:5,ports:'Out 1; Out 2',channels:2},{id:'amp',name:'Rack',kind:'amp' as const,watts:500,x:1,y:5,ports:'In 1; In 2',channels:2}]

@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const {spawnSync}=require('node:child_process')
-const electron=require('electron')
+const electron=process.env.OPENRIG_TEST_APP||require('electron')
 const out=path.resolve(process.env.SMOKE_ARTIFACTS || 'desktop-smoke')
 fs.mkdirSync(out,{recursive:true})
 const profile=fs.mkdtempSync(path.join(os.tmpdir(),'openrig-smart-smoke-'))
@@ -139,7 +139,8 @@ const steps=[
     await wait(()=>modal()?.textContent.includes('Refine an existing production'),'Main editor Smart Design missing')
     await check('Rebuild full stage, truss, scenery and equipment alternatives',true)
     await click('Generate alternatives')
-    await wait(()=>modal()?.querySelectorAll('.sp-option').length===3,'Main alternative generation failed',30000)
+    await wait(()=>modal()?.querySelectorAll('.sp-option').length===3||modal()?.querySelector('.ad-alert'),'Main alternative generation timed out',60000)
+    window.T.noAlert()
     assert(modal().querySelectorAll('.sp-option').length===3,'Expected three alternatives')
     assert(window.T.btn('Apply selected').disabled,'Full structural rebuild should be variant only')
     await click('Save alternatives')
@@ -211,10 +212,12 @@ const steps=[
 const encoded=steps.map((s,i)=>`eval(new TextDecoder().decode(Uint8Array.from(atob('${Buffer.from('(async()=>{if(window.__desktopFailed)return {skipped:'+i+'};try{return await ('+s.toString()+')()}catch(e){window.__desktopFailed=true;throw e}})()').toString('base64')}'), c => c.charCodeAt(0))))`).join('|')
 const log=path.join(out,'smoke.log')
 if(fs.existsSync(log))fs.unlinkSync(log)
-const args=['--no-sandbox','--disable-gpu-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--user-data-dir='+profile,'.']
+const args=['--user-data-dir='+profile]
+if(process.platform==='linux')args.push('--no-sandbox','--disable-gpu-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader')
+if(!process.env.OPENRIG_TEST_APP)args.push('.')
 let result
 try{
-  result=spawnSync(electron,args,{env:{...process.env,OPENRIG_SMOKE:out,OPENRIG_SMOKE_STEPS:encoded},encoding:'utf8',timeout:240000,maxBuffer:10*1024*1024})
+  result=spawnSync(electron,args,{env:{...process.env,OPENRIG_SMOKE:out,OPENRIG_SMOKE_STEPS:encoded},encoding:'utf8',timeout:360000,maxBuffer:10*1024*1024})
   fs.writeFileSync(path.join(out,'electron.log'),(result.stdout||'')+'\n'+(result.stderr||''))
   const output=fs.existsSync(log)?fs.readFileSync(log,'utf8'):''
   console.log(output)
