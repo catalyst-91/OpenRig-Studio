@@ -125,7 +125,9 @@ describe('offline smart production',()=>{
     expect(result.objects.find(o=>o.id===f.id)).toEqual(f)
     expect(result.objects.filter(o=>o.kind==='truss')).toHaveLength(26)
     expect(result.objects.filter(o=>o.kind==='fixture')).toHaveLength(12)
-    expect(result.objects.filter(o=>o.kind==='box'&&o.led)).toHaveLength(2)
+    const walls=result.objects.filter(o=>o.kind==='box'&&o.led)
+    expect(walls).toHaveLength(3) // asymmetric rebuild now uses the multi-plane depth composition
+    expect(walls.reduce((n,o)=>n+Math.round(o.size.x/(o.led!.panelW??.5))*Math.round(o.size.z/(o.led!.panelH??.5)),0)).toBeLessThanOrEqual(32)
   })
   it('uses confirmed wizard stagebox and amplifier channel counts for native audio patch',()=>{
     const devices=[{id:'box',name:'Stagebox',kind:'stagebox' as const,watts:50,x:0,y:5,ports:'Out 1; Out 2',channels:2},{id:'amp',name:'Rack',kind:'amp' as const,watts:500,x:1,y:5,ports:'In 1; In 2',channels:2}]

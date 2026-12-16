@@ -143,6 +143,8 @@ const steps=[
     document.querySelector('button[title="Smart Production Design"]').click()
     await wait(()=>modal()?.textContent.includes('Refine an existing production'),'Main editor Smart Design missing')
     await check('Rebuild full stage, truss, scenery and equipment alternatives',true)
+    assert(window.T.field('PA mount for alternative').value==='flown','Main editor lost flown PA inventory')
+    await check('Join compatible truss stock',true)
     await click('Generate alternatives')
     await wait(()=>modal()?.querySelectorAll('.sp-option').length===3||modal()?.querySelector('.ad-alert'),'Main alternative generation timed out',60000)
     window.T.noAlert()

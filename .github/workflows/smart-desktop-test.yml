@@ -43,7 +43,7 @@ jobs:
           const p=JSON.parse(fs.readFileSync('package.json','utf8'));
           p.name='openrig-studio-smart-test';
           p.productName='OpenRig Studio Smart Test';
-          p.version=p.version.split('-')[0]+'-smarttest.1';
+          p.version=p.version.split('-')[0]+'-smarttest.2';
           p.build.productName=p.productName;
           p.build.appId='org.openrig.studio.smarttest';
           delete p.build.publish;
